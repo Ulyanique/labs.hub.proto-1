@@ -114,6 +114,8 @@
   function render() {
     if (!state) return;
     $('#app-version').textContent = state.version;
+    const buildTag = $('#build-tag');
+    if (buildTag) buildTag.textContent = state.build ? `v${state.version} · ${state.build}` : `v${state.version}`;
     $('#all-count').textContent = state.projects.length;
     $('#running-count').textContent = state.active;
     $('#version-count').textContent = allInstances().length;

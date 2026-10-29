@@ -366,6 +366,7 @@ fn handle(mut stream: TcpStream, app: Arc<App>, preview_only: bool) -> io::Resul
             object([
                 ("ok", true.into()),
                 ("version", env!("CARGO_PKG_VERSION").into()),
+                ("build", crate::build::id().into()),
             ]),
         )
         .write(&mut stream);
@@ -412,36 +413,47 @@ fn handle(mut stream: TcpStream, app: Arc<App>, preview_only: bool) -> io::Resul
                 ("previewPort", app.preview_port.into()),
                 ("previewOrigin", app.preview_origin.clone().into()),
             ]);
-            let html = INDEX.replace("/*__BOOTSTRAP__*/null", &bootstrap.to_string());
+            let build = crate::build::id();
+            let html = INDEX
+                .replace("/*__BOOTSTRAP__*/null", &bootstrap.to_string())
+                .replace("__BUILD__", build);
             let mut response = Response::new(200, "text/html; charset=utf-8", html.into_bytes());
             response.headers.push(("Content-Security-Policy".into(), format!("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src 'self' {preview_origin} http://127.0.0.1:{} http://localhost:{}; connect-src 'self'; object-src 'none'; base-uri 'none'", app.preview_port, app.preview_port)));
             response
                 .headers
                 .push(("Cache-Control".into(), "no-store".into()));
+            response.headers.push(("X-Labs-Build".into(), build.into()));
             response
         }
-        ("GET" | "HEAD", "/assets/app.js") => Response::new(
-            200,
-            "text/javascript; charset=utf-8",
-            APP_JS.as_bytes().to_vec(),
-        ),
-        ("GET" | "HEAD", "/assets/icons.js") => Response::new(
-            200,
-            "text/javascript; charset=utf-8",
-            ICONS.as_bytes().to_vec(),
-        ),
+        ("GET" | "HEAD", "/assets/app.js") => {
+            asset("text/javascript; charset=utf-8", APP_JS.as_bytes().to_vec())
+        }
+        ("GET" | "HEAD", "/assets/icons.js") => {
+            asset("text/javascript; charset=utf-8", ICONS.as_bytes().to_vec())
+        }
         ("GET" | "HEAD", "/assets/style.css") => {
-            Response::new(200, "text/css; charset=utf-8", STYLE.as_bytes().to_vec())
+            asset("text/css; charset=utf-8", STYLE.as_bytes().to_vec())
         }
-        ("GET" | "HEAD", "/favicon.svg") => {
-            Response::new(200, "image/svg+xml", FAVICON.as_bytes().to_vec())
-        }
+        ("GET" | "HEAD", "/favicon.svg") => asset("image/svg+xml", FAVICON.as_bytes().to_vec()),
         _ => Response::text(404, "Страница не найдена."),
     };
     if request.method == "HEAD" {
         response.body.clear();
     }
     response.write(&mut stream)
+}
+
+/// Вшитые файлы интерфейса не кэшируются: после пересборки браузер всегда
+/// получает новую версию, даже если URL не изменился.
+fn asset(content_type: &str, body: Vec<u8>) -> Response {
+    let mut response = Response::new(200, content_type, body);
+    response
+        .headers
+        .push(("Cache-Control".into(), "no-store, must-revalidate".into()));
+    response
+        .headers
+        .push(("X-Labs-Build".into(), crate::build::id().into()));
+    response
 }
 
 fn preview_location(app: &App, host: &str, path: &str) -> String {

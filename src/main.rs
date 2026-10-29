@@ -1,4 +1,5 @@
 mod app;
+mod build;
 mod detect;
 mod git;
 mod http;
@@ -151,7 +152,7 @@ fn run() -> util::Result<()> {
             "--no-browser" => no_browser = true,
             "--demo" => demo = true,
             "--version" | "-V" => {
-                println!("Labs Hub {}", env!("CARGO_PKG_VERSION"));
+                println!("Labs Hub {}", build::label());
                 return Ok(());
             }
             "--help" | "-h" => {
@@ -228,7 +229,7 @@ fn run() -> util::Result<()> {
         app.seed_demos()?;
     }
     install_signal_handlers();
-    println!("\n  LABS HUB  /  {}\n\n  http://127.0.0.1:{port}\n  Данные: {}\n\n  Ctrl+C — остановить хаб и серверы проектов.\n", env!("CARGO_PKG_VERSION"), app.data_dir.display());
+    println!("\n  LABS HUB  /  {}\n\n  http://127.0.0.1:{port}\n  Данные: {}\n\n  Ctrl+C — остановить хаб и серверы проектов.\n", build::label(), app.data_dir.display());
     if host == "0.0.0.0" {
         println!("  Сетевой режим: API доступно только с разрешённого Host, по сессионному ключу.");
     }

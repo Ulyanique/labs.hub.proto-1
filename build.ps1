@@ -65,6 +65,19 @@ try {
     New-Item -ItemType Directory -Path $resolvedOutput -Force | Out-Null
     $exe = Join-Path $resolvedOutput 'labs-hub.exe'
     Copy-Item $builtExe $exe -Force
+    # Keep the native portable copy in the repository root in sync. Do not
+    # replace it with an ARM64 executable when cross-compiling on x64, etc.
+    $architecture = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
+    $nativeTarget = switch ($architecture) {
+        'AMD64' { 'x86_64-pc-windows-msvc' }
+        'ARM64' { 'aarch64-pc-windows-msvc' }
+        default { $null }
+    }
+    $rootExe = Join-Path $root 'labs-hub.exe'
+    if ($Target -eq $nativeTarget) {
+        Copy-Item $builtExe $rootExe -Force
+        Write-Host "Root EXE: $rootExe (updated)"
+    }
     Copy-Item (Join-Path $root 'README.md') $resolvedOutput -Force
     Copy-Item (Join-Path $root 'LICENSE') $resolvedOutput -Force
     Copy-Item (Join-Path $root 'start.ps1') $resolvedOutput -Force
@@ -74,7 +87,7 @@ try {
 
     $cargoText = Get-Content (Join-Path $root 'Cargo.toml') -Raw
     $version = [regex]::Match($cargoText, '(?m)^version\s*=\s*"([^"]+)"').Groups[1].Value
-    if (-not $version) { $version = '0.1.0' }
+    if (-not $version) { $version = '0.2.0' }
     if (-not $NoZip) {
         $zip = Join-Path $resolvedOutput "labs-hub-$version-$Target.zip"
         $items = @($exe, (Join-Path $resolvedOutput 'start.ps1'), (Join-Path $resolvedOutput 'README.md'), (Join-Path $resolvedOutput 'LICENSE'), $examplesDestination)

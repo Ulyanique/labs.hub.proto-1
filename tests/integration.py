@@ -5,6 +5,8 @@ Run: python3 tests/integration.py
 Optional real npm cache test: python3 tests/integration.py --npm
 """
 import argparse
+import base64
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -184,6 +186,31 @@ def main():
         assert "token" not in json.dumps(hub.state()).lower() or not hub.state()["tokenSet"]
         passed.append("session authentication, Host/Origin checks, settings")
 
+        # The UI is embedded at compile time. Compare its fingerprint with the
+        # checkout so this test also catches accidentally testing a stale exe.
+        state = hub.state()
+        payload = f'{state["version"]}\nlabs-hub\n'.encode()
+        for name in ["index.html", "style.css", "app.js", "icons.js", "assets/favicon.svg"]:
+            payload += (ROOT / "ui" / name).read_bytes() + b"\n"
+        build = hashlib.sha256(payload).hexdigest()[:12]
+        assert state["build"] == build, "Stale executable: rebuild before testing the embedded UI"
+        health = json.loads(hub.request("/api/health", auth=False)[1])
+        assert health["version"] == state["version"] and health["build"] == build
+        status, body, headers = hub.request("/")
+        assert status == 200 and b"__BUILD__" not in body
+        assert headers["Cache-Control"] == "no-store" and headers["X-Labs-Build"] == build
+        for path in ["/assets/style.css", "/assets/app.js", "/assets/icons.js", "/favicon.svg"]:
+            status, body, headers = hub.request(f"{path}?v={build}")
+            assert status == 200 and body
+            assert headers["Cache-Control"] == "no-store, must-revalidate"
+            assert headers["X-Labs-Build"] == build
+            assert f'{path}?v={build}'.encode() in hub.request("/")[1]
+            status, empty, head_headers = hub.request(path, method="HEAD")
+            assert status == 200 and not empty and head_headers["X-Labs-Build"] == build
+            if path == "/assets/style.css":
+                assert b"color-scheme:dark" in body and b"--bg:#0b0d0f" in body
+        passed.append("embedded UI freshness, dark theme, build identity and cache busting")
+
         static = root / "static"
         write(static / "index.html", '<html><head><script src="/app.js"></script></head><body><h1>static works</h1></body></html>')
         write(static / "app.js", "document.body.dataset.ready = 'yes';")
@@ -243,7 +270,6 @@ server.listen(Number(process.env.PORT),'0.0.0.0');
         except urllib.error.HTTPError as error:
             assert error.code == 302 and error.headers["Location"] == f"/preview/{node_id}/destination"
         assert f"Path=/preview/{node_id}/;" in preview(hub, node_id, "/cookie")[2]["Set-Cookie"]
-        import base64, hashlib
         key = base64.b64encode(b"1234567890123456").decode()
         with socket.create_connection(("127.0.0.1", preview_port), timeout=5) as ws:
             ws.sendall((f"GET /preview/{node_id}/ws HTTP/1.1\r\nHost: 127.0.0.1:{preview_port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\nOrigin: http://127.0.0.1:{preview_port}\r\n\r\n").encode())

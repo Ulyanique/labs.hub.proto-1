@@ -3,7 +3,8 @@
 Один исполняемый файл Rust без crate-зависимостей. UI (`ui/*`) вшивается через `include_str!`.
 
 - `main.rs` — CLI, два TCP listener (hub + изолированные превью), сигналы, lock данных, тикер синхронизации/idle.
-- `http.rs` — минимальный HTTP/1.1, session/Origin/Host-проверки, CSP, маршруты API.
+- `http.rs` — минимальный HTTP/1.1, session/Origin/Host-проверки, CSP, маршруты API; `no-store` и версионные URL для вшитых ресурсов.
+- `build.rs` — SHA-256 отпечаток версии и всех файлов UI: метка в топбаре, `--version`, `/api/health`, `/api/state` и `X-Labs-Build`.
 - `app.rs` — состояние и операции над проектами/инстансами; единая точка мутаций.
 - `runtime.rs` — планы запуска, установка зависимостей, логи, lifecycle, idle-stop, перезапуск.
 - `detect.rs` — определение Node/Python/Rust/Go/… и `labs.hub.json`, общий npm cache, symlink `node_modules`, встроенный static server.

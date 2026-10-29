@@ -173,6 +173,7 @@ impl App {
             .collect();
         object([
             ("version", env!("CARGO_PKG_VERSION").into()),
+            ("build", crate::build::id().into()),
             ("hubPort", self.port.into()),
             ("projects", projects.into()),
             ("settings", config.settings.to_json()),
