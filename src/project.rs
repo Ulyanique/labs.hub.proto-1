@@ -1,0 +1,487 @@
+use crate::config::{previews_dir, Config};
+use crate::git::Git;
+use crate::github::{parse_full_name, RepoInfo};
+use crate::util::{exe_exists, slug};
+use serde::Deserialize;
+use std::path::{Path, PathBuf};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Kind {
+    Node,
+    Static,
+    Python,
+    Rust,
+    Go,
+    Custom,
+    Unknown,
+}
+
+impl Kind {
+    pub fn label(&self) -> &'static str {
+        match self {
+            Kind::Node => "Node.js",
+            Kind::Static => "HTML / JS",
+            Kind::Python => "Python",
+            Kind::Rust => "Rust",
+            Kind::Go => "Go",
+            Kind::Custom => "Custom",
+            Kind::Unknown => "Project",
+        }
+    }
+}
+
+#[derive(Clone, PartialEq)]
+pub enum State {
+    Idle,
+    Busy(&'static str),
+    Error(String),
+}
+
+/// Optional per-project override file: `hub.json` in the project root.
+/// Every field is optional:
+/// { "name": "...", "run": "...", "install": "...", "port": 3000,
+///   "path": "/admin", "root": "public" }
+#[derive(Clone, Default, Deserialize)]
+pub struct HubFile {
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub run: Option<String>,
+    #[serde(default)]
+    pub install: Option<String>,
+    #[serde(default)]
+    pub port: Option<u16>,
+    /// Extra path appended to the URL when opening in the browser.
+    #[serde(default)]
+    pub path: Option<String>,
+    /// Subfolder to serve for static projects.
+    #[serde(default)]
+    pub root: Option<String>,
+}
+
+pub struct Project {
+    /// Folder name for local projects, repo name for cloud ones.
+    pub id: String,
+    pub name: String,
+    pub description: Option<String>,
+    pub path: Option<PathBuf>,
+    pub repo: Option<RepoInfo>,
+    pub repo_full_name: Option<String>,
+    pub kind: Kind,
+    pub language: Option<String>,
+    pub branch: Option<String>,
+    pub dirty: bool,
+    /// Some(base folder name) if this folder is a "name@branch" variant.
+    pub variant_of: Option<String>,
+    pub is_git: bool,
+    pub hub: HubFile,
+    pub state: State,
+    pub preview_path: Option<PathBuf>,
+}
+
+impl Project {
+    pub fn is_local(&self) -> bool {
+        self.path.is_some()
+    }
+
+    pub fn display_language(&self) -> String {
+        if self.kind != Kind::Unknown {
+            return self.kind.label().to_string();
+        }
+        self.language.clone().unwrap_or_else(|| "Project".to_string())
+    }
+
+    pub fn folder_name(&self) -> Option<String> {
+        self.path
+            .as_ref()
+            .and_then(|p| p.file_name())
+            .map(|s| s.to_string_lossy().to_string())
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Scanning / detection
+// ---------------------------------------------------------------------------
+
+const PREVIEW_FILES: [&str; 6] = [
+    "preview.png",
+    "preview.jpg",
+    "screenshot.png",
+    "screenshot.jpg",
+    ".github/preview.png",
+    "docs/preview.png",
+];
+
+pub fn has_own_preview(root: &Path) -> bool {
+    PREVIEW_FILES.iter().any(|f| root.join(f).is_file())
+}
+
+/// Preview priority: image shipped inside the repo > auto-screenshot cache.
+pub fn resolve_preview(id: &str, root: &Path) -> Option<PathBuf> {
+    for cand in PREVIEW_FILES {
+        let p = root.join(cand);
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    let cached = previews_dir().join(format!("{}.png", slug(id)));
+    if cached.is_file() {
+        return Some(cached);
+    }
+    None
+}
+
+pub fn scan_dir(dir: &Path, git: &Git) -> Vec<Project> {
+    let mut out = Vec::new();
+    let rd = match std::fs::read_dir(dir) {
+        Ok(r) => r,
+        Err(_) => return out,
+    };
+    let mut paths: Vec<PathBuf> = Vec::new();
+    for e in rd.flatten() {
+        let p = e.path();
+        if !p.is_dir() {
+            continue;
+        }
+        let name = e.file_name().to_string_lossy().to_string();
+        if name.starts_with('.') {
+            continue;
+        }
+        paths.push(p);
+    }
+    paths.sort();
+    for p in paths {
+        out.push(load_local(p, git));
+    }
+    out
+}
+
+pub fn load_local(path: PathBuf, git: &Git) -> Project {
+    let folder = path
+        .file_name()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let (kind, hub) = detect(&path);
+    let is_git = Git::is_repo(&path);
+    let branch = if is_git { git.current_branch(&path) } else { None };
+    let repo_full_name = if is_git {
+        git.remote_url(&path).and_then(|u| parse_full_name(&u))
+    } else {
+        None
+    };
+    let variant_of = folder.split_once('@').map(|(a, _)| a.to_string());
+    let name = hub.name.clone().unwrap_or_else(|| folder.clone());
+    let preview_path = resolve_preview(&folder, &path);
+    Project {
+        id: folder,
+        name,
+        description: None,
+        path: Some(path),
+        repo: None,
+        repo_full_name,
+        kind,
+        language: None,
+        branch,
+        dirty: false,
+        variant_of,
+        is_git,
+        hub,
+        state: State::Idle,
+        preview_path,
+    }
+}
+
+pub fn detect(path: &Path) -> (Kind, HubFile) {
+    let hub = read_hub_file(path);
+    let kind = if path.join("package.json").is_file() {
+        Kind::Node
+    } else if path.join("Cargo.toml").is_file() {
+        Kind::Rust
+    } else if path.join("go.mod").is_file() {
+        Kind::Go
+    } else if is_python(path) {
+        Kind::Python
+    } else if static_root(path, &hub).is_some() {
+        Kind::Static
+    } else if hub.run.is_some() {
+        Kind::Custom
+    } else {
+        Kind::Unknown
+    };
+    (kind, hub)
+}
+
+fn is_python(path: &Path) -> bool {
+    [
+        "requirements.txt",
+        "pyproject.toml",
+        "main.py",
+        "app.py",
+        "server.py",
+        "run.py",
+        "manage.py",
+    ]
+    .iter()
+    .any(|f| path.join(f).is_file())
+}
+
+pub fn static_root(path: &Path, hub: &HubFile) -> Option<PathBuf> {
+    if let Some(r) = &hub.root {
+        let p = path.join(r);
+        if p.join("index.html").is_file() {
+            return Some(p);
+        }
+    }
+    for cand in ["", "public", "dist", "build", "www", "site"] {
+        let p = if cand.is_empty() {
+            path.to_path_buf()
+        } else {
+            path.join(cand)
+        };
+        if p.join("index.html").is_file() {
+            return Some(p);
+        }
+    }
+    None
+}
+
+fn read_hub_file(path: &Path) -> HubFile {
+    if let Ok(txt) = std::fs::read_to_string(path.join("hub.json")) {
+        if let Ok(h) = serde_json::from_str::<HubFile>(&txt) {
+            return h;
+        }
+    }
+    HubFile::default()
+}
+
+// ---------------------------------------------------------------------------
+// Run plans
+// ---------------------------------------------------------------------------
+
+#[derive(Clone)]
+pub enum CmdSpec {
+    Shell(String),
+    Args(String, Vec<String>),
+}
+
+#[derive(Clone)]
+pub enum ServerPlan {
+    Cmd(CmdSpec),
+    /// Serve this folder with the built-in static server.
+    Static(PathBuf),
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum InstallAuto {
+    No,
+    /// Install automatically when node_modules is missing.
+    IfModulesMissing,
+    /// Install once per app session before the first run.
+    OncePerSession,
+}
+
+#[derive(Clone)]
+pub struct Plans {
+    pub install: Option<CmdSpec>,
+    pub auto: InstallAuto,
+    pub server: ServerPlan,
+}
+
+pub fn build_plans(p: &Project, cfg: &Config, shared: &Path, port: u16) -> Result<Plans, String> {
+    let root = p
+        .path
+        .as_ref()
+        .ok_or_else(|| "Проект ещё не скачан".to_string())?;
+
+    // hub.json commands always win.
+    if let Some(run) = &p.hub.run {
+        return Ok(Plans {
+            install: p.hub.install.clone().map(CmdSpec::Shell),
+            auto: InstallAuto::OncePerSession,
+            server: ServerPlan::Cmd(CmdSpec::Shell(run.clone())),
+        });
+    }
+
+    match p.kind {
+        Kind::Node => node_plans(root, cfg, shared, port).or_else(|e| {
+            // package.json without a usable script but with an index.html
+            match static_root(root, &p.hub) {
+                Some(sr) => Ok(static_plans(sr)),
+                None => Err(e),
+            }
+        }),
+        Kind::Static => match static_root(root, &p.hub) {
+            Some(sr) => Ok(static_plans(sr)),
+            None => Err("Не найден index.html".to_string()),
+        },
+        Kind::Python => python_plans(root, port),
+        Kind::Rust => Ok(Plans {
+            install: None,
+            auto: InstallAuto::No,
+            server: ServerPlan::Cmd(CmdSpec::Args("cargo".into(), vec!["run".into()])),
+        }),
+        Kind::Go => Ok(Plans {
+            install: None,
+            auto: InstallAuto::No,
+            server: ServerPlan::Cmd(CmdSpec::Args("go".into(), vec!["run".into(), ".".into()])),
+        }),
+        Kind::Custom => Err("В hub.json нет команды \"run\"".to_string()),
+        Kind::Unknown => Err(
+            "Не знаю, как запускать этот проект. Добавьте hub.json с командой \"run\".".to_string(),
+        ),
+    }
+}
+
+fn static_plans(root: PathBuf) -> Plans {
+    Plans {
+        install: None,
+        auto: InstallAuto::No,
+        server: ServerPlan::Static(root),
+    }
+}
+
+fn node_plans(root: &Path, cfg: &Config, shared: &Path, port: u16) -> Result<Plans, String> {
+    let txt = std::fs::read_to_string(root.join("package.json")).map_err(|e| e.to_string())?;
+    let v: serde_json::Value =
+        serde_json::from_str(&txt).map_err(|e| format!("package.json: {e}"))?;
+
+    let scripts = v.get("scripts").and_then(|s| s.as_object());
+    let mut script: Option<String> = None;
+    if let Some(s) = scripts {
+        for k in ["dev", "start", "preview", "serve"] {
+            if s.contains_key(k) {
+                script = Some(k.to_string());
+                break;
+            }
+        }
+    }
+    let script = match script {
+        Some(s) => s,
+        None => return Err("В package.json нет скриптов dev / start / preview".to_string()),
+    };
+    let script_cmd = scripts
+        .and_then(|s| s.get(&script))
+        .and_then(|s| s.as_str())
+        .unwrap_or("")
+        .to_string();
+
+    let mut deps: Vec<String> = Vec::new();
+    for key in ["dependencies", "devDependencies"] {
+        if let Some(o) = v.get(key).and_then(|d| d.as_object()) {
+            deps.extend(o.keys().cloned());
+        }
+    }
+
+    let pm = pick_pm(root, cfg);
+    let mut run_args: Vec<String> = vec!["run".into(), script.clone()];
+
+    let is_vite = deps.iter().any(|d| d == "vite") || script_cmd.contains("vite");
+    let is_next = deps.iter().any(|d| d == "next") && script_cmd.contains("next");
+    if pm == "npm" || pm == "pnpm" {
+        if is_vite {
+            run_args.extend([
+                "--".into(),
+                "--port".into(),
+                port.to_string(),
+                "--strictPort".into(),
+                "--host".into(),
+                "127.0.0.1".into(),
+            ]);
+        } else if is_next {
+            run_args.extend(["--".into(), "-p".into(), port.to_string()]);
+        }
+    }
+
+    let mut install_args: Vec<String> = vec!["install".into()];
+    if pm == "pnpm" {
+        // One global content-addressable store shared by every project:
+        // packages are downloaded once and hard-linked into each project.
+        install_args.push("--store-dir".into());
+        install_args.push(shared.join("pnpm-store").to_string_lossy().to_string());
+    }
+
+    Ok(Plans {
+        install: Some(CmdSpec::Args(pm.clone(), install_args)),
+        auto: InstallAuto::IfModulesMissing,
+        server: ServerPlan::Cmd(CmdSpec::Args(pm, run_args)),
+    })
+}
+
+fn pick_pm(root: &Path, cfg: &Config) -> String {
+    if cfg.package_manager != "auto" && !cfg.package_manager.is_empty() {
+        return cfg.package_manager.clone();
+    }
+    if root.join("pnpm-lock.yaml").exists() {
+        return "pnpm".into();
+    }
+    if root.join("yarn.lock").exists() {
+        return "yarn".into();
+    }
+    if root.join("bun.lockb").exists() || root.join("bun.lock").exists() {
+        return "bun".into();
+    }
+    if root.join("package-lock.json").exists() {
+        return "npm".into();
+    }
+    // Prefer pnpm: its global store makes dependencies shared across projects.
+    if exe_exists("pnpm") {
+        return "pnpm".into();
+    }
+    "npm".into()
+}
+
+fn python_plans(root: &Path, port: u16) -> Result<Plans, String> {
+    let py = if exe_exists("python") {
+        "python"
+    } else if exe_exists("python3") {
+        "python3"
+    } else if exe_exists("py") {
+        "py"
+    } else {
+        "python"
+    };
+
+    let mut entry: Option<String> = None;
+    for f in ["main.py", "app.py", "server.py", "run.py", "manage.py"] {
+        if root.join(f).is_file() {
+            entry = Some(f.to_string());
+            break;
+        }
+    }
+    let entry = match entry {
+        Some(e) => e,
+        None => {
+            return Err(
+                "Не найдена точка входа Python (main.py / app.py / server.py)".to_string(),
+            )
+        }
+    };
+
+    let mut args: Vec<String> = vec![entry.clone()];
+    if entry == "manage.py" {
+        args.push("runserver".into());
+        args.push(format!("127.0.0.1:{port}"));
+        args.push("--noreload".into());
+    }
+
+    let install = if root.join("requirements.txt").is_file() {
+        Some(CmdSpec::Args(
+            py.into(),
+            vec![
+                "-m".into(),
+                "pip".into(),
+                "install".into(),
+                "-r".into(),
+                "requirements.txt".into(),
+            ],
+        ))
+    } else {
+        None
+    };
+
+    Ok(Plans {
+        install,
+        auto: InstallAuto::OncePerSession,
+        server: ServerPlan::Cmd(CmdSpec::Args(py.into(), args)),
+    })
+}

@@ -1,0 +1,2160 @@
+use crate::config::{shared_dir, Config};
+use crate::git::Git;
+use crate::github::RepoInfo;
+use crate::msg::Msg;
+use crate::preview;
+use crate::project::{
+    build_plans, detect, has_own_preview, load_local, resolve_preview, scan_dir, CmdSpec,
+    InstallAuto, Kind, Project, ServerPlan, State,
+};
+use crate::runner::{
+    build_command, free_port, new_log_buf, push_log, run_captured, spawn_server, LogBuf, Running,
+};
+use crate::util::{find_exe, slug};
+use egui::{
+    Align2, Color32, FontId, Pos2, Rect, RichText, Rounding, Sense, Stroke, TextureHandle, Vec2,
+};
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::time::{Duration, Instant};
+
+// ---------------------------------------------------------------------------
+// Palette & geometry — strict dark minimalism
+// ---------------------------------------------------------------------------
+
+const C_BG: Color32 = Color32::from_rgb(15, 15, 17);
+const C_CARD: Color32 = Color32::from_rgb(24, 25, 29);
+const C_CARD_HOVER: Color32 = Color32::from_rgb(30, 31, 37);
+const C_BORDER: Color32 = Color32::from_rgb(42, 44, 52);
+const C_BORDER_HOVER: Color32 = Color32::from_rgb(72, 76, 90);
+const C_TEXT: Color32 = Color32::from_rgb(232, 233, 235);
+const C_DIM: Color32 = Color32::from_rgb(139, 144, 154);
+const C_GREEN: Color32 = Color32::from_rgb(63, 185, 80);
+const C_AMBER: Color32 = Color32::from_rgb(210, 153, 34);
+const C_RED: Color32 = Color32::from_rgb(248, 81, 73);
+const C_BLUE: Color32 = Color32::from_rgb(88, 166, 255);
+
+const CARD_W: f32 = 292.0;
+const PREVIEW_H: f32 = 158.0;
+const CARD_H: f32 = PREVIEW_H + 58.0;
+const GAP: f32 = 14.0;
+
+#[derive(PartialEq, Clone, Copy)]
+enum Filter {
+    All,
+    Running,
+    Local,
+    Cloud,
+}
+
+/// UI intents collected during rendering, executed afterwards.
+enum Action {
+    CardClicked(String),
+    Run(String),
+    Stop(String),
+    Restart(String),
+    OpenBrowser(String),
+    OpenFolder(String),
+    OpenEditor(String),
+    OpenGitHub(String),
+    Clone(String),
+    Pull(String),
+    Install(String),
+    LoadBranches(String),
+    Checkout(String, String),
+    Variant(String, String),
+    RefreshPreview(String),
+    ToggleLogs(String),
+    AskDelete(String),
+}
+
+pub struct App {
+    cfg: Config,
+    egui_ctx: egui::Context,
+    tx: Sender<Msg>,
+    rx: Receiver<Msg>,
+    projects: Vec<Project>,
+    running: HashMap<String, Running>,
+    logs: HashMap<String, LogBuf>,
+    previews: HashMap<String, TextureHandle>,
+    preview_tried: HashSet<String>,
+    branches: HashMap<String, Vec<String>>,
+    branches_loading: HashSet<String>,
+    search: String,
+    filter: Filter,
+    settings_open: bool,
+    draft: Config,
+    show_token: bool,
+    log_target: Option<String>,
+    confirm_delete: Option<String>,
+    toasts: Vec<(String, Instant)>,
+    last_sync: Instant,
+    syncing: bool,
+    open_when_ready: HashSet<String>,
+    run_after_clone: HashSet<String>,
+    run_after_install: HashSet<String>,
+    installed_once: HashSet<String>,
+    started: bool,
+}
+
+impl App {
+    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        setup_style(&cc.egui_ctx);
+        let cfg = Config::load();
+        let draft = cfg.clone();
+        let first_run = cfg.token.is_empty();
+        let (tx, rx) = channel();
+        Self {
+            cfg,
+            egui_ctx: cc.egui_ctx.clone(),
+            tx,
+            rx,
+            projects: Vec::new(),
+            running: HashMap::new(),
+            logs: HashMap::new(),
+            previews: HashMap::new(),
+            preview_tried: HashSet::new(),
+            branches: HashMap::new(),
+            branches_loading: HashSet::new(),
+            search: String::new(),
+            filter: Filter::All,
+            settings_open: first_run,
+            draft,
+            show_token: false,
+            log_target: None,
+            confirm_delete: None,
+            toasts: Vec::new(),
+            last_sync: Instant::now(),
+            syncing: false,
+            open_when_ready: HashSet::new(),
+            run_after_clone: HashSet::new(),
+            run_after_install: HashSet::new(),
+            installed_once: HashSet::new(),
+            started: false,
+        }
+    }
+
+    // -- small helpers ------------------------------------------------------
+
+    fn project(&self, id: &str) -> Option<&Project> {
+        self.projects.iter().find(|p| p.id == id)
+    }
+
+    fn project_mut(&mut self, id: &str) -> Option<&mut Project> {
+        self.projects.iter_mut().find(|p| p.id == id)
+    }
+
+    fn set_state(&mut self, id: &str, s: State) {
+        if let Some(p) = self.project_mut(id) {
+            p.state = s;
+        }
+    }
+
+    fn log_buf(&mut self, id: &str) -> LogBuf {
+        self.logs.entry(id.to_string()).or_insert_with(new_log_buf).clone()
+    }
+
+    fn toast(&mut self, msg: impl Into<String>) {
+        self.toasts.push((msg.into(), Instant::now()));
+        while self.toasts.len() > 5 {
+            self.toasts.remove(0);
+        }
+    }
+
+    fn spawn<F>(&self, f: F)
+    where
+        F: FnOnce(Sender<Msg>, egui::Context) + Send + 'static,
+    {
+        let tx = self.tx.clone();
+        let ctx = self.egui_ctx.clone();
+        std::thread::spawn(move || f(tx, ctx));
+    }
+
+    fn sort_projects(&mut self) {
+        let running = &self.running;
+        self.projects.sort_by(|a, b| {
+            let rank = |p: &Project| {
+                if running.contains_key(&p.id) {
+                    0
+                } else if p.is_local() {
+                    1
+                } else {
+                    2
+                }
+            };
+            rank(a)
+                .cmp(&rank(b))
+                .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+        });
+    }
+
+    fn upsert(&mut self, p: Project) {
+        if let Some(old) = self.projects.iter_mut().find(|x| x.id == p.id) {
+            *old = p;
+        } else {
+            self.projects.push(p);
+        }
+        self.sort_projects();
+    }
+
+    // -- background jobs ----------------------------------------------------
+
+    fn start_scan(&mut self) {
+        let dir = self.cfg.projects_path();
+        let token = self.cfg.token.clone();
+        self.spawn(move |tx, ctx| {
+            let _ = std::fs::create_dir_all(&dir);
+            let git = Git::new(&token);
+            let projects = scan_dir(&dir, &git);
+            send(&tx, &ctx, Msg::Scanned(projects));
+        });
+    }
+
+    /// Full sync: fetch repo list → clone missing → fast-forward clean repos.
+    fn start_sync(&mut self) {
+        if self.syncing {
+            return;
+        }
+        if self.cfg.token.is_empty() {
+            self.start_scan();
+            return;
+        }
+        self.syncing = true;
+        self.last_sync = Instant::now();
+        let cfg = self.cfg.clone();
+        self.spawn(move |tx, ctx| {
+            let git = Git::new(&cfg.token);
+            let dir = cfg.projects_path();
+            let _ = std::fs::create_dir_all(&dir);
+            match crate::github::fetch_repos(&cfg.token) {
+                Ok(repos) => {
+                    send(&tx, &ctx, Msg::Repos(Ok(repos.clone())));
+                    if cfg.auto_clone {
+                        for repo in &repos {
+                            if !filter_match(&cfg.repo_filter, &repo.name) {
+                                continue;
+                            }
+                            let dest = dir.join(&repo.name);
+                            if dest.exists() {
+                                continue;
+                            }
+                            send(&tx, &ctx, Msg::CloneStarted(repo.name.clone()));
+                            let result = git.clone_repo(&repo.clone_url, &dest).map(|_| {
+                                attach_repo(load_local(dest.clone(), &git), repo)
+                            });
+                            send(&tx, &ctx, Msg::Cloned { key: repo.name.clone(), result });
+                        }
+                    }
+                    let locals = scan_dir(&dir, &git);
+                    for lp in locals {
+                        if let Some(path) = &lp.path {
+                            if !Git::is_repo(path) {
+                                continue;
+                            }
+                            let out = git.sync_repo(path);
+                            send(
+                                &tx,
+                                &ctx,
+                                Msg::Checked {
+                                    id: lp.id.clone(),
+                                    updated: out.updated,
+                                    dirty: out.dirty,
+                                    branch: out.branch,
+                                },
+                            );
+                        }
+                    }
+                }
+                Err(e) => send(&tx, &ctx, Msg::Repos(Err(e))),
+            }
+            send(&tx, &ctx, Msg::SyncDone);
+        });
+    }
+
+    fn do_clone(&mut self, id: &str, then_run: bool) {
+        let repo = match self.project(id).and_then(|p| p.repo.clone()) {
+            Some(r) => r,
+            None => return,
+        };
+        if then_run {
+            self.run_after_clone.insert(id.to_string());
+        }
+        self.set_state(id, State::Busy("Клонирование"));
+        let cfg = self.cfg.clone();
+        self.spawn(move |tx, ctx| {
+            let git = Git::new(&cfg.token);
+            let dir = cfg.projects_path();
+            let _ = std::fs::create_dir_all(&dir);
+            let dest = dir.join(&repo.name);
+            let result = if dest.exists() {
+                Ok(load_local(dest, &git))
+            } else {
+                git.clone_repo(&repo.clone_url, &dest).map(|_| load_local(dest, &git))
+            };
+            let result = result.map(|p| attach_repo(p, &repo));
+            send(&tx, &ctx, Msg::Cloned { key: repo.name.clone(), result });
+        });
+    }
+
+    // -- running projects ---------------------------------------------------
+
+    fn do_run(&mut self, id: &str, open_browser: bool) {
+        if self.running.contains_key(id) {
+            return;
+        }
+        if matches!(
+            self.project(id).map(|p| &p.state),
+            Some(State::Busy(_))
+        ) {
+            return;
+        }
+        let snap = self
+            .project(id)
+            .map(|p| (p.path.clone(), p.hub.port, p.name.clone()));
+        let (path_opt, hub_port, name) = match snap {
+            Some(s) => s,
+            None => return,
+        };
+        let path = match path_opt {
+            Some(p) => p,
+            None => {
+                self.do_clone(id, true);
+                return;
+            }
+        };
+        if open_browser {
+            self.open_when_ready.insert(id.to_string());
+        }
+        let used: HashSet<u16> = self.running.values().map(|r| r.port).collect();
+        let port = match hub_port.or_else(|| free_port(self.cfg.base_port, &used)) {
+            Some(p) => p,
+            None => {
+                self.toast("Нет свободных портов");
+                return;
+            }
+        };
+        let plans = match self
+            .project(id)
+            .map(|p| build_plans(p, &self.cfg, &shared_dir(), port))
+        {
+            Some(Ok(pl)) => pl,
+            Some(Err(e)) => {
+                self.toast(format!("{name}: {e}"));
+                self.set_state(id, State::Error(e));
+                return;
+            }
+            None => return,
+        };
+        let need_install = match (&plans.install, plans.auto) {
+            (Some(_), InstallAuto::IfModulesMissing) => !path.join("node_modules").exists(),
+            (Some(_), InstallAuto::OncePerSession) => !self.installed_once.contains(id),
+            _ => false,
+        };
+        if need_install {
+            if let Some(spec) = plans.install.clone() {
+                self.run_after_install.insert(id.to_string());
+                self.start_install(id, spec, path);
+                return;
+            }
+        }
+        self.spawn_project_server(id, plans.server, path, port);
+    }
+
+    fn start_install(&mut self, id: &str, spec: CmdSpec, path: PathBuf) {
+        self.set_state(id, State::Busy("Установка"));
+        let logs = self.log_buf(id);
+        push_log(&logs, "[labshub] Установка зависимостей…".to_string());
+        let id2 = id.to_string();
+        self.spawn(move |tx, ctx| {
+            let result = run_captured(&spec, &path, &logs);
+            send(&tx, &ctx, Msg::Installed { id: id2, result });
+        });
+    }
+
+    fn do_install(&mut self, id: &str) {
+        let path = match self.project(id).and_then(|p| p.path.clone()) {
+            Some(p) => p,
+            None => return,
+        };
+        let plans = match self
+            .project(id)
+            .map(|p| build_plans(p, &self.cfg, &shared_dir(), self.cfg.base_port))
+        {
+            Some(Ok(pl)) => pl,
+            Some(Err(e)) => {
+                self.toast(e);
+                return;
+            }
+            None => return,
+        };
+        match plans.install {
+            Some(spec) => {
+                self.log_target = Some(id.to_string());
+                self.start_install(id, spec, path);
+            }
+            None => self.toast("Для этого проекта установка не требуется"),
+        }
+    }
+
+    fn spawn_project_server(&mut self, id: &str, plan: ServerPlan, path: PathBuf, port: u16) {
+        let logs = self.log_buf(id);
+        match spawn_server(
+            id,
+            &plan,
+            &path,
+            port,
+            logs,
+            self.tx.clone(),
+            self.egui_ctx.clone(),
+        ) {
+            Ok(r) => {
+                let url_now = r.url();
+                self.running.insert(id.to_string(), r);
+                self.set_state(id, State::Idle);
+                self.sort_projects();
+                if let Some(u) = url_now {
+                    self.on_url_ready(id, &u);
+                }
+            }
+            Err(e) => {
+                self.toast(e.clone());
+                self.set_state(id, State::Error(e));
+            }
+        }
+    }
+
+    fn do_stop(&mut self, id: &str) {
+        self.open_when_ready.remove(id);
+        if let Some(r) = self.running.remove(id) {
+            r.stop();
+            self.set_state(id, State::Idle);
+            self.sort_projects();
+        }
+    }
+
+    fn on_url_ready(&mut self, id: &str, url: &str) {
+        if !self.running.contains_key(id) {
+            return;
+        }
+        if self.open_when_ready.remove(id) && self.cfg.open_browser_on_run {
+            let suffix = self
+                .project(id)
+                .and_then(|p| p.hub.path.clone())
+                .unwrap_or_default();
+            let full = format!("{}{}", url.trim_end_matches('/'), suffix);
+            let _ = open::that(&full);
+        }
+        let has_own = self
+            .project(id)
+            .and_then(|p| p.path.as_ref())
+            .map(|p| has_own_preview(p))
+            .unwrap_or(false);
+        if !has_own {
+            self.capture_preview(id, url.to_string());
+        }
+    }
+
+    fn capture_preview(&mut self, id: &str, url: String) {
+        let id2 = id.to_string();
+        self.spawn(move |tx, ctx| {
+            std::thread::sleep(Duration::from_millis(1400));
+            if let Some(browser) = preview::find_browser() {
+                let out = preview::cache_path(&id2);
+                if preview::capture(&browser, &url, &out).is_ok() {
+                    send(&tx, &ctx, Msg::PreviewReady { id: id2, path: out });
+                }
+            }
+        });
+    }
+
+    fn do_refresh_preview(&mut self, id: &str) {
+        if let Some(u) = self.running.get(id).and_then(|r| r.url()) {
+            self.capture_preview(id, u);
+            return;
+        }
+        self.previews.remove(id);
+        self.preview_tried.remove(id);
+        let path = self.project(id).and_then(|p| p.path.clone());
+        if let Some(path) = path {
+            let found = resolve_preview(id, &path);
+            if found.is_none() {
+                self.toast("Запустите проект — превью снимется автоматически");
+            }
+            if let Some(p) = self.project_mut(id) {
+                p.preview_path = found;
+            }
+        }
+    }
+
+    // -- git operations -----------------------------------------------------
+
+    fn do_pull(&mut self, id: &str) {
+        let path = match self.project(id).and_then(|p| p.path.clone()) {
+            Some(p) => p,
+            None => return,
+        };
+        if !Git::is_repo(&path) {
+            self.toast("Это не git-репозиторий");
+            return;
+        }
+        self.set_state(id, State::Busy("Обновление"));
+        let token = self.cfg.token.clone();
+        let id2 = id.to_string();
+        self.spawn(move |tx, ctx| {
+            let git = Git::new(&token);
+            let out = git.sync_repo(&path);
+            let msg = if out.dirty {
+                "Обновление пропущено: есть локальные изменения"
+            } else if out.updated {
+                "Обновлено до последней версии"
+            } else {
+                "Уже актуально"
+            };
+            send(&tx, &ctx, Msg::Toast(msg.to_string()));
+            send(
+                &tx,
+                &ctx,
+                Msg::Checked {
+                    id: id2,
+                    updated: out.updated,
+                    dirty: out.dirty,
+                    branch: out.branch,
+                },
+            );
+        });
+    }
+
+    fn load_branches(&mut self, id: &str) {
+        if self.branches_loading.contains(id) {
+            return;
+        }
+        let path = match self.project(id).and_then(|p| p.path.clone()) {
+            Some(p) => p,
+            None => return,
+        };
+        if !Git::is_repo(&path) {
+            return;
+        }
+        self.branches_loading.insert(id.to_string());
+        let token = self.cfg.token.clone();
+        let id2 = id.to_string();
+        self.spawn(move |tx, ctx| {
+            let git = Git::new(&token);
+            let _ = git.fetch(&path);
+            let branches = git.branches(&path);
+            send(&tx, &ctx, Msg::Branches { id: id2, branches });
+        });
+    }
+
+    fn do_checkout(&mut self, id: &str, branch: &str) {
+        if self
+            .project(id)
+            .map(|p| p.branch.as_deref() == Some(branch))
+            .unwrap_or(false)
+        {
+            return;
+        }
+        self.do_stop(id);
+        let path = match self.project(id).and_then(|p| p.path.clone()) {
+            Some(p) => p,
+            None => return,
+        };
+        self.set_state(id, State::Busy("Переключение"));
+        let token = self.cfg.token.clone();
+        let id2 = id.to_string();
+        let br = branch.to_string();
+        self.spawn(move |tx, ctx| {
+            let git = Git::new(&token);
+            let result = git.switch(&path, &br).map(|_| br.clone());
+            send(&tx, &ctx, Msg::CheckedOut { id: id2, result });
+        });
+    }
+
+    fn do_variant(&mut self, id: &str, branch: &str) {
+        let path = match self.project(id).and_then(|p| p.path.clone()) {
+            Some(p) => p,
+            None => return,
+        };
+        let folder = path
+            .file_name()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_default();
+        let base = folder.split('@').next().unwrap_or("project").to_string();
+        let dest = self
+            .cfg
+            .projects_path()
+            .join(format!("{}@{}", base, slug(branch)));
+        if dest.exists() {
+            self.toast("Такой вариант уже существует");
+            return;
+        }
+        self.set_state(id, State::Busy("Вариант"));
+        let token = self.cfg.token.clone();
+        let source = id.to_string();
+        let br = branch.to_string();
+        self.spawn(move |tx, ctx| {
+            let git = Git::new(&token);
+            let _ = git.fetch(&path);
+            let made = git
+                .worktree_add(&path, &dest, &br)
+                .or_else(|_| -> Result<(), String> {
+                    // Fallback: local clone (works even if the branch is
+                    // already checked out in the main copy).
+                    let src = path.to_string_lossy().to_string();
+                    git.clone_repo(&src, &dest)?;
+                    if let Some(url) = git.remote_url(&path) {
+                        let _ = git.set_remote(&dest, &url);
+                    }
+                    let _ = git.switch(&dest, &br);
+                    Ok(())
+                });
+            let result = made.map(|_| load_local(dest.clone(), &git));
+            send(&tx, &ctx, Msg::VariantCreated { source, result });
+        });
+    }
+
+    fn do_delete(&mut self, id: &str) {
+        self.do_stop(id);
+        let path = match self.project(id).and_then(|p| p.path.clone()) {
+            Some(p) => p,
+            None => return,
+        };
+        self.set_state(id, State::Busy("Удаление"));
+        let parent: Option<PathBuf> = if Git::is_worktree(&path) {
+            let folder = path
+                .file_name()
+                .map(|s| s.to_string_lossy().to_string())
+                .unwrap_or_default();
+            let base = folder.split('@').next().unwrap_or("").to_string();
+            let cand = self.cfg.projects_path().join(base);
+            if cand.is_dir() && cand != path {
+                Some(cand)
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        let token = self.cfg.token.clone();
+        let id2 = id.to_string();
+        self.spawn(move |tx, ctx| {
+            let git = Git::new(&token);
+            let mut done = false;
+            if let Some(par) = &parent {
+                done = git.worktree_remove(par, &path).is_ok();
+            }
+            let result = if done { Ok(()) } else { remove_dir(&path) };
+            if let Some(par) = &parent {
+                git.worktree_prune(par);
+            }
+            send(&tx, &ctx, Msg::Deleted { id: id2, result });
+        });
+    }
+
+    // -- misc actions -------------------------------------------------------
+
+    fn open_editor(&mut self, id: &str) {
+        let path = match self.project(id).and_then(|p| p.path.clone()) {
+            Some(p) => p,
+            None => return,
+        };
+        if find_exe("code").is_none() {
+            let _ = open::that(&path);
+            self.toast("VS Code не найден — открыта папка");
+            return;
+        }
+        let spec = CmdSpec::Args("code".into(), vec![path.to_string_lossy().to_string()]);
+        let _ = build_command(&spec).spawn();
+    }
+
+    fn card_clicked(&mut self, id: &str) {
+        if self.running.contains_key(id) {
+            match self.running.get(id).and_then(|r| r.url()) {
+                Some(u) => {
+                    let _ = open::that(&u);
+                }
+                None => self.log_target = Some(id.to_string()),
+            }
+            return;
+        }
+        let (is_local, busy) = match self.project(id) {
+            Some(p) => (p.is_local(), matches!(p.state, State::Busy(_))),
+            None => return,
+        };
+        if busy {
+            self.log_target = Some(id.to_string());
+        } else if is_local {
+            self.do_run(id, true);
+        } else {
+            self.do_clone(id, true);
+        }
+    }
+
+    fn execute(&mut self, a: Action) {
+        match a {
+            Action::CardClicked(id) => self.card_clicked(&id),
+            Action::Run(id) => self.do_run(&id, true),
+            Action::Stop(id) => self.do_stop(&id),
+            Action::Restart(id) => {
+                self.do_stop(&id);
+                self.do_run(&id, false);
+            }
+            Action::OpenBrowser(id) => {
+                if let Some(u) = self.running.get(&id).and_then(|r| r.url()) {
+                    let _ = open::that(&u);
+                }
+            }
+            Action::OpenFolder(id) => {
+                if let Some(p) = self.project(&id).and_then(|p| p.path.clone()) {
+                    let _ = open::that(&p);
+                }
+            }
+            Action::OpenEditor(id) => self.open_editor(&id),
+            Action::OpenGitHub(id) => {
+                if let Some(u) = self
+                    .project(&id)
+                    .and_then(|p| p.repo.as_ref())
+                    .map(|r| r.html_url.clone())
+                {
+                    let _ = open::that(&u);
+                }
+            }
+            Action::Clone(id) => self.do_clone(&id, false),
+            Action::Pull(id) => self.do_pull(&id),
+            Action::Install(id) => self.do_install(&id),
+            Action::LoadBranches(id) => self.load_branches(&id),
+            Action::Checkout(id, b) => self.do_checkout(&id, &b),
+            Action::Variant(id, b) => self.do_variant(&id, &b),
+            Action::RefreshPreview(id) => self.do_refresh_preview(&id),
+            Action::ToggleLogs(id) => {
+                if self.log_target.as_deref() == Some(id.as_str()) {
+                    self.log_target = None;
+                } else {
+                    self.log_target = Some(id);
+                }
+            }
+            Action::AskDelete(id) => self.confirm_delete = Some(id),
+        }
+    }
+
+    // -- messages from background threads ------------------------------------
+
+    fn handle_msgs(&mut self, ctx: &egui::Context) {
+        while let Ok(m) = self.rx.try_recv() {
+            match m {
+                Msg::Scanned(list) => {
+                    self.merge_scanned(list);
+                    if !self.cfg.token.is_empty() {
+                        self.start_sync();
+                    }
+                }
+                Msg::Repos(Ok(repos)) => self.merge_repos(repos),
+                Msg::Repos(Err(e)) => self.toast(e),
+                Msg::SyncDone => self.syncing = false,
+                Msg::CloneStarted(key) => self.set_state(&key, State::Busy("Клонирование")),
+                Msg::Cloned { key, result } => match result {
+                    Ok(p) => {
+                        let pid = p.id.clone();
+                        let pname = p.name.clone();
+                        self.upsert(p);
+                        self.preview_tried.remove(&pid);
+                        let then_run = self.run_after_clone.remove(&pid)
+                            || self.run_after_clone.remove(&key);
+                        if then_run {
+                            self.do_run(&pid, true);
+                        } else if !self.syncing {
+                            self.toast(format!("Скачан: {pname}"));
+                        }
+                    }
+                    Err(e) => {
+                        self.run_after_clone.remove(&key);
+                        self.set_state(&key, State::Error(first_line(&e)));
+                        self.toast(format!("Ошибка клонирования: {}", first_line(&e)));
+                    }
+                },
+                Msg::Checked {
+                    id,
+                    updated,
+                    dirty,
+                    branch,
+                } => {
+                    let mut changed_path: Option<PathBuf> = None;
+                    let mut name = String::new();
+                    if let Some(p) = self.project_mut(&id) {
+                        p.dirty = dirty;
+                        if branch.is_some() {
+                            p.branch = branch;
+                        }
+                        if matches!(p.state, State::Busy("Обновление")) {
+                            p.state = State::Idle;
+                        }
+                        if updated {
+                            changed_path = p.path.clone();
+                            name = p.name.clone();
+                        }
+                    }
+                    if updated {
+                        if let Some(path) = changed_path {
+                            let (k, hub) = detect(&path);
+                            if let Some(p) = self.project_mut(&id) {
+                                p.kind = k;
+                                p.hub = hub;
+                            }
+                        }
+                        self.toast(format!("Обновлён: {name}"));
+                    }
+                }
+                Msg::Installed { id, result } => match result {
+                    Ok(()) => {
+                        self.installed_once.insert(id.clone());
+                        self.set_state(&id, State::Idle);
+                        let logs = self.log_buf(&id);
+                        push_log(&logs, "[labshub] Зависимости установлены".to_string());
+                        if self.run_after_install.remove(&id) {
+                            let open = self.open_when_ready.contains(&id);
+                            self.do_run(&id, open);
+                        }
+                    }
+                    Err(e) => {
+                        self.run_after_install.remove(&id);
+                        self.set_state(&id, State::Error("Ошибка установки зависимостей".into()));
+                        let logs = self.log_buf(&id);
+                        push_log(&logs, format!("[labshub] Ошибка установки: {e}"));
+                        self.log_target = Some(id);
+                    }
+                },
+                Msg::Branches { id, branches } => {
+                    self.branches_loading.remove(&id);
+                    self.branches.insert(id, branches);
+                }
+                Msg::CheckedOut { id, result } => match result {
+                    Ok(branch) => {
+                        let path = self.project(&id).and_then(|p| p.path.clone());
+                        if let Some(p) = self.project_mut(&id) {
+                            p.branch = Some(branch.clone());
+                            p.state = State::Idle;
+                            p.dirty = false;
+                        }
+                        if let Some(path) = path {
+                            let (k, hub) = detect(&path);
+                            if let Some(p) = self.project_mut(&id) {
+                                p.kind = k;
+                                p.hub = hub;
+                            }
+                        }
+                        self.previews.remove(&id);
+                        self.preview_tried.remove(&id);
+                        self.toast(format!("Ветка: {branch}"));
+                    }
+                    Err(e) => {
+                        self.set_state(&id, State::Idle);
+                        self.toast(format!("Не удалось переключить ветку: {}", first_line(&e)));
+                    }
+                },
+                Msg::VariantCreated { source, result } => {
+                    if let Some(p) = self.project_mut(&source) {
+                        if matches!(p.state, State::Busy(_)) {
+                            p.state = State::Idle;
+                        }
+                    }
+                    match result {
+                        Ok(p) => {
+                            let n = p.name.clone();
+                            self.upsert(p);
+                            self.toast(format!("Создан вариант: {n}"));
+                        }
+                        Err(e) => {
+                            self.toast(format!("Не удалось создать вариант: {}", first_line(&e)))
+                        }
+                    }
+                }
+                Msg::Deleted { id, result } => match result {
+                    Ok(()) => {
+                        self.running.remove(&id);
+                        self.logs.remove(&id);
+                        self.previews.remove(&id);
+                        self.preview_tried.remove(&id);
+                        if self.project(&id).map(|p| p.repo.is_some()).unwrap_or(false) {
+                            if let Some(p) = self.project_mut(&id) {
+                                p.path = None;
+                                p.state = State::Idle;
+                                p.dirty = false;
+                                p.preview_path = None;
+                            }
+                        } else {
+                            self.projects.retain(|p| p.id != id);
+                        }
+                        if self.log_target.as_deref() == Some(id.as_str()) {
+                            self.log_target = None;
+                        }
+                        self.sort_projects();
+                        self.toast("Локальная копия удалена");
+                    }
+                    Err(e) => {
+                        self.set_state(&id, State::Idle);
+                        self.toast(format!("Не удалось удалить: {}", first_line(&e)));
+                    }
+                },
+                Msg::PreviewReady { id, path } => {
+                    if let Some(p) = self.project_mut(&id) {
+                        p.preview_path = Some(path.clone());
+                    }
+                    self.preview_tried.remove(&id);
+                    self.previews.remove(&id);
+                    if let Some(tex) = load_texture(ctx, &id, &path) {
+                        self.previews.insert(id, tex);
+                    }
+                }
+                Msg::UrlDetected { id, url } => self.on_url_ready(&id, &url),
+                Msg::Exited { id, code, requested } => {
+                    let was_tracked = self.running.remove(&id).is_some();
+                    self.open_when_ready.remove(&id);
+                    if was_tracked {
+                        if requested || code == Some(0) {
+                            self.set_state(&id, State::Idle);
+                        } else {
+                            self.set_state(&id, State::Error("Процесс завершился с ошибкой".into()));
+                            let logs = self.log_buf(&id);
+                            push_log(&logs, format!("[labshub] Процесс завершился (код {code:?})"));
+                            self.log_target = Some(id.clone());
+                        }
+                        self.sort_projects();
+                    }
+                }
+                Msg::Toast(t) => self.toast(t),
+            }
+        }
+    }
+
+    fn merge_scanned(&mut self, list: Vec<Project>) {
+        let mut seen: HashSet<String> = HashSet::new();
+        for np in list {
+            seen.insert(np.id.clone());
+            if let Some(old) = self.projects.iter_mut().find(|p| p.id == np.id) {
+                old.path = np.path;
+                old.kind = np.kind;
+                old.hub = np.hub;
+                old.branch = np.branch;
+                old.repo_full_name = np.repo_full_name;
+                old.variant_of = np.variant_of;
+                old.is_git = np.is_git;
+                old.name = np.name;
+                if old.preview_path.is_none() {
+                    old.preview_path = np.preview_path;
+                }
+            } else {
+                self.projects.push(np);
+            }
+        }
+        let running = &self.running;
+        self.projects
+            .retain(|p| p.path.is_none() || seen.contains(&p.id) || running.contains_key(&p.id));
+        self.sort_projects();
+    }
+
+    fn merge_repos(&mut self, repos: Vec<RepoInfo>) {
+        for repo in repos {
+            let found = self.projects.iter_mut().find(|p| {
+                p.repo_full_name.as_deref() == Some(repo.full_name.as_str())
+                    || p.id == repo.name
+                    || p.folder_name().as_deref() == Some(repo.name.as_str())
+            });
+            match found {
+                Some(p) => {
+                    p.language = repo.language.clone();
+                    p.description = repo.description.clone();
+                    p.repo_full_name = Some(repo.full_name.clone());
+                    p.repo = Some(repo);
+                }
+                None => {
+                    if filter_match(&self.cfg.repo_filter, &repo.name) {
+                        self.projects.push(Project {
+                            id: repo.name.clone(),
+                            name: repo.name.clone(),
+                            description: repo.description.clone(),
+                            path: None,
+                            repo_full_name: Some(repo.full_name.clone()),
+                            kind: Kind::Unknown,
+                            language: repo.language.clone(),
+                            branch: repo.default_branch.clone(),
+                            dirty: false,
+                            variant_of: None,
+                            is_git: false,
+                            hub: Default::default(),
+                            state: State::Idle,
+                            preview_path: None,
+                            repo: Some(repo),
+                        });
+                    }
+                }
+            }
+        }
+        self.sort_projects();
+    }
+
+    fn ensure_preview(&mut self, ctx: &egui::Context, id: &str) {
+        if self.previews.contains_key(id) || self.preview_tried.contains(id) {
+            return;
+        }
+        self.preview_tried.insert(id.to_string());
+        let path = match self.project(id).and_then(|p| p.preview_path.clone()) {
+            Some(p) => p,
+            None => return,
+        };
+        if let Some(tex) = load_texture(ctx, id, &path) {
+            self.previews.insert(id.to_string(), tex);
+        }
+    }
+
+    // -- UI -------------------------------------------------------------------
+
+    fn top_bar(&mut self, ctx: &egui::Context) {
+        let mut do_sync = false;
+        let mut open_settings = false;
+        egui::TopBottomPanel::top("top").show(ctx, |ui| {
+            ui.add_space(7.0);
+            ui.horizontal(|ui| {
+                ui.add_space(6.0);
+                ui.label(RichText::new("LABS HUB").size(16.0).strong().color(C_TEXT));
+                ui.add_space(16.0);
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.search)
+                        .hint_text("Поиск проектов…")
+                        .desired_width(210.0),
+                );
+                ui.add_space(8.0);
+                for (f, label) in [
+                    (Filter::All, "Все"),
+                    (Filter::Running, "Запущенные"),
+                    (Filter::Local, "Локальные"),
+                    (Filter::Cloud, "Облачные"),
+                ] {
+                    if ui.selectable_label(self.filter == f, label).clicked() {
+                        self.filter = f;
+                    }
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.button("Настройки").clicked() {
+                        open_settings = true;
+                    }
+                    let sync_label = if self.syncing { "Обновление…" } else { "Обновить" };
+                    if ui.button(sync_label).clicked() {
+                        do_sync = true;
+                    }
+                    ui.label(
+                        RichText::new(format!(
+                            "Проекты: {}  ·  Запущено: {}",
+                            self.projects.len(),
+                            self.running.len()
+                        ))
+                        .size(12.0)
+                        .color(C_DIM),
+                    );
+                });
+            });
+            ui.add_space(5.0);
+        });
+        if open_settings {
+            self.draft = self.cfg.clone();
+            self.settings_open = true;
+        }
+        if do_sync {
+            self.start_sync();
+        }
+
+        if self.cfg.token.is_empty() {
+            egui::TopBottomPanel::top("token_hint").show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.add_space(6.0);
+                    ui.label(
+                        RichText::new(
+                            "GitHub-токен не задан — облачная синхронизация выключена. Локальные проекты работают.",
+                        )
+                        .size(12.5)
+                        .color(C_AMBER),
+                    );
+                    if ui.button("Открыть настройки").clicked() {
+                        self.draft = self.cfg.clone();
+                        self.settings_open = true;
+                    }
+                });
+                ui.add_space(3.0);
+            });
+        }
+    }
+
+    fn gallery(&mut self, ctx: &egui::Context, actions: &mut Vec<Action>) {
+        let q = self.search.trim().to_lowercase();
+        let visible: Vec<usize> = self
+            .projects
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| {
+                let f_ok = match self.filter {
+                    Filter::All => true,
+                    Filter::Running => self.running.contains_key(&p.id),
+                    Filter::Local => p.is_local(),
+                    Filter::Cloud => !p.is_local(),
+                };
+                let q_ok = q.is_empty()
+                    || p.name.to_lowercase().contains(&q)
+                    || p.description
+                        .as_deref()
+                        .unwrap_or("")
+                        .to_lowercase()
+                        .contains(&q);
+                f_ok && q_ok
+            })
+            .map(|(i, _)| i)
+            .collect();
+
+        let (empty_title, empty_sub) = if self.projects.is_empty() {
+            if self.cfg.token.is_empty() {
+                (
+                    "Пока нет проектов",
+                    "Добавьте GitHub-токен в настройках — или просто положите папки проектов в папку проектов.",
+                )
+            } else {
+                (
+                    "Пока нет проектов",
+                    "Идёт синхронизация с GitHub… Если репозитории не появятся — проверьте фильтр в настройках.",
+                )
+            }
+        } else {
+            ("Ничего не найдено", "Попробуйте другой запрос или фильтр.")
+        };
+
+        egui::CentralPanel::default()
+            .frame(egui::Frame::none().fill(C_BG))
+            .show(ctx, |ui| {
+                if visible.is_empty() {
+                    ui.vertical_centered(|ui| {
+                        ui.add_space(130.0);
+                        ui.label(RichText::new(empty_title).size(16.0).color(C_DIM));
+                        ui.add_space(6.0);
+                        ui.label(RichText::new(empty_sub).size(12.5).color(C_DIM));
+                    });
+                    return;
+                }
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        ui.add_space(14.0);
+                        let avail = ui.available_width();
+                        let cols = (((avail - 28.0) + GAP) / (CARD_W + GAP))
+                            .floor()
+                            .max(1.0) as usize;
+                        for chunk in visible.chunks(cols) {
+                            ui.horizontal(|ui| {
+                                ui.add_space(14.0);
+                                ui.spacing_mut().item_spacing.x = GAP;
+                                for &idx in chunk {
+                                    self.card_ui(ui, idx, actions);
+                                }
+                            });
+                            ui.add_space(GAP);
+                        }
+                        ui.add_space(8.0);
+                    });
+            });
+    }
+
+    fn card_ui(&mut self, ui: &mut egui::Ui, idx: usize, actions: &mut Vec<Action>) {
+        let id = self.projects[idx].id.clone();
+        self.ensure_preview(ui.ctx(), &id);
+        let tex = self.previews.get(&id).map(|t| (t.id(), t.size_vec2()));
+        let running = self.running.contains_key(&id);
+        let url = self.running.get(&id).and_then(|r| r.url());
+        let port = self.running.get(&id).map(|r| r.port);
+        let branches = self.branches.get(&id).cloned();
+        let time = ui.ctx().input(|i| i.time);
+
+        ui.push_id(&id, |ui| {
+            let p = &self.projects[idx];
+            let info = CardInfo {
+                tex,
+                running,
+                url: url.as_deref(),
+                port,
+                branches: branches.as_deref(),
+                time,
+            };
+            card_paint(ui, p, info, actions);
+        });
+    }
+
+    fn log_panel(&mut self, ctx: &egui::Context, actions: &mut Vec<Action>) {
+        let id = match &self.log_target {
+            Some(i) => i.clone(),
+            None => return,
+        };
+        let name = self
+            .project(&id)
+            .map(|p| p.name.clone())
+            .unwrap_or_else(|| id.clone());
+        let url = self.running.get(&id).and_then(|r| r.url());
+        let is_running = self.running.contains_key(&id);
+        let logs_text = match self.logs.get(&id) {
+            Some(b) => match b.lock() {
+                Ok(g) => g.iter().cloned().collect::<Vec<String>>().join("\n"),
+                Err(_) => String::new(),
+            },
+            None => String::new(),
+        };
+
+        let mut close = false;
+        let mut clear = false;
+        egui::TopBottomPanel::bottom("logs")
+            .resizable(true)
+            .default_height(230.0)
+            .show(ctx, |ui| {
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    ui.add_space(4.0);
+                    ui.label(
+                        RichText::new(format!("ЛОГИ — {name}"))
+                            .size(12.0)
+                            .strong()
+                            .color(C_DIM),
+                    );
+                    if let Some(u) = &url {
+                        if ui.button(RichText::new(u.as_str()).color(C_BLUE)).clicked() {
+                            actions.push(Action::OpenBrowser(id.clone()));
+                        }
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.button("Закрыть").clicked() {
+                            close = true;
+                        }
+                        if ui.button("Очистить").clicked() {
+                            clear = true;
+                        }
+                        if is_running {
+                            if ui.button("Остановить").clicked() {
+                                actions.push(Action::Stop(id.clone()));
+                            }
+                            if ui.button("Перезапустить").clicked() {
+                                actions.push(Action::Restart(id.clone()));
+                            }
+                        }
+                    });
+                });
+                ui.separator();
+                egui::ScrollArea::both()
+                    .stick_to_bottom(true)
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        ui.add(egui::Label::new(
+                            RichText::new(logs_text.as_str())
+                                .monospace()
+                                .size(12.0)
+                                .color(Color32::from_rgb(190, 195, 205)),
+                        ));
+                    });
+            });
+        if close {
+            self.log_target = None;
+        }
+        if clear {
+            if let Some(b) = self.logs.get(&id) {
+                if let Ok(mut g) = b.lock() {
+                    g.clear();
+                }
+            }
+        }
+    }
+
+    fn settings_window(&mut self, ctx: &egui::Context) {
+        if !self.settings_open {
+            return;
+        }
+        let mut open = self.settings_open;
+        let mut save = false;
+        let mut cancel = false;
+        let mut browse = false;
+        let mut create_token = false;
+
+        egui::Window::new("Настройки")
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+            .default_width(580.0)
+            .show(ctx, |ui| {
+                ui.add_space(4.0);
+                ui.label(RichText::new("GITHUB").size(11.0).strong().color(C_DIM));
+                ui.horizontal(|ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.draft.token)
+                            .password(!self.show_token)
+                            .hint_text("Personal Access Token")
+                            .desired_width(390.0),
+                    );
+                    if ui
+                        .button(if self.show_token { "Скрыть" } else { "Показать" })
+                        .clicked()
+                    {
+                        self.show_token = !self.show_token;
+                    }
+                });
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new("Classic-токен со scope «repo». Хранится локально: ~/.labshub/config.json")
+                            .size(11.5)
+                            .color(C_DIM),
+                    );
+                    if ui
+                        .button(RichText::new("Создать токен").size(11.5).color(C_BLUE))
+                        .clicked()
+                    {
+                        create_token = true;
+                    }
+                });
+
+                ui.add_space(8.0);
+                ui.separator();
+                ui.add_space(8.0);
+                ui.label(RichText::new("ПРОЕКТЫ").size(11.0).strong().color(C_DIM));
+                ui.horizontal(|ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.draft.projects_dir)
+                            .hint_text("Папка проектов")
+                            .desired_width(390.0),
+                    );
+                    if ui.button("Обзор…").clicked() {
+                        browse = true;
+                    }
+                });
+                ui.horizontal(|ui| {
+                    ui.label("Только репозитории, где в имени есть:");
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.draft.repo_filter)
+                            .hint_text("( пусто — все )")
+                            .desired_width(170.0),
+                    );
+                });
+                ui.checkbox(
+                    &mut self.draft.auto_clone,
+                    "Автоматически клонировать новые репозитории",
+                );
+
+                ui.add_space(8.0);
+                ui.separator();
+                ui.add_space(8.0);
+                ui.label(RichText::new("ЗАПУСК").size(11.0).strong().color(C_DIM));
+                ui.horizontal(|ui| {
+                    ui.label("Автообновление каждые");
+                    ui.add(
+                        egui::DragValue::new(&mut self.draft.update_interval_min)
+                            .range(0..=240)
+                            .speed(0.2),
+                    );
+                    ui.label("мин  (0 — выключено)");
+                });
+                ui.horizontal(|ui| {
+                    ui.label("Выделять порты начиная с");
+                    ui.add(
+                        egui::DragValue::new(&mut self.draft.base_port)
+                            .range(1024..=60000)
+                            .speed(1.0),
+                    );
+                });
+                ui.horizontal(|ui| {
+                    ui.label("Пакетный менеджер (Node):");
+                    egui::ComboBox::from_id_salt("pm_combo")
+                        .selected_text(self.draft.package_manager.clone())
+                        .show_ui(ui, |ui| {
+                            for pm in ["auto", "pnpm", "npm", "yarn", "bun"] {
+                                ui.selectable_value(
+                                    &mut self.draft.package_manager,
+                                    pm.to_string(),
+                                    pm,
+                                );
+                            }
+                        });
+                });
+                ui.checkbox(
+                    &mut self.draft.open_browser_on_run,
+                    "Открывать браузер при запуске проекта",
+                );
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new(
+                        "Общие хранилки зависимостей (pnpm store, кэши npm и pip) лежат в ~/.labshub/shared и переиспользуются всеми проектами.",
+                    )
+                    .size(11.5)
+                    .color(C_DIM),
+                );
+
+                ui.add_space(12.0);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.button("  Сохранить  ").clicked() {
+                        save = true;
+                    }
+                    if ui.button("Отмена").clicked() {
+                        cancel = true;
+                    }
+                });
+                ui.add_space(4.0);
+            });
+
+        self.settings_open = open;
+        if browse {
+            let start = if self.draft.projects_dir.trim().is_empty() {
+                Config::default().projects_dir
+            } else {
+                self.draft.projects_dir.clone()
+            };
+            if let Some(p) = rfd::FileDialog::new()
+                .set_title("Папка проектов")
+                .set_directory(Path::new(&start))
+                .pick_folder()
+            {
+                self.draft.projects_dir = p.to_string_lossy().to_string();
+            }
+            self.settings_open = true;
+        }
+        if create_token {
+            let _ = open::that(
+                "https://github.com/settings/tokens/new?scopes=repo&description=LabsHub",
+            );
+        }
+        if cancel {
+            self.settings_open = false;
+        }
+        if save {
+            let old_dir = self.cfg.projects_dir.clone();
+            let old_token = self.cfg.token.clone();
+            self.cfg = self.draft.clone();
+            self.cfg.save();
+            self.settings_open = false;
+            let _ = std::fs::create_dir_all(self.cfg.projects_path());
+            if old_dir != self.cfg.projects_dir {
+                self.projects.retain(|p| p.path.is_none());
+                self.branches.clear();
+                self.start_scan();
+            } else if old_token != self.cfg.token {
+                self.start_sync();
+            }
+            self.toast("Настройки сохранены");
+        }
+    }
+
+    fn delete_window(&mut self, ctx: &egui::Context) {
+        let id = match &self.confirm_delete {
+            Some(i) => i.clone(),
+            None => return,
+        };
+        let name = self
+            .project(&id)
+            .map(|p| p.name.clone())
+            .unwrap_or_else(|| id.clone());
+        let mut open = true;
+        let mut confirm = false;
+        let mut cancel = false;
+        egui::Window::new("Удалить локальную копию?")
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+            .show(ctx, |ui| {
+                ui.add_space(4.0);
+                ui.label(format!("Папка «{name}» будет удалена с диска."));
+                ui.label(
+                    RichText::new(
+                        "Репозиторий на GitHub не пострадает. Незакоммиченные изменения будут потеряны.",
+                    )
+                    .size(12.0)
+                    .color(C_DIM),
+                );
+                ui.add_space(12.0);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui
+                        .button(RichText::new("  Удалить  ").color(C_RED))
+                        .clicked()
+                    {
+                        confirm = true;
+                    }
+                    if ui.button("Отмена").clicked() {
+                        cancel = true;
+                    }
+                });
+                ui.add_space(4.0);
+            });
+        if confirm {
+            self.confirm_delete = None;
+            self.do_delete(&id);
+        } else if cancel || !open {
+            self.confirm_delete = None;
+        }
+    }
+
+    fn draw_toasts(&self, ctx: &egui::Context) {
+        if self.toasts.is_empty() {
+            return;
+        }
+        egui::Area::new(egui::Id::new("toasts"))
+            .anchor(Align2::LEFT_BOTTOM, Vec2::new(14.0, -14.0))
+            .order(egui::Order::Foreground)
+            .interactable(false)
+            .show(ctx, |ui| {
+                for (msg, _) in &self.toasts {
+                    egui::Frame::none()
+                        .fill(Color32::from_rgb(28, 29, 35))
+                        .rounding(Rounding::same(6.0))
+                        .stroke(Stroke::new(1.0, C_BORDER))
+                        .inner_margin(egui::Margin::symmetric(10 as _, 6 as _))
+                        .show(ui, |ui| {
+                            ui.label(RichText::new(msg.as_str()).size(12.5).color(C_TEXT));
+                        });
+                    ui.add_space(6.0);
+                }
+            });
+    }
+}
+
+impl eframe::App for App {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if !self.started {
+            self.started = true;
+            self.start_scan();
+        }
+        self.handle_msgs(ctx);
+
+        if self.cfg.update_interval_min > 0
+            && !self.cfg.token.is_empty()
+            && self.last_sync.elapsed()
+                >= Duration::from_secs(self.cfg.update_interval_min as u64 * 60)
+        {
+            self.start_sync();
+        }
+
+        let busy = self.syncing
+            || !self.running.is_empty()
+            || self
+                .projects
+                .iter()
+                .any(|p| matches!(p.state, State::Busy(_)));
+        if busy || self.log_target.is_some() || !self.toasts.is_empty() {
+            ctx.request_repaint_after(Duration::from_millis(400));
+        }
+        self.toasts
+            .retain(|(_, t)| t.elapsed() < Duration::from_secs(4));
+
+        let mut actions: Vec<Action> = Vec::new();
+        self.top_bar(ctx);
+        self.log_panel(ctx, &mut actions);
+        self.gallery(ctx, &mut actions);
+        self.settings_window(ctx);
+        self.delete_window(ctx);
+        self.draw_toasts(ctx);
+        for a in actions {
+            self.execute(a);
+        }
+    }
+
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        for r in self.running.values() {
+            r.stop();
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Card rendering
+// ---------------------------------------------------------------------------
+
+struct CardInfo<'a> {
+    tex: Option<(egui::TextureId, Vec2)>,
+    running: bool,
+    url: Option<&'a str>,
+    port: Option<u16>,
+    branches: Option<&'a [String]>,
+    time: f64,
+}
+
+fn card_paint(ui: &mut egui::Ui, p: &Project, info: CardInfo, actions: &mut Vec<Action>) {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(CARD_W, CARD_H), Sense::click());
+    let hovered = resp.hovered();
+    let painter = ui.painter();
+
+    let bg = if hovered { C_CARD_HOVER } else { C_CARD };
+    painter.rect_filled(rect, Rounding::same(8.0), bg);
+
+    // Preview area
+    let prev = Rect::from_min_size(
+        rect.min + Vec2::new(1.0, 1.0),
+        Vec2::new(CARD_W - 2.0, PREVIEW_H),
+    );
+    let is_cloud = !p.is_local();
+    match info.tex {
+        Some((tid, tsize)) => {
+            let uv = cover_uv(tsize, prev.size());
+            let tint = if is_cloud {
+                Color32::from_gray(130)
+            } else {
+                Color32::WHITE
+            };
+            painter.image(tid, prev, uv, tint);
+        }
+        None => placeholder(painter, prev, p),
+    }
+    painter.line_segment(
+        [
+            Pos2::new(rect.left() + 1.0, prev.bottom()),
+            Pos2::new(rect.right() - 1.0, prev.bottom()),
+        ],
+        Stroke::new(1.0, C_BORDER),
+    );
+    let border = if hovered { C_BORDER_HOVER } else { C_BORDER };
+    painter.rect_stroke(rect, Rounding::same(8.0), Stroke::new(1.0, border));
+
+    // Name + status
+    let (dot, status_text, status_color) = status_of(p, &info);
+    let name_y = prev.bottom() + 10.0;
+    let name_font = FontId::proportional(14.5);
+    let name = fit(painter, &p.name, &name_font, CARD_W - 96.0);
+    painter.text(
+        Pos2::new(rect.left() + 12.0, name_y),
+        Align2::LEFT_TOP,
+        name.as_str(),
+        name_font,
+        if is_cloud { C_DIM } else { C_TEXT },
+    );
+    if !status_text.is_empty() {
+        painter.text(
+            Pos2::new(rect.right() - 27.0, name_y + 2.0),
+            Align2::RIGHT_TOP,
+            status_text.as_str(),
+            FontId::proportional(10.5),
+            status_color,
+        );
+    }
+    painter.circle_filled(Pos2::new(rect.right() - 15.0, name_y + 7.0), 4.0, dot);
+
+    // Subline: language dot + language · branch
+    let sub_y = name_y + 24.0;
+    let lang = p.display_language();
+    painter.circle_filled(
+        Pos2::new(rect.left() + 16.0, sub_y + 6.0),
+        3.5,
+        lang_color(&lang, p.kind),
+    );
+    let mut sub = lang.clone();
+    if let Some(b) = &p.branch {
+        sub.push_str("  ·  ");
+        sub.push_str(b);
+    }
+    if p.variant_of.is_some() {
+        sub.push_str("  ·  вариант");
+    }
+    if p.dirty {
+        sub.push_str("  ·  изменён");
+    }
+    let sub_font = FontId::proportional(11.5);
+    let sub = fit(painter, &sub, &sub_font, CARD_W - 42.0);
+    painter.text(
+        Pos2::new(rect.left() + 26.0, sub_y),
+        Align2::LEFT_TOP,
+        sub.as_str(),
+        sub_font,
+        C_DIM,
+    );
+
+    // Overlays
+    let top_round = Rounding {
+        nw: 7.0,
+        ne: 7.0,
+        sw: 0.0,
+        se: 0.0,
+    };
+    if let State::Busy(label) = &p.state {
+        painter.rect_filled(
+            prev,
+            top_round,
+            Color32::from_rgba_unmultiplied(10, 10, 12, 168),
+        );
+        let dots = ".".repeat(1 + ((info.time * 2.0) as usize % 3));
+        let txt = format!("{label}{dots}");
+        painter.text(
+            prev.center(),
+            Align2::CENTER_CENTER,
+            txt.as_str(),
+            FontId::proportional(12.5),
+            C_AMBER,
+        );
+    } else if info.running {
+        if let Some(url) = info.url {
+            let txt = url
+                .trim_start_matches("http://")
+                .trim_start_matches("https://")
+                .to_string();
+            let font = FontId::monospace(11.0);
+            let g = painter.layout_no_wrap(txt.clone(), font.clone(), C_TEXT);
+            let chip = Rect::from_min_size(
+                Pos2::new(prev.left() + 8.0, prev.bottom() - 27.0),
+                Vec2::new(g.size().x + 16.0, 19.0),
+            );
+            painter.rect_filled(
+                chip,
+                Rounding::same(4.0),
+                Color32::from_rgba_unmultiplied(8, 8, 10, 190),
+            );
+            painter.text(
+                chip.center(),
+                Align2::CENTER_CENTER,
+                txt.as_str(),
+                font,
+                Color32::from_rgb(190, 235, 195),
+            );
+        } else {
+            painter.text(
+                prev.center(),
+                Align2::CENTER_CENTER,
+                "Запуск…",
+                FontId::proportional(12.5),
+                C_AMBER,
+            );
+        }
+        if hovered {
+            let r = stop_rect(prev);
+            painter.rect_filled(
+                r,
+                Rounding::same(6.0),
+                Color32::from_rgba_unmultiplied(10, 10, 12, 215),
+            );
+            painter.rect_stroke(r, Rounding::same(6.0), Stroke::new(1.0, C_BORDER_HOVER));
+            painter.rect_filled(
+                Rect::from_center_size(r.center(), Vec2::splat(9.0)),
+                Rounding::same(1.5),
+                Color32::WHITE,
+            );
+        }
+    } else if hovered && p.is_local() && matches!(p.state, State::Idle | State::Error(_)) {
+        let c = prev.center();
+        painter.circle_filled(c, 21.0, Color32::from_rgba_unmultiplied(8, 8, 10, 178));
+        painter.circle_stroke(
+            c,
+            21.0,
+            Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 70)),
+        );
+        let tri = vec![
+            Pos2::new(c.x - 5.0, c.y - 8.0),
+            Pos2::new(c.x - 5.0, c.y + 8.0),
+            Pos2::new(c.x + 8.0, c.y),
+        ];
+        painter.add(egui::Shape::convex_polygon(tri, Color32::WHITE, Stroke::NONE));
+    } else if hovered && is_cloud {
+        painter.rect_filled(
+            prev,
+            top_round,
+            Color32::from_rgba_unmultiplied(10, 10, 12, 110),
+        );
+        painter.text(
+            prev.center(),
+            Align2::CENTER_CENTER,
+            "Скачать",
+            FontId::proportional(13.0),
+            C_TEXT,
+        );
+    }
+
+    // Interaction
+    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+    let resp = match &p.description {
+        Some(d) if !d.trim().is_empty() => resp.on_hover_text(d.as_str()),
+        _ => resp,
+    };
+
+    if resp.clicked() {
+        let in_stop = resp
+            .interact_pointer_pos()
+            .map(|pos| info.running && stop_rect(prev).contains(pos))
+            .unwrap_or(false);
+        if in_stop {
+            actions.push(Action::Stop(p.id.clone()));
+        } else {
+            actions.push(Action::CardClicked(p.id.clone()));
+        }
+    }
+    if resp.secondary_clicked() && p.is_local() && p.is_git {
+        actions.push(Action::LoadBranches(p.id.clone()));
+    }
+
+    resp.context_menu(|ui| {
+        ui.set_min_width(200.0);
+        let id = p.id.clone();
+        if info.running {
+            if ui.button("Открыть в браузере").clicked() {
+                actions.push(Action::OpenBrowser(id.clone()));
+                ui.close_menu();
+            }
+            if let Some(u) = info.url {
+                if ui.button("Копировать URL").clicked() {
+                    ui.ctx().copy_text(u.to_string());
+                    ui.close_menu();
+                }
+            }
+            if ui.button("Перезапустить").clicked() {
+                actions.push(Action::Restart(id.clone()));
+                ui.close_menu();
+            }
+            if ui.button("Остановить").clicked() {
+                actions.push(Action::Stop(id.clone()));
+                ui.close_menu();
+            }
+        } else if p.is_local() {
+            if ui.button("Запустить").clicked() {
+                actions.push(Action::Run(id.clone()));
+                ui.close_menu();
+            }
+        } else if ui.button("Скачать (клонировать)").clicked() {
+            actions.push(Action::Clone(id.clone()));
+            ui.close_menu();
+        }
+
+        if p.is_local() {
+            ui.separator();
+            if ui.button("Показать логи").clicked() {
+                actions.push(Action::ToggleLogs(id.clone()));
+                ui.close_menu();
+            }
+            if p.is_git {
+                if ui.button("Обновить (git pull)").clicked() {
+                    actions.push(Action::Pull(id.clone()));
+                    ui.close_menu();
+                }
+            }
+            if ui.button("Установить зависимости").clicked() {
+                actions.push(Action::Install(id.clone()));
+                ui.close_menu();
+            }
+            if p.is_git {
+                let cur = p.branch.clone().unwrap_or_else(|| "—".to_string());
+                ui.menu_button(format!("Ветка: {cur}"), |ui| {
+                    ui.set_min_width(190.0);
+                    match info.branches {
+                        None => {
+                            ui.label(RichText::new("Загрузка…").color(C_DIM));
+                        }
+                        Some(list) if list.is_empty() => {
+                            ui.label(RichText::new("Веток нет").color(C_DIM));
+                        }
+                        Some(list) => {
+                            for b in list {
+                                let is_cur = p.branch.as_deref() == Some(b.as_str());
+                                let title = if is_cur {
+                                    format!("» {b}")
+                                } else {
+                                    b.clone()
+                                };
+                                ui.menu_button(title, |ui| {
+                                    ui.set_min_width(220.0);
+                                    if ui.button("Переключиться сюда").clicked() {
+                                        actions.push(Action::Checkout(id.clone(), b.clone()));
+                                        ui.close_menu();
+                                    }
+                                    if ui.button("Открыть как вариант (сравнить)").clicked() {
+                                        actions.push(Action::Variant(id.clone(), b.clone()));
+                                        ui.close_menu();
+                                    }
+                                });
+                            }
+                        }
+                    }
+                });
+            }
+            ui.separator();
+            if ui.button("Открыть папку").clicked() {
+                actions.push(Action::OpenFolder(id.clone()));
+                ui.close_menu();
+            }
+            if ui.button("Открыть в VS Code").clicked() {
+                actions.push(Action::OpenEditor(id.clone()));
+                ui.close_menu();
+            }
+            if ui.button("Обновить превью").clicked() {
+                actions.push(Action::RefreshPreview(id.clone()));
+                ui.close_menu();
+            }
+        }
+        if p.repo.is_some() {
+            if ui.button("Открыть на GitHub").clicked() {
+                actions.push(Action::OpenGitHub(id.clone()));
+                ui.close_menu();
+            }
+        }
+        if p.is_local() {
+            ui.separator();
+            if ui
+                .button(RichText::new("Удалить локальную копию").color(C_RED))
+                .clicked()
+            {
+                actions.push(Action::AskDelete(id.clone()));
+                ui.close_menu();
+            }
+        }
+    });
+}
+
+fn stop_rect(prev: Rect) -> Rect {
+    Rect::from_min_size(
+        Pos2::new(prev.right() - 34.0, prev.top() + 8.0),
+        Vec2::splat(26.0),
+    )
+}
+
+fn status_of(p: &Project, info: &CardInfo) -> (Color32, String, Color32) {
+    if info.running {
+        return match (&info.url, info.port) {
+            (Some(_), Some(port)) => (C_GREEN, format!(":{port}"), C_GREEN),
+            _ => (C_AMBER, "ЗАПУСК".to_string(), C_AMBER),
+        };
+    }
+    match &p.state {
+        State::Busy(label) => (C_AMBER, label.to_uppercase(), C_AMBER),
+        State::Error(_) => (C_RED, "ОШИБКА".to_string(), C_RED),
+        State::Idle => {
+            if p.is_local() {
+                (Color32::from_rgb(84, 88, 100), String::new(), C_DIM)
+            } else {
+                (Color32::from_rgb(58, 60, 68), "ОБЛАКО".to_string(), C_DIM)
+            }
+        }
+    }
+}
+
+fn placeholder(painter: &egui::Painter, rect: Rect, p: &Project) {
+    painter.rect_filled(
+        rect,
+        Rounding {
+            nw: 7.0,
+            ne: 7.0,
+            sw: 0.0,
+            se: 0.0,
+        },
+        palette_color(&p.name),
+    );
+    let ini = initials(&p.name);
+    painter.text(
+        rect.center() + Vec2::new(0.0, -4.0),
+        Align2::CENTER_CENTER,
+        ini.as_str(),
+        FontId::proportional(40.0),
+        Color32::from_rgba_unmultiplied(255, 255, 255, 48),
+    );
+    let tag = p.display_language().to_uppercase();
+    painter.text(
+        Pos2::new(rect.left() + 12.0, rect.bottom() - 22.0),
+        Align2::LEFT_TOP,
+        tag.as_str(),
+        FontId::proportional(10.0),
+        Color32::from_rgba_unmultiplied(255, 255, 255, 95),
+    );
+}
+
+fn initials(name: &str) -> String {
+    let mut parts: Vec<char> = Vec::new();
+    for word in name.split(|c: char| !c.is_alphanumeric()) {
+        if let Some(c) = word.chars().next() {
+            parts.push(c.to_uppercase().next().unwrap_or(c));
+        }
+        if parts.len() >= 2 {
+            break;
+        }
+    }
+    if parts.is_empty() {
+        return "?".to_string();
+    }
+    parts.into_iter().collect()
+}
+
+fn palette_color(name: &str) -> Color32 {
+    const PAL: [(u8, u8, u8); 8] = [
+        (33, 43, 58),
+        (46, 38, 58),
+        (34, 52, 44),
+        (56, 45, 33),
+        (52, 36, 44),
+        (32, 50, 56),
+        (44, 44, 54),
+        (58, 40, 36),
+    ];
+    let mut h: u32 = 5381;
+    for b in name.bytes() {
+        h = h.wrapping_mul(33).wrapping_add(b as u32);
+    }
+    let (r, g, b) = PAL[(h as usize) % PAL.len()];
+    Color32::from_rgb(r, g, b)
+}
+
+fn lang_color(lang: &str, kind: Kind) -> Color32 {
+    match lang {
+        "JavaScript" => Color32::from_rgb(241, 224, 90),
+        "TypeScript" => Color32::from_rgb(49, 120, 198),
+        "HTML" | "HTML / JS" => Color32::from_rgb(227, 76, 38),
+        "CSS" => Color32::from_rgb(86, 61, 124),
+        "Python" => Color32::from_rgb(53, 114, 165),
+        "Rust" => Color32::from_rgb(222, 165, 132),
+        "Go" => Color32::from_rgb(0, 173, 216),
+        "Node.js" => Color32::from_rgb(95, 160, 78),
+        "Vue" => Color32::from_rgb(65, 184, 131),
+        "Svelte" => Color32::from_rgb(255, 62, 0),
+        _ => match kind {
+            Kind::Node => Color32::from_rgb(95, 160, 78),
+            Kind::Static => Color32::from_rgb(227, 76, 38),
+            Kind::Python => Color32::from_rgb(53, 114, 165),
+            Kind::Rust => Color32::from_rgb(222, 165, 132),
+            Kind::Go => Color32::from_rgb(0, 173, 216),
+            _ => Color32::from_rgb(130, 135, 145),
+        },
+    }
+}
+
+/// Crop-to-fill UVs. Vertically anchored to the TOP so screenshots
+/// show the page header instead of the middle.
+fn cover_uv(tex: Vec2, target: Vec2) -> Rect {
+    if tex.x <= 0.0 || tex.y <= 0.0 || target.y <= 0.0 {
+        return Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
+    }
+    let ta = tex.x / tex.y;
+    let ra = target.x / target.y;
+    if ta > ra {
+        let w = ra / ta;
+        let x0 = (1.0 - w) / 2.0;
+        Rect::from_min_max(Pos2::new(x0, 0.0), Pos2::new(x0 + w, 1.0))
+    } else {
+        let h = ta / ra;
+        Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(1.0, h))
+    }
+}
+
+fn fit(painter: &egui::Painter, text: &str, font: &FontId, max_w: f32) -> String {
+    let g = painter.layout_no_wrap(text.to_string(), font.clone(), C_TEXT);
+    if g.size().x <= max_w {
+        return text.to_string();
+    }
+    let mut s = text.to_string();
+    while !s.is_empty() {
+        s.pop();
+        let cand = format!("{s}…");
+        let g = painter.layout_no_wrap(cand.clone(), font.clone(), C_TEXT);
+        if g.size().x <= max_w {
+            return cand;
+        }
+    }
+    "…".to_string()
+}
+
+// ---------------------------------------------------------------------------
+// Misc free helpers
+// ---------------------------------------------------------------------------
+
+fn attach_repo(mut p: Project, repo: &RepoInfo) -> Project {
+    p.repo = Some(repo.clone());
+    p.repo_full_name = Some(repo.full_name.clone());
+    p.language = repo.language.clone();
+    p.description = repo.description.clone();
+    p
+}
+
+fn filter_match(filter: &str, name: &str) -> bool {
+    let f = filter.trim().to_lowercase();
+    f.is_empty() || name.to_lowercase().contains(&f)
+}
+
+fn first_line(s: &str) -> String {
+    s.lines().next().unwrap_or("").chars().take(160).collect()
+}
+
+fn remove_dir(path: &Path) -> Result<(), String> {
+    match std::fs::remove_dir_all(path) {
+        Ok(()) => Ok(()),
+        Err(e) => {
+            // node_modules on Windows often defeats remove_dir_all
+            // (deep paths); `rd /s /q` handles it.
+            #[cfg(windows)]
+            {
+                let mut c = std::process::Command::new("cmd");
+                c.args(["/C", "rd", "/s", "/q"]).arg(path);
+                crate::util::no_window(&mut c);
+                let st = c.status();
+                if let Ok(s) = st {
+                    if s.success() && !path.exists() {
+                        return Ok(());
+                    }
+                }
+            }
+            Err(e.to_string())
+        }
+    }
+}
+
+fn load_texture(ctx: &egui::Context, id: &str, path: &Path) -> Option<TextureHandle> {
+    let img = image::ImageReader::open(path)
+        .ok()?
+        .with_guessed_format()
+        .ok()?
+        .decode()
+        .ok()?;
+    let img = img.thumbnail(640, 400).to_rgba8();
+    let size = [img.width() as usize, img.height() as usize];
+    let ci = egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw());
+    Some(ctx.load_texture(format!("preview-{id}"), ci, egui::TextureOptions::LINEAR))
+}
+
+fn send(tx: &Sender<Msg>, ctx: &egui::Context, m: Msg) {
+    let _ = tx.send(m);
+    ctx.request_repaint();
+}
+
+fn setup_style(ctx: &egui::Context) {
+    let mut v = egui::Visuals::dark();
+    v.panel_fill = C_BG;
+    v.window_fill = Color32::from_rgb(22, 23, 27);
+    v.extreme_bg_color = Color32::from_rgb(12, 12, 14);
+    v.faint_bg_color = Color32::from_rgb(27, 28, 33);
+    v.code_bg_color = Color32::from_rgb(27, 28, 33);
+    v.hyperlink_color = C_BLUE;
+    v.selection.bg_fill = Color32::from_rgb(38, 58, 96);
+    v.selection.stroke = Stroke::new(1.0, C_TEXT);
+    let r = Rounding::same(5.0);
+    v.widgets.noninteractive.rounding = r;
+    v.widgets.inactive.rounding = r;
+    v.widgets.hovered.rounding = r;
+    v.widgets.active.rounding = r;
+    v.widgets.open.rounding = r;
+    v.widgets.noninteractive.bg_fill = Color32::from_rgb(22, 23, 27);
+    v.widgets.noninteractive.weak_bg_fill = Color32::from_rgb(22, 23, 27);
+    v.widgets.inactive.bg_fill = Color32::from_rgb(33, 34, 40);
+    v.widgets.inactive.weak_bg_fill = Color32::from_rgb(33, 34, 40);
+    v.widgets.hovered.bg_fill = Color32::from_rgb(45, 47, 56);
+    v.widgets.hovered.weak_bg_fill = Color32::from_rgb(45, 47, 56);
+    v.widgets.active.bg_fill = Color32::from_rgb(53, 56, 68);
+    v.widgets.active.weak_bg_fill = Color32::from_rgb(53, 56, 68);
+    v.window_rounding = Rounding::same(8.0);
+    v.menu_rounding = Rounding::same(6.0);
+    ctx.set_visuals(v);
+
+    let mut style = (*ctx.style()).clone();
+    style
+        .text_styles
+        .insert(egui::TextStyle::Body, FontId::proportional(14.0));
+    style
+        .text_styles
+        .insert(egui::TextStyle::Button, FontId::proportional(13.5));
+    style
+        .text_styles
+        .insert(egui::TextStyle::Small, FontId::proportional(12.0));
+    style
+        .text_styles
+        .insert(egui::TextStyle::Monospace, FontId::monospace(12.5));
+    style
+        .text_styles
+        .insert(egui::TextStyle::Heading, FontId::proportional(18.0));
+    style.spacing.item_spacing = Vec2::new(8.0, 6.0);
+    style.spacing.button_padding = Vec2::new(10.0, 5.0);
+    style.spacing.menu_margin = egui::Margin::same(6 as _);
+    ctx.set_style(style);
+}

@@ -1,0 +1,124 @@
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Config {
+    /// GitHub Personal Access Token (classic, scope "repo").
+    #[serde(default)]
+    pub token: String,
+    /// Folder where all projects are cloned.
+    #[serde(default)]
+    pub projects_dir: String,
+    /// Only show / clone repos whose name contains this substring (empty = all).
+    #[serde(default)]
+    pub repo_filter: String,
+    /// Clone newly discovered repos automatically.
+    #[serde(default = "yes")]
+    pub auto_clone: bool,
+    /// Auto-fetch + fast-forward every N minutes (0 = off).
+    #[serde(default = "def_interval")]
+    pub update_interval_min: u32,
+    /// Dev servers get ports starting from here.
+    #[serde(default = "def_port")]
+    pub base_port: u16,
+    /// auto | pnpm | npm | yarn | bun
+    #[serde(default = "def_pm")]
+    pub package_manager: String,
+    #[serde(default = "yes")]
+    pub open_browser_on_run: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+fn def_interval() -> u32 {
+    5
+}
+fn def_port() -> u16 {
+    4200
+}
+fn def_pm() -> String {
+    "auto".to_string()
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            token: String::new(),
+            projects_dir: default_projects_dir().to_string_lossy().to_string(),
+            repo_filter: String::new(),
+            auto_clone: true,
+            update_interval_min: def_interval(),
+            base_port: def_port(),
+            package_manager: def_pm(),
+            open_browser_on_run: true,
+        }
+    }
+}
+
+impl Config {
+    pub fn load() -> Self {
+        let p = config_path();
+        if let Ok(txt) = std::fs::read_to_string(&p) {
+            if let Ok(mut c) = serde_json::from_str::<Config>(&txt) {
+                if c.projects_dir.trim().is_empty() {
+                    c.projects_dir = Config::default().projects_dir;
+                }
+                if c.package_manager.trim().is_empty() {
+                    c.package_manager = def_pm();
+                }
+                return c;
+            }
+        }
+        Config::default()
+    }
+
+    pub fn save(&self) {
+        let p = config_path();
+        if let Some(parent) = p.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        if let Ok(txt) = serde_json::to_string_pretty(self) {
+            let _ = std::fs::write(&p, txt);
+        }
+    }
+
+    pub fn projects_path(&self) -> PathBuf {
+        PathBuf::from(&self.projects_dir)
+    }
+}
+
+pub fn home_dir() -> PathBuf {
+    std::env::var_os("USERPROFILE")
+        .or_else(|| std::env::var_os("HOME"))
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."))
+}
+
+/// ~/.labshub — config, preview cache, shared dependency stores.
+pub fn data_dir() -> PathBuf {
+    let d = home_dir().join(".labshub");
+    let _ = std::fs::create_dir_all(&d);
+    d
+}
+
+pub fn config_path() -> PathBuf {
+    data_dir().join("config.json")
+}
+
+pub fn previews_dir() -> PathBuf {
+    let d = data_dir().join("previews");
+    let _ = std::fs::create_dir_all(&d);
+    d
+}
+
+/// Shared, reusable dependency stores: pnpm store, npm cache, pip cache.
+pub fn shared_dir() -> PathBuf {
+    let d = data_dir().join("shared");
+    let _ = std::fs::create_dir_all(&d);
+    d
+}
+
+pub fn default_projects_dir() -> PathBuf {
+    home_dir().join("LabsHub")
+}
