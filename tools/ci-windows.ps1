@@ -1,4 +1,4 @@
-﻿# CI (Windows): check + clippy + build + smoke run. Result: .ci/check.log
+# CI (Windows): check + clippy + build + smoke run. Result: .ci/check.log
 $ErrorActionPreference = 'Continue'
 Set-Location -Path $PSScriptRoot\..
 
@@ -19,6 +19,7 @@ function Run-Step($name, $cmdArgs) {
 
 Run-Step 'check'  @('check', '--all-targets')
 Run-Step 'clippy' @('clippy', '--all-targets')
+Run-Step 'test'   @('test')
 Run-Step 'build'  @('build')
 
 "`n-- smoke: LabsHub.exe --version --" | Out-File $log -Append -Encoding utf8

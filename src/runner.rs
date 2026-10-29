@@ -467,3 +467,97 @@ pub fn find_local_url(line: &str) -> Option<String> {
         rest = &rest[idx + 4..];
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn strips_csi_codes_and_cr() {
+        assert_eq!(
+            strip_ansi("\u{1b}[1;32mLocal:\u{1b}[0m ready\r"),
+            "Local: ready"
+        );
+        assert_eq!(strip_ansi("plain text"), "plain text");
+    }
+
+    #[test]
+    fn strips_osc_sequences() {
+        assert_eq!(
+            strip_ansi("\u{1b}]8;;http://example.com\u{7}link\u{1b}]8;;\u{7}"),
+            "link"
+        );
+    }
+
+    #[test]
+    fn finds_dev_server_urls() {
+        // Vite / Next.js style output lines.
+        assert_eq!(
+            find_local_url("  ➜  Local:   http://localhost:5173/").as_deref(),
+            Some("http://localhost:5173/")
+        );
+        assert_eq!(
+            find_local_url("- Local:        http://localhost:3000").as_deref(),
+            Some("http://localhost:3000")
+        );
+        assert_eq!(
+            find_local_url("ready at https://localhost:8443/app").as_deref(),
+            Some("https://localhost:8443/app")
+        );
+    }
+
+    #[test]
+    fn normalizes_wildcard_hosts() {
+        assert_eq!(
+            find_local_url("Listening on http://0.0.0.0:8080/index").as_deref(),
+            Some("http://127.0.0.1:8080/index")
+        );
+        assert_eq!(
+            find_local_url("preview http://[::1]:4173/").as_deref(),
+            Some("http://127.0.0.1:4173/")
+        );
+    }
+
+    #[test]
+    fn trims_trailing_punctuation() {
+        assert_eq!(
+            find_local_url("open http://localhost:3000.").as_deref(),
+            Some("http://localhost:3000")
+        );
+        assert_eq!(
+            find_local_url("(http://127.0.0.1:5000)").as_deref(),
+            Some("http://127.0.0.1:5000")
+        );
+    }
+
+    #[test]
+    fn skips_external_urls() {
+        assert_eq!(
+            find_local_url("docs: https://example.com/http-guide").as_deref(),
+            None
+        );
+        // External first, then local: the local one wins.
+        assert_eq!(
+            find_local_url("https://example.com then http://localhost:9999").as_deref(),
+            Some("http://localhost:9999")
+        );
+        assert_eq!(find_local_url("no urls here at all"), None);
+        assert_eq!(find_local_url("httpserver started"), None);
+    }
+
+    #[test]
+    fn free_port_skips_used() {
+        let used: HashSet<u16> = [49200, 49201].into_iter().collect();
+        // 49202 may theoretically be taken; accept any port > 49201 in range.
+        match free_port(49200, &used) {
+            Some(p) => assert!((49202..49500).contains(&p)),
+            None => panic!("expected a free port near 49202"),
+        }
+    }
+
+    #[test]
+    fn free_port_exhausted_range() {
+        // base..saturating_add(300) is empty at the very top of u16.
+        assert_eq!(free_port(u16::MAX, &HashSet::new()), None);
+    }
+}

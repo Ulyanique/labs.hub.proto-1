@@ -70,3 +70,37 @@ pub fn slug(s: &str) -> String {
         })
         .collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+
+    #[test]
+    fn git_path_strips_verbatim_prefix() {
+        assert_eq!(
+            git_path_string(Path::new(r"\\?\C:\Users\me\proj")),
+            r"C:\Users\me\proj"
+        );
+        assert_eq!(
+            git_path_string(Path::new(r"\\?\UNC\server\share\p")),
+            r"\\server\share\p"
+        );
+    }
+
+    #[test]
+    fn git_path_keeps_plain_paths() {
+        assert_eq!(git_path_string(Path::new(r"C:\a\b")), r"C:\a\b");
+        assert_eq!(git_path_string(Path::new("/home/u/p")), "/home/u/p");
+    }
+
+    #[test]
+    fn slug_sanitizes_branch_names() {
+        assert_eq!(slug("feature/login"), "feature-login");
+        assert_eq!(slug("fix: bug #12"), "fix--bug--12");
+        assert_eq!(slug("release-1.2_x"), "release-1.2_x");
+        assert_eq!(slug(""), "");
+        // Non-ASCII becomes '-' per char (documented behaviour).
+        assert_eq!(slug("ветка"), "-----");
+    }
+}

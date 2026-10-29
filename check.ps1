@@ -1,4 +1,4 @@
-﻿# Labs Hub - быстрая проверка: cargo check + clippy, итоги в check.log.
+# Labs Hub - быстрая проверка: cargo check + clippy, итоги в check.log.
 # Если что-то красное — пришлите check.log, по нему всё будет видно.
 $ErrorActionPreference = 'Continue'
 Set-Location -Path $PSScriptRoot
@@ -22,5 +22,6 @@ function Run-Step($name, $args) {
 Run-Step 'fmt'    @('fmt', '--check')
 Run-Step 'check'  @('check', '--all-targets')
 Run-Step 'clippy' @('clippy', '--all-targets')
+Run-Step 'test'   @('test')
 
 Write-Host "`nГотово. Полный лог: check.log" -ForegroundColor Cyan

@@ -60,3 +60,48 @@ pub fn parse_full_name(remote: &str) -> Option<String> {
     let repo = parts.next().filter(|v| !v.is_empty())?;
     Some(format!("{owner}/{repo}"))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_https_remotes() {
+        assert_eq!(
+            parse_full_name("https://github.com/Ulyanique/labs.hub.proto-1.git").as_deref(),
+            Some("Ulyanique/labs.hub.proto-1")
+        );
+        assert_eq!(
+            parse_full_name("https://github.com/owner/repo").as_deref(),
+            Some("owner/repo")
+        );
+    }
+
+    #[test]
+    fn parses_ssh_remotes() {
+        assert_eq!(
+            parse_full_name("git@github.com:owner/repo.git").as_deref(),
+            Some("owner/repo")
+        );
+        assert_eq!(
+            parse_full_name("ssh://git@github.com/owner/repo.git").as_deref(),
+            Some("owner/repo")
+        );
+    }
+
+    #[test]
+    fn rejects_non_github_and_incomplete() {
+        assert_eq!(parse_full_name("https://gitlab.com/owner/repo.git"), None);
+        assert_eq!(parse_full_name("https://github.com/onlyowner"), None);
+        assert_eq!(parse_full_name("https://github.com/owner/"), None);
+        assert_eq!(parse_full_name(""), None);
+    }
+
+    #[test]
+    fn trims_surrounding_whitespace() {
+        assert_eq!(
+            parse_full_name("  https://github.com/owner/repo.git  ").as_deref(),
+            Some("owner/repo")
+        );
+    }
+}

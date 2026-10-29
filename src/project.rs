@@ -489,3 +489,85 @@ fn python_plans(root: &Path, port: u16) -> Result<Plans, String> {
         server: ServerPlan::Cmd(CmdSpec::Args(py.into(), args)),
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    static COUNTER: AtomicU32 = AtomicU32::new(0);
+
+    /// Create a unique temp dir with the given relative files.
+    fn tmp_proj(files: &[(&str, &str)]) -> PathBuf {
+        let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("labshub-test-{}-{n}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for (rel, content) in files {
+            let p = dir.join(rel);
+            if let Some(parent) = p.parent() {
+                std::fs::create_dir_all(parent).unwrap();
+            }
+            std::fs::write(&p, content).unwrap();
+        }
+        dir
+    }
+
+    fn kind_of(files: &[(&str, &str)]) -> Kind {
+        let dir = tmp_proj(files);
+        let (kind, _) = detect(&dir);
+        let _ = std::fs::remove_dir_all(&dir);
+        kind
+    }
+
+    #[test]
+    fn detects_by_marker_files() {
+        assert_eq!(kind_of(&[("package.json", "{}")]), Kind::Node);
+        assert_eq!(kind_of(&[("Cargo.toml", "")]), Kind::Rust);
+        assert_eq!(kind_of(&[("go.mod", "")]), Kind::Go);
+        assert_eq!(kind_of(&[("requirements.txt", "")]), Kind::Python);
+        assert_eq!(kind_of(&[("main.py", "")]), Kind::Python);
+        assert_eq!(kind_of(&[("index.html", "<html>")]), Kind::Static);
+        assert_eq!(kind_of(&[]), Kind::Unknown);
+    }
+
+    #[test]
+    fn node_wins_over_rust() {
+        // package.json has priority (hybrid repos are usually JS-driven).
+        assert_eq!(
+            kind_of(&[("package.json", "{}"), ("Cargo.toml", "")]),
+            Kind::Node
+        );
+    }
+
+    #[test]
+    fn static_in_subfolder() {
+        assert_eq!(kind_of(&[("public/index.html", "")]), Kind::Static);
+        assert_eq!(kind_of(&[("dist/index.html", "")]), Kind::Static);
+    }
+
+    #[test]
+    fn hub_json_custom_run() {
+        assert_eq!(
+            kind_of(&[("hub.json", r#"{"run": "make serve"}"#)]),
+            Kind::Custom
+        );
+    }
+
+    #[test]
+    fn hub_json_root_override() {
+        let dir = tmp_proj(&[("hub.json", r#"{"root": "web"}"#), ("web/index.html", "")]);
+        let (kind, hub) = detect(&dir);
+        assert_eq!(kind, Kind::Static);
+        assert_eq!(hub.root.as_deref(), Some("web"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn invalid_hub_json_ignored() {
+        assert_eq!(
+            kind_of(&[("hub.json", "not json"), ("index.html", "")]),
+            Kind::Static
+        );
+    }
+}
