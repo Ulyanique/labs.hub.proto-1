@@ -7,10 +7,15 @@ use tauri::{Manager, RunEvent};
 use tauri_plugin_shell::process::{CommandChild, CommandEvent};
 use tauri_plugin_shell::ShellExt;
 
-struct HubChild(Mutex<Option<CommandChild>>);
+struct HubState {
+    child: Mutex<Option<CommandChild>>,
+    shutting_down: Arc<AtomicBool>,
+}
 
 fn fatal(app: &tauri::AppHandle, message: &str) -> ! {
-    if let Some(child) = app.state::<HubChild>().0.lock().unwrap().take() {
+    let state = app.state::<HubState>();
+    state.shutting_down.store(true, Ordering::SeqCst);
+    if let Some(child) = state.child.lock().unwrap().take() {
         let _ = child.kill();
     }
     show_error(message);
@@ -52,7 +57,10 @@ fn show_error(message: &str) {
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
-        .manage(HubChild(Mutex::new(None)))
+        .manage(HubState {
+            child: Mutex::new(None),
+            shutting_down: Arc::new(AtomicBool::new(false)),
+        })
         .setup(|app| {
             // Never attach the window to an older hub that already owns the
             // port. The user asked for this build, not for whatever answers.
@@ -79,46 +87,55 @@ fn main() {
                 Ok(child) => child,
                 Err(error) => fatal(app.handle(), &format!("Не удалось запустить labs-hub: {error}")),
             };
-            *app.state::<HubChild>().0.lock().unwrap() = Some(child);
+            *app.state::<HubState>().child.lock().unwrap() = Some(child);
 
+            let window = match app.get_webview_window("main") {
+                Some(window) => window,
+                None => fatal(app.handle(), "Не найдено главное окно Labs Hub."),
+            };
             let ready = Arc::new(AtomicBool::new(false));
             let ready_flag = ready.clone();
-            let window = app.get_webview_window("main");
+            let shutdown = app.state::<HubState>().shutting_down.clone();
+            let monitor_shutdown = shutdown.clone();
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
-                let mut stdout = String::new();
                 while let Some(event) = rx.recv().await {
                     match event {
                         CommandEvent::Stdout(line) => {
-                            stdout.push_str(&String::from_utf8_lossy(&line));
                             // The hub prints this banner only after both TCP
                             // listeners and the data-directory lock are owned.
-                            if !ready_flag.load(Ordering::SeqCst) && stdout.contains("LABS HUB") {
+                            if !ready_flag.load(Ordering::SeqCst)
+                                && String::from_utf8_lossy(&line).contains("LABS HUB")
+                            {
                                 ready_flag.store(true, Ordering::SeqCst);
-                                if let Some(window) = &window {
-                                    let url = tauri::Url::parse("http://127.0.0.1:4780")
-                                        .expect("valid hub URL");
-                                    if let Err(error) = window.navigate(url) {
-                                        fatal(&handle, &format!("Не удалось открыть интерфейс хаба: {error}"));
-                                    }
-                                    let _ = window.show();
-                                    let _ = window.set_focus();
+                                let url = tauri::Url::parse("http://127.0.0.1:4780")
+                                    .expect("valid hub URL");
+                                if let Err(error) = window.navigate(url) {
+                                    fatal(&handle, &format!("Не удалось открыть интерфейс хаба: {error}"));
                                 }
+                                let _ = window.show();
+                                let _ = window.set_focus();
                             }
                         }
                         CommandEvent::Stderr(line) => {
                             eprintln!("[labs-hub] {}", String::from_utf8_lossy(&line));
                         }
-                        CommandEvent::Error(error) => {
+                        CommandEvent::Error(error) if !monitor_shutdown.load(Ordering::SeqCst) => {
                             fatal(&handle, &format!("Ошибка sidecar labs-hub: {error}"));
                         }
-                        CommandEvent::Terminated(_) => {
-                            if !ready_flag.load(Ordering::SeqCst) {
-                                fatal(
-                                    &handle,
-                                    "Labs Hub завершился до запуска. Проверьте, что порты 4780/4781 свободны и папка данных не открыта другим хабом.",
-                                );
-                            }
+                        CommandEvent::Terminated(payload)
+                            if !monitor_shutdown.load(Ordering::SeqCst) =>
+                        {
+                            let reason = payload
+                                .code
+                                .map(|code| format!("код {code}"))
+                                .unwrap_or_else(|| "неизвестная причина".into());
+                            let message = if ready_flag.load(Ordering::SeqCst) {
+                                format!("Labs Hub неожиданно остановился ({reason}).")
+                            } else {
+                                format!("Labs Hub завершился до запуска ({reason}). Проверьте порты 4780/4781 и папку данных.")
+                            };
+                            fatal(&handle, &message);
                         }
                         _ => {}
                     }
@@ -128,7 +145,7 @@ fn main() {
             let handle = app.handle().clone();
             std::thread::spawn(move || {
                 for _ in 0..150 {
-                    if ready.load(Ordering::SeqCst) {
+                    if ready.load(Ordering::SeqCst) || shutdown.load(Ordering::SeqCst) {
                         return;
                     }
                     std::thread::sleep(Duration::from_millis(100));
@@ -144,7 +161,9 @@ fn main() {
         .expect("failed to build Labs Hub desktop")
         .run(|app, event| {
             if let RunEvent::Exit = event {
-                if let Some(child) = app.state::<HubChild>().0.lock().unwrap().take() {
+                let state = app.state::<HubState>();
+                state.shutting_down.store(true, Ordering::SeqCst);
+                if let Some(child) = state.child.lock().unwrap().take() {
                     let _ = child.kill();
                 }
             }
