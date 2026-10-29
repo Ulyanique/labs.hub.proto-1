@@ -195,7 +195,10 @@ pub fn spawn_server(
             }
             push_log(
                 &logs,
-                format!("[labshub] Статика: {} → http://127.0.0.1:{port}", root.display()),
+                format!(
+                    "[labshub] Статика: {} → http://127.0.0.1:{port}",
+                    root.display()
+                ),
             );
             Ok(Running {
                 port,
@@ -222,10 +225,24 @@ pub fn spawn_server(
             let pid = child.id();
 
             if let Some(out) = child.stdout.take() {
-                spawn_url_reader(out, logs.clone(), url_slot.clone(), id.to_string(), tx.clone(), ctx.clone());
+                spawn_url_reader(
+                    out,
+                    logs.clone(),
+                    url_slot.clone(),
+                    id.to_string(),
+                    tx.clone(),
+                    ctx.clone(),
+                );
             }
             if let Some(err) = child.stderr.take() {
-                spawn_url_reader(err, logs.clone(), url_slot.clone(), id.to_string(), tx.clone(), ctx.clone());
+                spawn_url_reader(
+                    err,
+                    logs.clone(),
+                    url_slot.clone(),
+                    id.to_string(),
+                    tx.clone(),
+                    ctx.clone(),
+                );
             }
 
             // Fallback URL detection: probe the assigned port in case the
@@ -246,7 +263,13 @@ pub fn spawn_server(
                             return;
                         }
                         if std::net::TcpStream::connect(("127.0.0.1", port)).is_ok() {
-                            set_url(&slot, &format!("http://127.0.0.1:{port}"), &id2, &tx2, &ctx2);
+                            set_url(
+                                &slot,
+                                &format!("http://127.0.0.1:{port}"),
+                                &id2,
+                                &tx2,
+                                &ctx2,
+                            );
                             return;
                         }
                     }
@@ -270,7 +293,10 @@ pub fn spawn_server(
                 });
             }
 
-            push_log(&logs, format!("[labshub] Процесс запущен (pid {pid}), PORT={port}"));
+            push_log(
+                &logs,
+                format!("[labshub] Процесс запущен (pid {pid}), PORT={port}"),
+            );
             Ok(Running {
                 port,
                 url: url_slot,
@@ -350,10 +376,14 @@ pub fn kill_tree(pid: u32) {
 #[cfg(unix)]
 pub fn kill_tree(pid: u32) {
     // Negative pid = whole process group (we spawn with process_group(0)).
-    let _ = Command::new("kill").args(["-TERM", &format!("-{pid}")]).status();
+    let _ = Command::new("kill")
+        .args(["-TERM", &format!("-{pid}")])
+        .status();
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(600));
-        let _ = Command::new("kill").args(["-KILL", &format!("-{pid}")]).status();
+        let _ = Command::new("kill")
+            .args(["-KILL", &format!("-{pid}")])
+            .status();
     });
 }
 

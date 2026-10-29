@@ -51,8 +51,9 @@ impl Git {
         c.env("GIT_TERMINAL_PROMPT", "0");
         if !self.token.is_empty() {
             let b = base64(format!("x-access-token:{}", self.token).as_bytes());
-            c.arg("-c")
-                .arg(format!("http.https://github.com/.extraheader=AUTHORIZATION: basic {b}"));
+            c.arg("-c").arg(format!(
+                "http.https://github.com/.extraheader=AUTHORIZATION: basic {b}"
+            ));
         }
         c
     }
@@ -71,7 +72,10 @@ impl Git {
         } else {
             let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
             Err(if err.is_empty() {
-                format!("git {} завершился с ошибкой", args.first().copied().unwrap_or(""))
+                format!(
+                    "git {} завершился с ошибкой",
+                    args.first().copied().unwrap_or("")
+                )
             } else {
                 err
             })
@@ -105,7 +109,8 @@ impl Git {
     }
 
     pub fn set_remote(&self, dir: &Path, url: &str) -> Result<(), String> {
-        self.run(Some(dir), &["remote", "set-url", "origin", url]).map(|_| ())
+        self.run(Some(dir), &["remote", "set-url", "origin", url])
+            .map(|_| ())
     }
 
     pub fn is_clean(&self, dir: &Path) -> bool {
@@ -122,7 +127,8 @@ impl Git {
     }
 
     pub fn fetch(&self, dir: &Path) -> Result<(), String> {
-        self.run(Some(dir), &["fetch", "--prune", "origin"]).map(|_| ())
+        self.run(Some(dir), &["fetch", "--prune", "origin"])
+            .map(|_| ())
     }
 
     pub fn behind_count(&self, dir: &Path) -> usize {
@@ -161,7 +167,8 @@ impl Git {
 
     pub fn worktree_add(&self, dir: &Path, dest: &Path, branch: &str) -> Result<(), String> {
         let dest_s = crate::util::git_path_string(dest);
-        self.run(Some(dir), &["worktree", "add", &dest_s, branch]).map(|_| ())
+        self.run(Some(dir), &["worktree", "add", &dest_s, branch])
+            .map(|_| ())
     }
 
     pub fn worktree_remove(&self, dir: &Path, dest: &Path) -> Result<(), String> {

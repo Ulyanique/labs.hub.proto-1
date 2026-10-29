@@ -152,7 +152,10 @@ impl App {
     }
 
     fn log_buf(&mut self, id: &str) -> LogBuf {
-        self.logs.entry(id.to_string()).or_insert_with(new_log_buf).clone()
+        self.logs
+            .entry(id.to_string())
+            .or_insert_with(new_log_buf)
+            .clone()
     }
 
     fn toast(&mut self, msg: impl Into<String>) {
@@ -240,10 +243,17 @@ impl App {
                                 continue;
                             }
                             send(&tx, &ctx, Msg::CloneStarted(repo.name.clone()));
-                            let result = git.clone_repo(&repo.clone_url, &dest).map(|_| {
-                                attach_repo(load_local(dest.clone(), &git), repo)
-                            });
-                            send(&tx, &ctx, Msg::Cloned { key: repo.name.clone(), result });
+                            let result = git
+                                .clone_repo(&repo.clone_url, &dest)
+                                .map(|_| attach_repo(load_local(dest.clone(), &git), repo));
+                            send(
+                                &tx,
+                                &ctx,
+                                Msg::Cloned {
+                                    key: repo.name.clone(),
+                                    result,
+                                },
+                            );
                         }
                     }
                     let locals = scan_dir(&dir, &git);
@@ -290,10 +300,18 @@ impl App {
             let result = if dest.exists() {
                 Ok(load_local(dest, &git))
             } else {
-                git.clone_repo(&repo.clone_url, &dest).map(|_| load_local(dest, &git))
+                git.clone_repo(&repo.clone_url, &dest)
+                    .map(|_| load_local(dest, &git))
             };
             let result = result.map(|p| attach_repo(p, &repo));
-            send(&tx, &ctx, Msg::Cloned { key: repo.name.clone(), result });
+            send(
+                &tx,
+                &ctx,
+                Msg::Cloned {
+                    key: repo.name.clone(),
+                    result,
+                },
+            );
         });
     }
 
@@ -303,10 +321,7 @@ impl App {
         if self.running.contains_key(id) {
             return;
         }
-        if matches!(
-            self.project(id).map(|p| &p.state),
-            Some(State::Busy(_))
-        ) {
+        if matches!(self.project(id).map(|p| &p.state), Some(State::Busy(_))) {
             return;
         }
         let snap = self
@@ -759,8 +774,8 @@ impl App {
                         let pname = p.name.clone();
                         self.upsert(p);
                         self.preview_tried.remove(&pid);
-                        let then_run = self.run_after_clone.remove(&pid)
-                            || self.run_after_clone.remove(&key);
+                        let then_run =
+                            self.run_after_clone.remove(&pid) || self.run_after_clone.remove(&key);
                         if then_run {
                             self.do_run(&pid, true);
                         } else if !self.syncing {
@@ -907,16 +922,26 @@ impl App {
                     }
                 }
                 Msg::UrlDetected { id, url } => self.on_url_ready(&id, &url),
-                Msg::Exited { id, code, requested } => {
+                Msg::Exited {
+                    id,
+                    code,
+                    requested,
+                } => {
                     let was_tracked = self.running.remove(&id).is_some();
                     self.open_when_ready.remove(&id);
                     if was_tracked {
                         if requested || code == Some(0) {
                             self.set_state(&id, State::Idle);
                         } else {
-                            self.set_state(&id, State::Error("Процесс завершился с ошибкой".into()));
+                            self.set_state(
+                                &id,
+                                State::Error("Процесс завершился с ошибкой".into()),
+                            );
                             let logs = self.log_buf(&id);
-                            push_log(&logs, format!("[labshub] Процесс завершился (код {code:?})"));
+                            push_log(
+                                &logs,
+                                format!("[labshub] Процесс завершился (код {code:?})"),
+                            );
                             self.log_target = Some(id.clone());
                         }
                         self.sort_projects();
@@ -1038,7 +1063,11 @@ impl App {
                     if ui.button("Настройки").clicked() {
                         open_settings = true;
                     }
-                    let sync_label = if self.syncing { "Обновление…" } else { "Обновить" };
+                    let sync_label = if self.syncing {
+                        "Обновление…"
+                    } else {
+                        "Обновить"
+                    };
                     if ui.button(sync_label).clicked() {
                         do_sync = true;
                     }
@@ -1142,9 +1171,8 @@ impl App {
                     .show(ui, |ui| {
                         ui.add_space(14.0);
                         let avail = ui.available_width();
-                        let cols = (((avail - 28.0) + GAP) / (CARD_W + GAP))
-                            .floor()
-                            .max(1.0) as usize;
+                        let cols =
+                            (((avail - 28.0) + GAP) / (CARD_W + GAP)).floor().max(1.0) as usize;
                         for chunk in visible.chunks(cols) {
                             ui.horizontal(|ui| {
                                 ui.add_space(14.0);
@@ -1744,7 +1772,11 @@ fn card_paint(ui: &mut egui::Ui, p: &Project, info: CardInfo, actions: &mut Vec<
             Pos2::new(c.x - 5.0, c.y + 8.0),
             Pos2::new(c.x + 8.0, c.y),
         ];
-        painter.add(egui::Shape::convex_polygon(tri, Color32::WHITE, Stroke::NONE));
+        painter.add(egui::Shape::convex_polygon(
+            tri,
+            Color32::WHITE,
+            Stroke::NONE,
+        ));
     } else if hovered && is_cloud {
         painter.rect_filled(
             prev,
@@ -1844,18 +1876,15 @@ fn card_paint(ui: &mut egui::Ui, p: &Project, info: CardInfo, actions: &mut Vec<
                         Some(list) => {
                             for b in list {
                                 let is_cur = p.branch.as_deref() == Some(b.as_str());
-                                let title = if is_cur {
-                                    format!("» {b}")
-                                } else {
-                                    b.clone()
-                                };
+                                let title = if is_cur { format!("» {b}") } else { b.clone() };
                                 ui.menu_button(title, |ui| {
                                     ui.set_min_width(220.0);
                                     if ui.button("Переключиться сюда").clicked() {
                                         actions.push(Action::Checkout(id.clone(), b.clone()));
                                         ui.close_menu();
                                     }
-                                    if ui.button("Открыть как вариант (сравнить)").clicked() {
+                                    if ui.button("Открыть как вариант (сравнить)").clicked()
+                                    {
                                         actions.push(Action::Variant(id.clone(), b.clone()));
                                         ui.close_menu();
                                     }

@@ -37,7 +37,8 @@ pub fn fetch_repos(token: &str) -> Result<Vec<RepoInfo>, String> {
                     "GitHub: 401 — токен недействителен. Проверьте токен в настройках.".to_string()
                 }
                 ureq::Error::Status(403, _) => {
-                    "GitHub: 403 — доступ запрещён (нужен classic-токен со scope «repo»).".to_string()
+                    "GitHub: 403 — доступ запрещён (нужен classic-токен со scope «repo»)."
+                        .to_string()
                 }
                 ureq::Error::Status(code, _) => format!("GitHub API: HTTP {code}"),
                 other => format!("GitHub: ошибка сети ({other})"),

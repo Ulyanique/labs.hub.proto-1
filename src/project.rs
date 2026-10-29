@@ -88,7 +88,9 @@ impl Project {
         if self.kind != Kind::Unknown {
             return self.kind.label().to_string();
         }
-        self.language.clone().unwrap_or_else(|| "Project".to_string())
+        self.language
+            .clone()
+            .unwrap_or_else(|| "Project".to_string())
     }
 
     pub fn folder_name(&self) -> Option<String> {
@@ -163,7 +165,11 @@ pub fn load_local(path: PathBuf, git: &Git) -> Project {
         .unwrap_or_default();
     let (kind, hub) = detect(&path);
     let is_git = Git::is_repo(&path);
-    let branch = if is_git { git.current_branch(&path) } else { None };
+    let branch = if is_git {
+        git.current_branch(&path)
+    } else {
+        None
+    };
     let repo_full_name = if is_git {
         git.remote_url(&path).and_then(|u| parse_full_name(&u))
     } else {
@@ -451,9 +457,7 @@ fn python_plans(root: &Path, port: u16) -> Result<Plans, String> {
     let entry = match entry {
         Some(e) => e,
         None => {
-            return Err(
-                "Не найдена точка входа Python (main.py / app.py / server.py)".to_string(),
-            )
+            return Err("Не найдена точка входа Python (main.py / app.py / server.py)".to_string())
         }
     };
 
