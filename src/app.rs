@@ -86,6 +86,13 @@ pub struct App {
     settings_open: bool,
     draft: Config,
     show_token: bool,
+    /// Last token diagnostics (from sync or the «Проверить» button).
+    token_info: Option<crate::github::TokenInfo>,
+    token_checking: bool,
+    token_status: Option<String>,
+    /// Private repos in the latest sync response (for the token hint).
+    last_sync_private: Option<usize>,
+    private_hint_shown: bool,
     log_target: Option<String>,
     confirm_delete: Option<String>,
     toasts: Vec<(String, Instant)>,
@@ -133,6 +140,11 @@ impl App {
             settings_open: first_run,
             draft,
             show_token: false,
+            token_info: None,
+            token_checking: false,
+            token_status: None,
+            last_sync_private: None,
+            private_hint_shown: false,
             log_target: None,
             confirm_delete: None,
             toasts: Vec::new(),
@@ -291,6 +303,13 @@ impl App {
             let git = Git::new(&cfg.token);
             let dir = cfg.projects_path();
             let _ = std::fs::create_dir_all(&dir);
+            // Cheap account probe first: powers the "private repos missing"
+            // diagnostics in Settings (one tiny extra request per sync).
+            send(
+                &tx,
+                &ctx,
+                Msg::TokenChecked(crate::github::check_token(&cfg.token)),
+            );
             match crate::github::fetch_repos(&cfg.token) {
                 Ok(repos) => {
                     send(&tx, &ctx, Msg::Repos(Ok(repos.clone())));
@@ -825,8 +844,29 @@ impl App {
                         self.start_sync();
                     }
                 }
-                Msg::Repos(Ok(repos)) => self.merge_repos(repos),
+                Msg::Repos(Ok(repos)) => {
+                    self.last_sync_private = Some(repos.iter().filter(|r| r.private).count());
+                    self.merge_repos(repos);
+                    self.maybe_private_hint();
+                }
                 Msg::Repos(Err(e)) => self.toast(e),
+                Msg::TokenChecked(res) => {
+                    let was_manual = self.token_checking;
+                    self.token_checking = false;
+                    match res {
+                        Ok(info) => {
+                            self.token_status = Some(info.summary());
+                            self.token_info = Some(info);
+                            self.maybe_private_hint();
+                        }
+                        Err(e) => {
+                            self.token_status = Some(e.clone());
+                            if was_manual {
+                                self.toast(e);
+                            }
+                        }
+                    }
+                }
                 Msg::SyncDone => self.syncing = false,
                 Msg::CloneStarted(key) => self.set_state(&key, State::Busy("Клонирование")),
                 Msg::Cloned { key, result } => match result {
@@ -988,7 +1028,8 @@ impl App {
                     code,
                     requested,
                 } => {
-                    let was_tracked = self.running.remove(&id).is_some();
+                    let ran = self.running.remove(&id);
+                    let was_tracked = ran.is_some();
                     self.open_when_ready.remove(&id);
                     if was_tracked {
                         if requested || code == Some(0) {
@@ -1003,6 +1044,15 @@ impl App {
                                 &logs,
                                 format!("[labshub] Процесс завершился (код {code:?})"),
                             );
+                            let exited_fast = ran
+                                .map(|r| r.started_at.elapsed() < Duration::from_secs(10))
+                                .unwrap_or(false);
+                            if exited_fast {
+                                push_log(
+                                    &logs,
+                                    "[labshub] Процесс завершился почти сразу. Возможно, это CLI-утилита (нужны аргументы) или нужна своя команда запуска — создайте hub.json в корне проекта: {\"run\": \"...\"}".to_string(),
+                                );
+                            }
                             self.log_target = Some(id.clone());
                         }
                         self.sort_projects();
@@ -1011,6 +1061,42 @@ impl App {
                 Msg::Toast(t) => self.toast(t),
             }
         }
+    }
+
+    /// If the account owns private repos but sync returned none, the token
+    /// almost surely cannot see private repos — say so (once per session).
+    fn maybe_private_hint(&mut self) {
+        if self.private_hint_shown {
+            return;
+        }
+        let info = match (&self.token_info, self.last_sync_private) {
+            (Some(i), Some(f)) if i.lacks_private_access(f) => i.clone(),
+            _ => return,
+        };
+        self.private_hint_shown = true;
+        self.token_status = Some(format!(
+            "{} · ⚠ синхронизация не вернула ни одного приватного репозитория. Токену нужен доступ к приватным: classic со scope «repo» или fine-grained (All repositories + Contents: Read).",
+            info.summary()
+        ));
+        self.toast("GitHub не отдал приватные репозитории — проверьте права токена в настройках");
+    }
+
+    /// Manual token check from the Settings window (uses the draft token).
+    fn start_token_check(&mut self) {
+        if self.draft.token.is_empty() {
+            self.token_status = Some("Токен пустой.".to_string());
+            return;
+        }
+        self.token_checking = true;
+        self.token_status = Some("Проверяю токен…".to_string());
+        let token = self.draft.token.clone();
+        self.spawn(move |tx, ctx| {
+            send(
+                &tx,
+                &ctx,
+                Msg::TokenChecked(crate::github::check_token(&token)),
+            );
+        });
     }
 
     fn merge_scanned(&mut self, list: Vec<Project>) {
@@ -1363,6 +1449,7 @@ impl App {
         let mut cancel = false;
         let mut browse = false;
         let mut create_token = false;
+        let mut check_token_click = false;
 
         egui::Window::new("Настройки")
             .open(&mut open)
@@ -1389,17 +1476,31 @@ impl App {
                 });
                 ui.horizontal(|ui| {
                     ui.label(
-                        RichText::new("Classic-токен со scope «repo». Хранится локально: ~/.labshub/config.json")
+                        RichText::new("Нужен доступ к приватным репозиториям: classic со scope «repo» или fine-grained (All repositories + Contents: Read). Хранится локально: ~/.labshub/config.json")
                             .size(11.5)
                             .color(C_DIM),
                     );
+                });
+                ui.horizontal(|ui| {
                     if ui
                         .button(RichText::new("Создать токен").size(11.5).color(C_BLUE))
                         .clicked()
                     {
                         create_token = true;
                     }
+                    if ui
+                        .add_enabled(
+                            !self.token_checking,
+                            egui::Button::new(RichText::new("Проверить").size(11.5)),
+                        )
+                        .clicked()
+                    {
+                        check_token_click = true;
+                    }
                 });
+                if let Some(status) = &self.token_status {
+                    ui.label(RichText::new(status).size(11.5).color(C_DIM));
+                }
 
                 ui.add_space(8.0);
                 ui.separator();
@@ -1508,6 +1609,9 @@ impl App {
             let _ = open::that(
                 "https://github.com/settings/tokens/new?scopes=repo&description=LabsHub",
             );
+        }
+        if check_token_click {
+            self.start_token_check();
         }
         if cancel {
             self.settings_open = false;

@@ -5,6 +5,8 @@ use std::time::Duration;
 pub struct RepoInfo {
     pub name: String,
     pub full_name: String,
+    #[serde(default)]
+    pub private: bool,
     pub language: Option<String>,
     pub description: Option<String>,
     pub default_branch: Option<String>,
@@ -12,31 +14,40 @@ pub struct RepoInfo {
     pub html_url: String,
 }
 
-/// List all repos owned by the token's user (public + private).
+fn api_err(e: ureq::Error) -> String {
+    match e {
+        ureq::Error::Status(401, _) => {
+            "GitHub: 401 — токен недействителен. Проверьте токен в настройках.".to_string()
+        }
+        ureq::Error::Status(403, _) => {
+            "GitHub: 403 — доступ запрещён. Проверьте права токена (кнопка «Проверить» в настройках)."
+                .to_string()
+        }
+        ureq::Error::Status(code, _) => format!("GitHub API: HTTP {code}"),
+        other => format!("GitHub: ошибка сети ({other})"),
+    }
+}
+
+fn api_get(url: &str, token: &str) -> Result<ureq::Response, String> {
+    ureq::get(url)
+        .set("Authorization", &format!("Bearer {token}"))
+        .set("Accept", "application/vnd.github+json")
+        .set("X-GitHub-Api-Version", "2022-11-28")
+        .set("User-Agent", "labs-hub")
+        .timeout(Duration::from_secs(30))
+        .call()
+        .map_err(api_err)
+}
+
+/// List all repos visible to the token (owned + collaborations + orgs,
+/// public + private — as far as the token's permissions allow).
 pub fn fetch_repos(token: &str) -> Result<Vec<RepoInfo>, String> {
     let mut all = Vec::new();
     for page in 1..=5u32 {
         let url = format!(
-            "https://api.github.com/user/repos?per_page=100&sort=updated&affiliation=owner&page={page}"
+            "https://api.github.com/user/repos?per_page=100&sort=updated&visibility=all&affiliation=owner,collaborator,organization_member&page={page}"
         );
-        let resp = ureq::get(&url)
-            .set("Authorization", &format!("Bearer {token}"))
-            .set("Accept", "application/vnd.github+json")
-            .set("X-GitHub-Api-Version", "2022-11-28")
-            .set("User-Agent", "labs-hub")
-            .timeout(Duration::from_secs(30))
-            .call()
-            .map_err(|e| match e {
-                ureq::Error::Status(401, _) => {
-                    "GitHub: 401 — токен недействителен. Проверьте токен в настройках.".to_string()
-                }
-                ureq::Error::Status(403, _) => {
-                    "GitHub: 403 — доступ запрещён (нужен classic-токен со scope «repo»)."
-                        .to_string()
-                }
-                ureq::Error::Status(code, _) => format!("GitHub API: HTTP {code}"),
-                other => format!("GitHub: ошибка сети ({other})"),
-            })?;
+        let resp = api_get(&url, token)?;
         let repos: Vec<RepoInfo> = resp
             .into_json()
             .map_err(|e| format!("GitHub: не удалось прочитать ответ ({e})"))?;
@@ -47,6 +58,74 @@ pub fn fetch_repos(token: &str) -> Result<Vec<RepoInfo>, String> {
         }
     }
     Ok(all)
+}
+
+/// What the token can see about its account — used to diagnose
+/// "private repos are missing" situations.
+#[derive(Clone, Debug)]
+pub struct TokenInfo {
+    pub login: String,
+    /// Private repos owned by the account (>0 while sync returns none
+    /// means the token simply cannot see private repos).
+    pub owned_private_repos: i64,
+    pub total_private_repos: i64,
+    pub public_repos: i64,
+    /// Classic-token scopes from the X-OAuth-Scopes header (empty for
+    /// fine-grained tokens, which don't send that header).
+    pub scopes: Vec<String>,
+}
+
+impl TokenInfo {
+    pub fn lacks_private_access(&self, fetched_private: usize) -> bool {
+        fetched_private == 0 && self.owned_private_repos > 0
+    }
+
+    /// One-line human summary for the Settings window.
+    pub fn summary(&self) -> String {
+        let mut s = format!(
+            "Токен: @{}, публичных репо: {}, приватных своих: {} (всего приватных: {})",
+            self.login, self.public_repos, self.owned_private_repos, self.total_private_repos
+        );
+        if !self.scopes.is_empty() {
+            s.push_str(&format!(" · scopes: {}", self.scopes.join(", ")));
+        }
+        s
+    }
+}
+
+#[derive(Deserialize)]
+struct UserInfo {
+    login: String,
+    // Some token types return these counters as explicit null.
+    #[serde(default)]
+    owned_private_repos: Option<i64>,
+    #[serde(default)]
+    total_private_repos: Option<i64>,
+    #[serde(default)]
+    public_repos: Option<i64>,
+}
+
+pub fn check_token(token: &str) -> Result<TokenInfo, String> {
+    let resp = api_get("https://api.github.com/user", token)?;
+    let scopes: Vec<String> = resp
+        .header("X-OAuth-Scopes")
+        .map(|h| {
+            h.split(',')
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+    let u: UserInfo = resp
+        .into_json()
+        .map_err(|e| format!("GitHub: не удалось прочитать ответ ({e})"))?;
+    Ok(TokenInfo {
+        login: u.login,
+        owned_private_repos: u.owned_private_repos.unwrap_or(0),
+        total_private_repos: u.total_private_repos.unwrap_or(0),
+        public_repos: u.public_repos.unwrap_or(0),
+        scopes,
+    })
 }
 
 /// Parse "owner/repo" out of a git remote URL (https or ssh).
@@ -103,5 +182,32 @@ mod tests {
             parse_full_name("  https://github.com/owner/repo.git  ").as_deref(),
             Some("owner/repo")
         );
+    }
+
+    fn info(owned_private: i64, scopes: &[&str]) -> TokenInfo {
+        TokenInfo {
+            login: "me".into(),
+            owned_private_repos: owned_private,
+            total_private_repos: owned_private + 2,
+            public_repos: 17,
+            scopes: scopes.iter().map(|s| s.to_string()).collect(),
+        }
+    }
+
+    #[test]
+    fn lacks_private_access_only_when_account_has_private() {
+        assert!(info(3, &[]).lacks_private_access(0));
+        assert!(!info(3, &[]).lacks_private_access(1));
+        assert!(!info(0, &[]).lacks_private_access(0));
+    }
+
+    #[test]
+    fn summary_mentions_counts_and_scopes() {
+        let s = info(3, &["repo", "read:org"]).summary();
+        assert!(s.contains("@me"));
+        assert!(s.contains("приватных своих: 3"));
+        assert!(s.contains("scopes: repo, read:org"));
+        // Fine-grained tokens send no scopes header: no scopes suffix.
+        assert!(!info(3, &[]).summary().contains("scopes"));
     }
 }

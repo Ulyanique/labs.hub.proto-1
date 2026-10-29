@@ -51,5 +51,7 @@ pub enum Msg {
         code: Option<i32>,
         requested: bool,
     },
+    /// Result of a token diagnostics request (sync or «Проверить»).
+    TokenChecked(Result<crate::github::TokenInfo, String>),
     Toast(String),
 }

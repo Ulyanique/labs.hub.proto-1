@@ -150,6 +150,8 @@ pub struct Running {
     pub port: u16,
     pub url: Arc<Mutex<Option<String>>>,
     pub stop_requested: Arc<AtomicBool>,
+    /// When this run started (for the "exited immediately" hint).
+    pub started_at: std::time::Instant,
     handle: ProcHandle,
 }
 
@@ -204,6 +206,7 @@ pub fn spawn_server(
                 port,
                 url: url_slot,
                 stop_requested,
+                started_at: std::time::Instant::now(),
                 handle: ProcHandle::Static(h),
             })
         }
@@ -301,6 +304,7 @@ pub fn spawn_server(
                 port,
                 url: url_slot,
                 stop_requested,
+                started_at: std::time::Instant::now(),
                 handle: ProcHandle::Child { pid },
             })
         }
