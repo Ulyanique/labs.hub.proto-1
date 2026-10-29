@@ -545,8 +545,8 @@ pub fn link_shared_modules(project: &Path, cache: &Path) -> Result<()> {
             let output = crate::process::checked(
                 crate::util::shell_command(&format!(
                     "mklink /J {} {}",
-                    quote(&link.to_string_lossy()),
-                    quote(&target.to_string_lossy())
+                    quote(&crate::util::path_arg(&link)),
+                    quote(&crate::util::path_arg(&target))
                 )),
                 std::time::Duration::from_secs(15),
                 "",

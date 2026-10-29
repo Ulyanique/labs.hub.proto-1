@@ -60,13 +60,41 @@ pub fn relative_path(value: &str) -> Result<PathBuf> {
     Ok(path.to_path_buf())
 }
 
+#[cfg(any(windows, test))]
+fn strip_windows_verbatim(value: &str) -> String {
+    if let Some(rest) = value.strip_prefix(r"\\?\UNC\") {
+        return format!(r"\\{rest}");
+    }
+    if let Some(rest) = value.strip_prefix(r"\\?\") {
+        return rest.to_owned();
+    }
+    value.to_owned()
+}
+
+/// Git for Windows and some child processes reject `\\?\C:\…` paths.
+/// Keep an ordinary Win32 path for arguments, display and persisted config.
+pub fn normalize_path(path: &Path) -> PathBuf {
+    #[cfg(windows)]
+    {
+        PathBuf::from(strip_windows_verbatim(&path.to_string_lossy()))
+    }
+    #[cfg(not(windows))]
+    {
+        path.to_path_buf()
+    }
+}
+
+pub fn canonicalize(path: &Path) -> std::io::Result<PathBuf> {
+    fs::canonicalize(path).map(|path| normalize_path(&path))
+}
+
+pub fn path_arg(path: &Path) -> String {
+    normalize_path(path).to_string_lossy().into_owned()
+}
+
 pub fn canonical_inside(root: &Path, path: &Path) -> Result<PathBuf> {
-    let root = root
-        .canonicalize()
-        .map_err(|e| format!("Папка недоступна: {e}"))?;
-    let path = path
-        .canonicalize()
-        .map_err(|e| format!("Файл недоступен: {e}"))?;
+    let root = canonicalize(root).map_err(|e| format!("Папка недоступна: {e}"))?;
+    let path = canonicalize(path).map_err(|e| format!("Файл недоступен: {e}"))?;
     if !path.starts_with(&root) {
         return Err("Путь выходит за пределы папки проекта".into());
     }
@@ -388,5 +416,17 @@ mod tests {
     #[test]
     fn redacts_secrets() {
         assert_eq!(redact("token abc_123 end", "abc_123"), "token •••••• end");
+    }
+    #[test]
+    fn windows_verbatim_paths_are_normalized() {
+        assert_eq!(
+            strip_windows_verbatim(r"\\?\C:\Users\me\LabsHub\projects\main"),
+            r"C:\Users\me\LabsHub\projects\main"
+        );
+        assert_eq!(
+            strip_windows_verbatim(r"\\?\UNC\server\share\project"),
+            r"\\server\share\project"
+        );
+        assert_eq!(strip_windows_verbatim(r"C:\normal"), r"C:\normal");
     }
 }

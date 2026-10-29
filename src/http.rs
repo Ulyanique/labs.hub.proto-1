@@ -459,6 +459,7 @@ fn route(app: &Arc<App>, request: &Request) -> Result<Json, String> {
         ("GET", ["api", "state"]) => Ok(app.state()),
         ("POST", ["api", "settings"]) => app.save_settings(&body),
         ("GET", ["api", "repositories"]) => app.repositories(),
+        ("GET", ["api", "github", "status"]) => app.github_status(),
         ("POST", ["api", "projects"]) => app.add_project(&body),
         ("POST", ["api", "projects", "local"]) => app.add_local(&body, false),
         ("POST", ["api", "sync"]) => app.sync_async(None),

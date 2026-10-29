@@ -38,7 +38,17 @@ impl SecretFile {
             return Ok(());
         }
         #[cfg(windows)]
-        let bytes = protect(token.as_bytes())?;
+        let bytes = {
+            let bytes = protect(token.as_bytes())?;
+            // Fail before replacing the previous secret if DPAPI cannot round-trip it.
+            let checked = unprotect(&bytes)?;
+            if checked != token.as_bytes() {
+                return Err(
+                    "Windows DPAPI вернул повреждённый ключ. Прежний токен сохранён.".into(),
+                );
+            }
+            bytes
+        };
         #[cfg(not(windows))]
         let bytes = token.as_bytes().to_vec();
         atomic_write(&self.path, &bytes)
@@ -142,4 +152,24 @@ fn protect(input: &[u8]) -> Result<Vec<u8>> {
 #[cfg(windows)]
 fn unprotect(input: &[u8]) -> Result<Vec<u8>> {
     crypt(input, true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn secret_roundtrip_and_clear() {
+        let dir = std::env::temp_dir().join(format!(
+            "labs-secret-{}",
+            crate::util::random_hex(6).unwrap()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let secret = SecretFile::new(&dir);
+        assert_eq!(secret.load().unwrap(), "");
+        secret.save("github_pat_TEST_SECRET_123").unwrap();
+        assert_eq!(secret.load().unwrap(), "github_pat_TEST_SECRET_123");
+        secret.save("").unwrap();
+        assert_eq!(secret.load().unwrap(), "");
+        fs::remove_dir_all(dir).unwrap();
+    }
 }

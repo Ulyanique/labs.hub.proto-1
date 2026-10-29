@@ -1,6 +1,9 @@
 use crate::json::Json;
 use crate::process::{capture, checked};
-use crate::util::{atomic_write, private_permissions, random_hex, redact, shell_command, Result};
+use crate::util::{
+    atomic_write, normalize_path, path_arg, private_permissions, random_hex, redact, shell_command,
+    Result,
+};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -43,7 +46,7 @@ impl AskPass {
     }
     pub fn command(&self, path: &Path) -> Command {
         let mut command = Command::new("git");
-        command.current_dir(path);
+        command.current_dir(normalize_path(path));
         command.args([
             "-c",
             "credential.helper=",
@@ -59,7 +62,7 @@ impl AskPass {
             command
                 .env("GIT_ASKPASS", &self.path)
                 .env("LABS_GIT_TOKEN", &self.token);
-            let ask_pass = format!("core.askPass={}", self.path.display());
+            let ask_pass = format!("core.askPass={}", path_arg(&self.path));
             command.args(["-c", &ask_pass]);
         }
         #[cfg(windows)]
@@ -254,7 +257,13 @@ pub fn github_request(path: &str, token: &str, data_dir: &Path) -> Result<Json> 
             401 => "GitHub не принял токен. Проверьте срок действия и права Contents: Read-only."
                 .into(),
             403 | 429 => {
-                format!("GitHub ограничил доступ: {message}. Подождите обновления лимита запросов.")
+                if message.contains("personal access token") || message.contains("fine-grained") {
+                    format!("Токену не хватает прав GitHub: {message}. Для fine-grained токена выберите нужные репозитории в Repository access и дайте Metadata: Read-only + Contents: Read-only; для classic нужен scope repo.")
+                } else {
+                    format!(
+                        "GitHub ограничил доступ: {message}. Подождите обновления лимита запросов."
+                    )
+                }
             }
             404 => "Репозиторий не найден или токену недоступен этот репозиторий.".into(),
             _ => format!("GitHub ({status}): {message}"),
@@ -264,9 +273,13 @@ pub fn github_request(path: &str, token: &str, data_dir: &Path) -> Result<Json> 
 }
 
 pub fn list_repositories(token: &str, data_dir: &Path, owner: &str) -> Result<Vec<RemoteRepo>> {
-    let mut result = Vec::new();
+    let mut result: Vec<RemoteRepo> = Vec::new();
     for page in 1..=50 {
-        let value = github_request(&format!("/user/repos?per_page=100&page={page}&sort=pushed&affiliation=owner,collaborator,organization_member"), token, data_dir)?;
+        let value = github_request(
+            &format!("/user/repos?per_page=100&page={page}&sort=pushed&visibility=all"),
+            token,
+            data_dir,
+        )?;
         let array = value
             .as_array()
             .ok_or("GitHub вернул не список репозиториев")?;
@@ -286,7 +299,12 @@ pub fn list_repositories(token: &str, data_dir: &Path, owner: &str) -> Result<Ve
             {
                 continue;
             }
-            result.push(repo);
+            if !result
+                .iter()
+                .any(|existing| existing.full_name.eq_ignore_ascii_case(&repo.full_name))
+            {
+                result.push(repo);
+            }
         }
         if count < 100 {
             break;
@@ -320,7 +338,7 @@ pub fn clone(auth: &AskPass, repo: &str, branch: Option<&str>, path: &Path) -> R
     }
     let url = auth.authenticated_url(&repo);
     args.extend(["--", &url]);
-    let destination = path.to_string_lossy().into_owned();
+    let destination = path_arg(path);
     args.push(&destination);
     let result = auth.run(path.parent().unwrap_or(Path::new(".")), &args, 900);
     if result.is_err() {

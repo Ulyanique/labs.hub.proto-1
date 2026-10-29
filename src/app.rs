@@ -5,8 +5,8 @@ use crate::model::{Config, Instance, Project, Settings};
 use crate::runtime::{Runtime, Status};
 use crate::secure::SecretFile;
 use crate::util::{
-    canonical_inside, now, open_folder, random_hex, redact, relative_path, tool_version, valid_id,
-    Result,
+    canonical_inside, canonicalize, now, open_folder, path_arg, random_hex, redact, relative_path,
+    sha256, tool_version, valid_id, Result,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -65,7 +65,7 @@ impl App {
         ]);
         let sync_minutes = config.settings.sync_minutes;
         let app = Arc::new(Self {
-            data_dir: data_dir.canonicalize().map_err(|e| e.to_string())?,
+            data_dir: canonicalize(&data_dir).map_err(|e| e.to_string())?,
             examples_dir,
             config: Mutex::new(config),
             runtimes: Mutex::new(BTreeMap::new()),
@@ -120,7 +120,7 @@ impl App {
         } else {
             self.data_dir.join(relative_path(&instance.path)?)
         };
-        let canonical = path.canonicalize().map_err(|_| {
+        let canonical = canonicalize(&path).map_err(|_| {
             "Папка проекта не найдена. Проверьте, что диск с проектами подключён.".to_string()
         })?;
         if !canonical.is_dir() {
@@ -176,6 +176,18 @@ impl App {
             ("hubPort", self.port.into()),
             ("projects", projects.into()),
             ("settings", config.settings.to_json()),
+            (
+                "tokenFingerprint",
+                {
+                    let token = self.token();
+                    if token.is_empty() {
+                        String::new()
+                    } else {
+                        sha256(token.as_bytes()).chars().take(12).collect()
+                    }
+                }
+                .into(),
+            ),
             ("tokenSet", (!self.token().is_empty()).into()),
             ("githubAccount", config.github_account.clone().into()),
             ("tokenStorage", self.secret.storage_description().into()),
@@ -223,6 +235,31 @@ impl App {
             Ordering::SeqCst,
         );
         Ok(self.state())
+    }
+    pub fn github_status(&self) -> Result<Json> {
+        let token = self.token();
+        if token.is_empty() {
+            return Err("Добавьте GitHub token в настройках".into());
+        }
+        let account = git::verify_token(&token, &self.data_dir)?;
+        let repos = git::list_repositories(&token, &self.data_dir, "")?;
+        let private = repos.iter().filter(|repo| repo.private).count();
+        let public = repos.len().saturating_sub(private);
+        Ok(object([
+            ("account", account.into()),
+            ("total", repos.len().into()),
+            ("private", private.into()),
+            ("public", public.into()),
+            (
+                "tokenFingerprint",
+                sha256(token.as_bytes())
+                    .chars()
+                    .take(12)
+                    .collect::<String>()
+                    .into(),
+            ),
+            ("storage", self.secret.storage_description().into()),
+        ]))
     }
     pub fn repositories(&self) -> Result<Json> {
         let owner = self.config.lock().unwrap().settings.github_owner.clone();
@@ -354,14 +391,13 @@ impl App {
         } else {
             PathBuf::from(raw)
         };
-        let path = expanded
-            .canonicalize()
+        let path = canonicalize(&expanded)
             .map_err(|_| "Папка не найдена. Укажите полный путь к проекту.".to_string())?;
         if !path.is_dir() {
             return Err("Выберите папку проекта".into());
         }
         if self.config.lock().unwrap().projects.iter().any(|p| {
-            p.source != "github" && Path::new(&p.path).canonicalize().ok().as_ref() == Some(&path)
+            p.source != "github" && canonicalize(Path::new(&p.path)).ok().as_ref() == Some(&path)
         }) {
             return Err("Эта папка уже добавлена".into());
         }
@@ -493,11 +529,7 @@ impl App {
             return Err("В этой версии есть незакоммиченные изменения. Сначала сохраните их — удаление отменено.".into());
         }
         let primary = self.primary_path(&project)?;
-        auth.run(
-            &primary,
-            &["worktree", "remove", &path.to_string_lossy()],
-            60,
-        )?;
+        auth.run(&primary, &["worktree", "remove", &path_arg(&path)], 60)?;
         let mut config = self.config.lock().unwrap();
         config.instances.retain(|i| i.id != id);
         config.save()?;
@@ -626,13 +658,7 @@ impl App {
         let path = self.data_dir.join(&relative);
         let result = auth.run(
             &primary,
-            &[
-                "worktree",
-                "add",
-                "--detach",
-                &path.to_string_lossy(),
-                &hash,
-            ],
+            &["worktree", "add", "--detach", &path_arg(&path), &hash],
             180,
         );
         if let Err(error) = result {
@@ -664,7 +690,7 @@ impl App {
         if let Err(error) = config.save() {
             let _ = auth.run(
                 &primary,
-                &["worktree", "remove", "--force", &path.to_string_lossy()],
+                &["worktree", "remove", "--force", &path_arg(&path)],
                 60,
             );
             return Err(error);
