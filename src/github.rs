@@ -5,17 +5,11 @@ use std::time::Duration;
 pub struct RepoInfo {
     pub name: String,
     pub full_name: String,
-    #[serde(default)]
-    pub private: bool,
     pub language: Option<String>,
     pub description: Option<String>,
     pub default_branch: Option<String>,
     pub clone_url: String,
     pub html_url: String,
-    #[serde(default)]
-    pub fork: bool,
-    #[serde(default)]
-    pub archived: bool,
 }
 
 /// List all repos owned by the token's user (public + private).
