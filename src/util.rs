@@ -24,12 +24,13 @@ pub fn random_hex(bytes: usize) -> Result<String> {
     }
     #[cfg(windows)]
     {
+        // advapi32 exports SystemFunction036; RtlGenRandom is only a C macro alias.
         #[link(name = "advapi32")]
         extern "system" {
-            fn RtlGenRandom(buffer: *mut u8, length: u32) -> u8;
+            fn SystemFunction036(buffer: *mut u8, length: u32) -> u8;
         }
         // SAFETY: the buffer is valid for the requested length; the OS fills it.
-        if unsafe { RtlGenRandom(buffer.as_mut_ptr(), buffer.len() as u32) } == 0 {
+        if unsafe { SystemFunction036(buffer.as_mut_ptr(), buffer.len() as u32) } == 0 {
             return Err("Не удалось получить случайные данные Windows".into());
         }
     }
