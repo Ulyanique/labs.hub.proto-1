@@ -453,14 +453,12 @@ pub fn find_local_url(line: &str) -> Option<String> {
         let host: &str = if hostport.starts_with("[::1]") {
             "[::1]"
         } else {
-            let hend = hostport
-                .find(|c: char| c == ':' || c == '/')
-                .unwrap_or(hostport.len());
+            let hend = hostport.find([':', '/']).unwrap_or(hostport.len());
             &hostport[..hend]
         };
         if host == "localhost" || host == "127.0.0.1" || host == "0.0.0.0" || host == "[::1]" {
             let url = &tail[..scheme_len + end];
-            let url = url.trim_end_matches(|c: char| matches!(c, ',' | ')' | ']' | '.'));
+            let url = url.trim_end_matches([',', ')', ']', '.']);
             let url = url
                 .replacen("0.0.0.0", "127.0.0.1", 1)
                 .replacen("[::1]", "127.0.0.1", 1);

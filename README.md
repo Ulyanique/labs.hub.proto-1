@@ -96,3 +96,19 @@ cargo run --release     # или просто запустить
 ```
 
 Код кроссплатформенный: на Linux/macOS соберётся тем же `cargo build --release` (для автопревью понадобится chromium/chrome в PATH).
+
+## Проверка и CI
+
+- `.\check.ps1` — быстрая диагностика: `cargo fmt --check`, `cargo check --all-targets`,
+  `cargo clippy`; полный вывод пишется в `check.log` рядом.
+- Необязательные CLI-флаги (для CI и смок-проверок, приложение в остальном
+  полностью управляется мышью):
+  - `--version` — напечатать версию и выйти;
+  - `--screenshot <path.png> [--frames N] [--size WxH]` — отрисовать N кадров
+    (по умолчанию 90), сохранить PNG окна и выйти.
+- GitHub Actions: скопируйте `.github/workflows-updates/check.yml` в
+  `.github/workflows/check.yml` (агенту пушить туда нельзя — нет права
+  `workflows`). После этого на каждый пуш Windows-джоб будет складывать в ветку
+  `.ci/check.log` (check + clippy + сборка exe), а Linux-джоб — настоящий
+  скриншот окна в `.ci/shots/gallery.png` (Xvfb + llvmpipe, демо-проекты
+  создаёт `tools/ci-linux.sh`).

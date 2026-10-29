@@ -96,6 +96,17 @@ pub struct App {
     run_after_install: HashSet<String>,
     installed_once: HashSet<String>,
     started: bool,
+    /// CI screenshot mode (`--screenshot <path> --frames N`).
+    shot: Option<Shot>,
+}
+
+/// State for the one-shot CI screenshot: after `after` frames, request a
+/// viewport screenshot, save it as PNG and exit the app.
+struct Shot {
+    path: std::path::PathBuf,
+    after: u32,
+    frame: u32,
+    requested: bool,
 }
 
 impl App {
@@ -132,6 +143,56 @@ impl App {
             run_after_install: HashSet::new(),
             installed_once: HashSet::new(),
             started: false,
+            shot: None,
+        }
+    }
+
+    /// `--screenshot <path> --frames N`: render N frames, save PNG, exit.
+    pub fn arm_screenshot(&mut self, path: std::path::PathBuf, after: u32) {
+        self.settings_open = false; // keep the gallery visible in the shot
+        self.shot = Some(Shot {
+            path,
+            after,
+            frame: 0,
+            requested: false,
+        });
+    }
+
+    fn screenshot_tick(&mut self, ctx: &egui::Context) {
+        if self.shot.is_none() {
+            return;
+        }
+        let shot_event = ctx.input(|i| {
+            i.events.iter().find_map(|e| match e {
+                egui::Event::Screenshot { image, .. } => Some(image.clone()),
+                _ => None,
+            })
+        });
+        if let Some(image) = shot_event {
+            if let Some(shot) = &self.shot {
+                let [w, h] = image.size;
+                let mut bytes = Vec::with_capacity(w * h * 4);
+                for px in &image.pixels {
+                    bytes.extend_from_slice(&px.to_srgba_unmultiplied());
+                }
+                if let Some(img) = image::RgbaImage::from_raw(w as u32, h as u32, bytes) {
+                    let _ = img.save(&shot.path);
+                }
+            }
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            return;
+        }
+        if let Some(shot) = &mut self.shot {
+            shot.frame += 1;
+            ctx.request_repaint();
+            if shot.frame >= shot.after && !shot.requested {
+                shot.requested = true;
+                ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot);
+            }
+            if shot.frame > shot.after + 900 {
+                // Never hang CI even if the screenshot event gets lost.
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
         }
     }
 
@@ -1580,6 +1641,7 @@ impl eframe::App for App {
         for a in actions {
             self.execute(a);
         }
+        self.screenshot_tick(ctx);
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
@@ -1852,11 +1914,9 @@ fn card_paint(ui: &mut egui::Ui, p: &Project, info: CardInfo, actions: &mut Vec<
                 actions.push(Action::ToggleLogs(id.clone()));
                 ui.close_menu();
             }
-            if p.is_git {
-                if ui.button("Обновить (git pull)").clicked() {
-                    actions.push(Action::Pull(id.clone()));
-                    ui.close_menu();
-                }
+            if p.is_git && ui.button("Обновить (git pull)").clicked() {
+                actions.push(Action::Pull(id.clone()));
+                ui.close_menu();
             }
             if ui.button("Установить зависимости").clicked() {
                 actions.push(Action::Install(id.clone()));
@@ -1870,7 +1930,7 @@ fn card_paint(ui: &mut egui::Ui, p: &Project, info: CardInfo, actions: &mut Vec<
                         None => {
                             ui.label(RichText::new("Загрузка…").color(C_DIM));
                         }
-                        Some(list) if list.is_empty() => {
+                        Some([]) => {
                             ui.label(RichText::new("Веток нет").color(C_DIM));
                         }
                         Some(list) => {
@@ -1908,11 +1968,9 @@ fn card_paint(ui: &mut egui::Ui, p: &Project, info: CardInfo, actions: &mut Vec<
                 ui.close_menu();
             }
         }
-        if p.repo.is_some() {
-            if ui.button("Открыть на GitHub").clicked() {
-                actions.push(Action::OpenGitHub(id.clone()));
-                ui.close_menu();
-            }
+        if p.repo.is_some() && ui.button("Открыть на GitHub").clicked() {
+            actions.push(Action::OpenGitHub(id.clone()));
+            ui.close_menu();
         }
         if p.is_local() {
             ui.separator();

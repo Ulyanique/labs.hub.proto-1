@@ -54,7 +54,7 @@ pub fn parse_full_name(remote: &str) -> Option<String> {
     let s = remote.trim().trim_end_matches(".git");
     let idx = s.find("github.com")?;
     let path = &s[idx + "github.com".len()..];
-    let path = path.trim_start_matches(|c| c == ':' || c == '/');
+    let path = path.trim_start_matches([':', '/']);
     let mut parts = path.splitn(2, '/');
     let owner = parts.next().filter(|v| !v.is_empty())?;
     let repo = parts.next().filter(|v| !v.is_empty())?;
