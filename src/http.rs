@@ -460,6 +460,15 @@ fn route(app: &Arc<App>, request: &Request) -> Result<Json, String> {
         ("POST", ["api", "settings"]) => app.save_settings(&body),
         ("GET", ["api", "repositories"]) => app.repositories(),
         ("GET", ["api", "github", "status"]) => app.github_status(),
+        ("GET", ["api", "github", "branches"]) => {
+            let repo = request
+                .query
+                .iter()
+                .find(|(key, _)| key == "repo")
+                .map(|(_, value)| value.as_str())
+                .ok_or("Укажите репозиторий")?;
+            app.github_branches(repo)
+        }
         ("POST", ["api", "projects"]) => app.add_project(&body),
         ("POST", ["api", "projects", "local"]) => app.add_local(&body, false),
         ("POST", ["api", "sync"]) => app.sync_async(None),

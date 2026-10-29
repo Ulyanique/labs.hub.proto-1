@@ -12,3 +12,8 @@ Thumbs.db
 /mobile-preview.png
 /viewer-preview.png
 /settings-preview.png
+
+/desktop/node_modules/
+/desktop/src-tauri/target/
+/desktop/src-tauri/binaries/
+/add-preview.png

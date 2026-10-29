@@ -333,33 +333,69 @@
     } else if (!state.tokenSet) {
       body = `<div class="modal-body"><div class="github-connect">${I('github', 35)}<h3>Ваши репозитории. На вашем компьютере.</h3><p>Подключите приватный GitHub один раз. Хаб найдёт проекты, клонирует их и будет следить за обновлениями.</p><button class="button primary" id="connect-github">${I('plus', 15)}Подключить GitHub</button></div><p class="notice">${I('lock', 12)} Токен хранится локально и используется только для чтения. Можно начать с локальной папки без ключа.</p></div>`;
     } else {
-      body = `<form id="github-form"><div class="modal-body"><div class="form-error" id="modal-error" hidden></div><div class="field"><label for="repo-search">Ваши репозитории</label><div class="input-action"><input id="repo-search" placeholder="Найти репозиторий…" autocomplete="off">${I('search', 15)}</div></div><div class="repo-list" id="repo-list"><div class="loading-row"><span class="spinner"></span>Загрузка репозиториев…</div></div><p class="field-help">Не видите приватный репозиторий? Проверьте права токена или добавьте его по ссылке ниже.</p><div class="field"><label for="repo-input">Репозиторий или ссылка</label><input id="repo-input" name="repo" required placeholder="owner/repository" autocomplete="off" spellcheck="false"></div><div class="field"><label for="repo-branch">Ветка</label><input id="repo-branch" name="branch" placeholder="По умолчанию — основная ветка репозитория" autocomplete="off"><p class="field-help">Клонируем только выбранный проект. Автоматический импорт остальных настраивается отдельно.</p></div></div></form>`;
+      body = `<form id="github-form"><div class="modal-body"><div class="form-error" id="modal-error" hidden></div><div class="field"><label for="repo-select">Репозиторий</label><div class="input-action"><select id="repo-select" name="repo" required><option value="">Загрузка…</option></select><button type="button" class="icon-button" id="refresh-repos" title="Обновить список" aria-label="Обновить список">${I('refresh', 15)}</button></div></div><div class="field"><label for="branch-select">Ветка</label><select id="branch-select" name="branch"><option value="">Основная ветка</option></select></div><details class="manual-repo"><summary>Нет в списке? Добавить по ссылке</summary><input id="repo-input" placeholder="owner/repository или https://github.com/…" autocomplete="off" spellcheck="false"></details></div></form>`;
     }
-    const footer = tab === 'local' ? `${cancelButton}<button class="button primary" form="local-form" type="submit" id="import-project">${I('plus', 15)}Добавить проект</button>` : state.tokenSet && tab === 'github' ? `<span class="footer-note">${I('lock', 12)} Приватный доступ</span>${cancelButton}<button class="button primary" form="github-form" type="submit" id="import-project">Добавить проект</button>` : '';
-    openModal('add', 'Добавить проект', 'GitHub или локальная папка.', tabs + body, footer);
+    const footer = tab === 'local' ? `${cancelButton}<button class="button primary" form="local-form" type="submit" id="import-project">${I('plus', 15)}Добавить</button>` : state.tokenSet && tab === 'github' ? `${cancelButton}<button class="button primary" form="github-form" type="submit" id="import-project">Добавить</button>` : '';
+    openModal('add', 'Добавить проект', '', tabs + body, footer);
     bindCancel();
     $$('[data-add-tab]').forEach(button => button.onclick = () => openAdd(button.dataset.addTab));
     $('#connect-github')?.addEventListener('click', openSettings);
     $('#local-form')?.addEventListener('submit', async event => {
       event.preventDefault(); const form = new FormData(event.target); const button = $('#import-project'); setModalBusy(true, button);
-      try { await api('/api/projects/local', { body: Object.fromEntries(form), timeout: 30000 }); setModalBusy(false); closeModal(); resetFilters(); await refresh(); toast('Проект добавлен в галерею'); }
+      try { await api('/api/projects/local', { body: Object.fromEntries(form), timeout: 30000 }); setModalBusy(false); closeModal(); resetFilters(); await refresh(); toast('Проект добавлен'); }
       catch (error) { setModalBusy(false); modalError(error.message); }
     });
     if ($('#github-form')) {
-      $('#repo-search').oninput = event => { repoSearch = event.target.value; renderRepos(); };
+      const repoSelect = $('#repo-select'), branchSelect = $('#branch-select'), manual = $('#repo-input');
+      const setBranches = (branches, preferred) => {
+        branchSelect.innerHTML = '<option value="">Основная ветка</option>' + branches.map(b => `<option value="${esc(b)}">${esc(b)}</option>`).join('');
+        if (preferred && branches.includes(preferred)) branchSelect.value = preferred;
+        branchSelect.disabled = false;
+      };
+      const loadBranches = async repo => {
+        if (!repo) { setBranches([]); return; }
+        branchSelect.disabled = true; branchSelect.innerHTML = '<option value="">Загрузка веток…</option>';
+        try {
+          const result = await api(`/api/github/branches?repo=${encodeURIComponent(repo)}`, { timeout: 120000 });
+          if (!branchSelect.isConnected) return;
+          const preferred = repoCache.find(r => r.fullName.toLowerCase() === repo.toLowerCase())?.branch;
+          setBranches(result.branches || [], preferred);
+        } catch (error) {
+          if (!branchSelect.isConnected) return;
+          setBranches([]); branchSelect.title = error.message;
+        }
+      };
+      const loadRepos = async () => {
+        repoSelect.disabled = true; repoSelect.innerHTML = '<option value="">Загрузка…</option>';
+        try {
+          repoCache = await api('/api/repositories', { timeout: 120000 });
+          if (!repoSelect.isConnected) return;
+          const option = r => `<option value="${esc(r.fullName)}">${esc(r.fullName)}</option>`;
+          const priv = repoCache.filter(r => r.private), pub = repoCache.filter(r => !r.private);
+          repoSelect.innerHTML = '<option value="">Выберите репозиторий</option>'
+            + (priv.length ? `<optgroup label="Private">${priv.map(option).join('')}</optgroup>` : '')
+            + (pub.length ? `<optgroup label="Public">${pub.map(option).join('')}</optgroup>` : '');
+          repoSelect.disabled = false;
+          if (repoCache.length === 1) { repoSelect.value = repoCache[0].fullName; loadBranches(repoSelect.value); }
+        } catch (error) {
+          if (!repoSelect.isConnected) return;
+          repoSelect.innerHTML = '<option value="">Не удалось загрузить</option>'; repoSelect.disabled = false; modalError(error.message);
+        }
+      };
+      repoSelect.onchange = () => { manual.value = ''; loadBranches(repoSelect.value); };
+      manual.onchange = () => { const value = manual.value.trim(); if (value) { repoSelect.value = ''; loadBranches(value); } };
+      $('#refresh-repos').onclick = loadRepos;
       $('#github-form').onsubmit = async event => {
-        event.preventDefault(); const form = new FormData(event.target); const button = $('#import-project'); setModalBusy(true, button);
-        try { await api('/api/projects', { body: Object.fromEntries(form), timeout: 960000 }); setModalBusy(false); closeModal(); resetFilters(); await refresh(); toast('Репозиторий клонирован. Откройте карточку для запуска.'); }
+        event.preventDefault(); const button = $('#import-project');
+        const repo = manual.value.trim() || repoSelect.value;
+        if (!repo) { modalError('Выберите репозиторий'); return; }
+        const branch = branchSelect.value;
+        setModalBusy(true, button);
+        try { await api('/api/projects', { body: { repo, branch: branch || undefined }, timeout: 960000 }); setModalBusy(false); closeModal(); resetFilters(); await refresh(); toast('Репозиторий клонирован'); }
         catch (error) { setModalBusy(false); modalError(error.message); }
       };
-      api('/api/repositories', { timeout: 120000 }).then(repos => { repoCache = repos; if ($('#repo-list')) renderRepos(); }).catch(error => { if ($('#repo-list')) $('#repo-list').innerHTML = `<div class="loading-row">${esc(error.message)}</div>`; });
+      loadRepos();
     }
-  }
-  function renderRepos() {
-    const list = $('#repo-list'); if (!list) return;
-    const repos = repoCache.filter(r => `${r.fullName} ${r.description}`.toLowerCase().includes(repoSearch.toLowerCase()));
-    list.innerHTML = repos.length ? repos.map(r => `<button type="button" class="repo-item" data-repo="${esc(r.fullName)}">${I('folder', 17)}<div><strong>${esc(r.fullName)}</strong><small>${esc(r.description || r.language)}</small></div><span class="private-label">${r.private ? 'Private' : 'Public'}</span></button>`).join('') : '<div class="loading-row">Репозитории не найдены. Можно вставить ссылку ниже.</div>';
-    $$('[data-repo]', list).forEach(button => button.onclick = () => { $('#repo-input').value = button.dataset.repo; $$('.repo-item', list).forEach(b => b.classList.toggle('selected', b === button)); });
   }
 
   async function openBranches(projectId, mode = 'create', selectedBranch) {

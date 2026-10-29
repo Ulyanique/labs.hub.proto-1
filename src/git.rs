@@ -313,6 +313,32 @@ pub fn list_repositories(token: &str, data_dir: &Path, owner: &str) -> Result<Ve
     Ok(result)
 }
 
+pub fn remote_branches(token: &str, data_dir: &Path, repo: &str) -> Result<Vec<String>> {
+    let repo = normalize_repo(repo)?;
+    let mut result = Vec::new();
+    for page in 1..=20 {
+        let value = github_request(
+            &format!("/repos/{repo}/branches?per_page=100&page={page}"),
+            token,
+            data_dir,
+        )?;
+        let array = value.as_array().ok_or("GitHub вернул не список веток")?;
+        let count = array.len();
+        for item in array {
+            if let Some(name) = item.str("name") {
+                if validate_branch(name).is_ok() && !result.iter().any(|b| b == name) {
+                    result.push(name.to_owned());
+                }
+            }
+        }
+        if count < 100 {
+            break;
+        }
+    }
+    result.sort();
+    Ok(result)
+}
+
 pub fn verify_token(token: &str, data_dir: &Path) -> Result<String> {
     let value = github_request("/user", token, data_dir)?;
     value

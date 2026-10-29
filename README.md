@@ -32,6 +32,18 @@ powershell -ExecutionPolicy Bypass -File .\start.ps1
 - **Для сборки:** [Rust](https://rustup.rs) stable MSVC и Visual Studio Build Tools с компонентом C++ (линкер MSVC).
 - **Для проектов:** соответствующий интерпретатор или toolchain в `PATH`: Node.js/npm, Python, Cargo, Go, .NET и т. д. Хаб не устанавливает языки за вас.
 
+## Desktop (Tauri)
+
+Для нативного окна используйте Tauri-оболочку в `desktop/`. Она запускает `labs-hub` как sidecar и открывает локальный интерфейс.
+
+```powershell
+cd desktop
+.\dev.ps1      # разработка
+.\build.ps1    # установщик/пакет
+```
+
+Требуются WebView2 Runtime, Rust MSVC и Node.js 20+. Подробности: [desktop/README.md](desktop/README.md).
+
 ## Сборка Windows exe
 
 ```powershell
@@ -66,6 +78,9 @@ cargo build --release
 ```
 
 ## Что умеет
+
+- Тёмный минималистичный интерфейс без лишних панелей и подписей.
+- Приватные репозитории и их ветки подгружаются в выпадающие списки автоматически.
 
 - **Галерея и список:** поиск, фильтр по языку, сортировка, контекстное меню правой кнопкой мыши. Все основные действия доступны мышкой.
 - **Клик по проекту:** установка зависимостей при необходимости, свободный порт, запуск сервера, встроенное превью и открытие в отдельной вкладке.
@@ -229,6 +244,7 @@ python3 tests/integration.py --npm
 
 ```text
 src/          Rust: HTTP, GitHub/Git, процессы, кэш, превью, конфигурация
+desktop/      Tauri-оболочка: нативное окно и sidecar
 ui/           встроенные HTML/CSS/JS без frontend-зависимостей
 examples/     Orbital, Pulse, Type study — локальные демо
 tests/       интеграционные проверки реального бинарника

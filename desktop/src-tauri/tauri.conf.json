@@ -1,0 +1,34 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Labs Hub",
+  "version": "0.1.0",
+  "identifier": "app.labshub.desktop",
+  "build": {
+    "devUrl": "http://127.0.0.1:4780",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Labs Hub",
+        "url": "http://127.0.0.1:4780",
+        "width": 1280,
+        "height": 860,
+        "minWidth": 900,
+        "minHeight": 600,
+        "visible": false,
+        "backgroundColor": "#0b0d0f"
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": ["icons/icon.ico", "icons/icon.png"],
+    "externalBin": ["binaries/labs-hub"]
+  }
+}

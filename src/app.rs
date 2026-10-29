@@ -261,6 +261,21 @@ impl App {
             ("storage", self.secret.storage_description().into()),
         ]))
     }
+    pub fn github_branches(&self, repo: &str) -> Result<Json> {
+        let repo = git::normalize_repo(repo)?;
+        let branches = git::remote_branches(&self.token(), &self.data_dir, &repo)?;
+        Ok(object([
+            ("repo", repo.into()),
+            (
+                "branches",
+                branches
+                    .into_iter()
+                    .map(Json::from)
+                    .collect::<Vec<_>>()
+                    .into(),
+            ),
+        ]))
+    }
     pub fn repositories(&self) -> Result<Json> {
         let owner = self.config.lock().unwrap().settings.github_owner.clone();
         let repos = git::list_repositories(&self.token(), &self.data_dir, &owner)?;
