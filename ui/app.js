@@ -90,14 +90,14 @@
     return {
       stopped: ['Готов к запуску', '', 'play'], running: ['Работает', 'green', 'activity'],
       installing: ['Установка зависимостей', 'amber', 'download'], starting: ['Запуск сервера', 'amber', 'refresh'],
-      stopping: ['Останавливается', 'amber', 'stop'], error: ['Нужно внимание', 'red', 'help']
+      stopping: ['Останавливается', 'amber', 'stop'], error: ['Ошибка', 'red', 'help']
     }[runtime?.status || 'stopped'];
   }
   function fillIcons(root = document) { $$('[data-icon]', root).forEach(node => { node.outerHTML = I(node.dataset.icon, Number(node.dataset.size) || 18); }); }
   function setConnection(ok) {
     connected = ok;
     $('#connection-status').classList.toggle('offline', !ok);
-    $('#connection-status').innerHTML = `<i></i> ${ok ? 'Всё локально' : 'Нет связи'}`;
+    $('#connection-status').innerHTML = `<i></i> ${ok ? 'Локально' : 'Нет связи'}`;
   }
   async function refresh() {
     try { state = await api('/api/state'); setConnection(true); render(); }
@@ -117,7 +117,7 @@
     $('#all-count').textContent = state.projects.length;
     $('#running-count').textContent = state.active;
     $('#version-count').textContent = allInstances().length;
-    const titles = { all: ['Все проекты', 'Проекты', 'Эксперименты, прототипы и всё, что будет дальше.'], running: ['Запущенные', 'Запущенные', 'Ваши идеи сейчас работают.'], versions: ['Версии проектов', 'Версии', 'Отдельные ветки. Новые идеи. Общая история.'] };
+    const titles = { all: ['Все проекты', 'Проекты', ''], running: ['Запущенные', 'Запущенные', ''], versions: ['Версии проектов', 'Версии', ''] };
     const [title, crumb, description] = titles[view];
     $('#page-title').textContent = language || title;
     $('#breadcrumb-current').textContent = crumb;
@@ -132,7 +132,7 @@
     const isRunning = state.sync.status === 'running';
     $('#sync-indicator').className = `sync-indicator${isRunning ? ' busy' : state.sync.status === 'error' ? ' error' : ''}`;
     $('#sync-title').textContent = isRunning ? 'Синхронизация…' : state.tokenSet ? 'GitHub подключён' : 'Локальный режим';
-    $('#sync-subtitle').textContent = isRunning ? state.sync.message : state.tokenSet ? `@${state.githubAccount} · каждые ${state.settings.syncMinutes} мин` : 'Ваши файлы — только у вас';
+    $('#sync-subtitle').textContent = isRunning ? state.sync.message : state.tokenSet ? `@${state.githubAccount} · каждые ${state.settings.syncMinutes} мин` : 'Файлы хранятся локально';
     $('#sync-card').title = state.sync.message || 'Настройки синхронизации';
     $('#sync-button').disabled = isRunning;
     $('#sync-button').classList.toggle('spinning', isRunning);
@@ -179,7 +179,7 @@
     $('#empty-state').hidden = entries.length > 0;
     if (!entries.length) {
       const filtered = query || language || view === 'running';
-      $('#empty-state').innerHTML = `<div class="empty-icon">${I(filtered ? 'search' : 'box', 26)}</div><h2>${query ? 'Ничего не нашлось' : view === 'running' ? 'Пока тихо' : language ? 'Здесь пока нет проектов' : 'Место для первой идеи'}</h2><p>${query ? 'Попробуйте другое название, язык или ветку.' : view === 'running' ? 'Откройте проект в галерее — хаб запустит сервер и покажет живое превью.' : 'Подключите GitHub или добавьте локальную папку. Всё остальное хаб возьмёт на себя.'}</p><button class="button ${filtered ? '' : 'primary'}" id="empty-action">${I(filtered ? 'grid' : 'plus', 15)}${filtered ? 'Показать все проекты' : 'Добавить проект'}</button>`;
+      $('#empty-state').innerHTML = `<div class="empty-icon">${I(filtered ? 'search' : 'box', 26)}</div><h2>${query ? 'Ничего не нашлось' : view === 'running' ? 'Нет запущенных проектов' : language ? 'Здесь пока нет проектов' : 'Нет проектов'}</h2><p>${query ? 'Попробуйте другое название, язык или ветку.' : view === 'running' ? 'Откройте проект, чтобы запустить сервер.' : 'Добавьте проект из GitHub или локальной папки.'}</p><button class="button ${filtered ? '' : 'primary'}" id="empty-action">${I(filtered ? 'grid' : 'plus', 15)}${filtered ? 'Показать все проекты' : 'Добавить проект'}</button>`;
       $('#empty-action').onclick = () => filtered ? resetFilters() : openAdd();
     }
     const total = view === 'versions' ? allInstances().length : state.projects.length;
@@ -301,7 +301,7 @@
   function openSettings() {
     const s = state.settings;
     const body = `<form id="settings-form"><div class="modal-body"><div id="modal-error" class="form-error" hidden></div><section class="settings-section"><h3 class="section-heading">${I('github', 17)} GitHub</h3>${state.tokenSet ? `<div class="connected-account">${I('check', 15)} Подключён как <strong>@${esc(state.githubAccount)}</strong><span class="token-fingerprint" title="Отпечаток сохранённого токена">ключ ${esc(state.tokenFingerprint)}</span><button type="button" class="text-button" id="check-github">Проверить доступ</button><button type="button" class="text-button" id="clear-token">Отключить</button></div><p class="field-help" id="github-check-result" hidden></p>` : ''}<div class="field"><label for="github-token">${state.tokenSet ? 'Новый токен (необязательно)' : 'Personal access token'}</label><div class="input-action"><input id="github-token" name="token" type="password" autocomplete="off" spellcheck="false" placeholder="${state.tokenSet ? 'Пусто = текущий токен сохранится' : 'github_pat_… или ghp_…'}"><button type="button" class="icon-button" id="show-token" title="Показать токен" aria-label="Показать токен">${I('eye', 15)}</button></div><p class="field-help"><a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">Создать fine-grained токен</a> с доступом к нужным репозиториям и правом <strong>Contents: Read-only</strong>. Для списка репозиториев добавьте <strong>Metadata: Read-only</strong>.<br>${esc(state.tokenStorage)}. Ключ не передаётся в браузер после сохранения.</p><p class="field-help">Приватные репозитории не видны? У fine-grained токена проверьте <strong>Repository access</strong> и <strong>Metadata: Read-only</strong>; для classic нужен scope <strong>repo</strong>. Приватный репозиторий можно добавить по ссылке в окне добавления проекта.</p></div>${toggle('autoImport', 'Автоматически добавлять репозитории', 'Новые доступные репозитории появятся в галерее.', s.autoImport)}${toggle('privateOnly', 'Только приватные репозитории', 'Публичные можно добавить вручную в любой момент.', s.privateOnly)}<div class="field"><label for="github-owner">Владелец или организация</label><input id="github-owner" name="githubOwner" value="${esc(s.githubOwner)}" placeholder="Все доступные владельцы" autocomplete="off"><p class="field-help">Необязательно. Например, ваш логин GitHub — чтобы не импортировать чужие репозитории.</p></div></section><section class="settings-section"><h3 class="section-heading">${I('refresh', 17)} Синхронизация и версии</h3>${toggle('autoUpdate', 'Автообновление проектов', 'Только остановленные версии без локальных изменений. Fast-forward, без сброса вашей работы.', s.autoUpdate)}<div class="toggle-row"><div><strong>Интервал проверки</strong><p>Как часто спрашивать GitHub об обновлениях</p></div><select class="settings-number" name="syncMinutes" aria-label="Интервал проверки">${[1, 5, 15, 30, 60].map(n => `<option value="${n}" ${s.syncMinutes === n ? 'selected' : ''}>${n} мин</option>`).join('')}</select></div></section><section class="settings-section"><h3 class="section-heading">${I('eye', 17)} Живые превью</h3>${toggle('autoPreview', 'Автозапуск видимых проектов', 'Превью запускается, когда карточка появляется на экране. Можно выключить и запускать проекты кликом.', s.autoPreview)}<div class="toggle-row"><div><strong>Одновременно запущено</strong><p>Общий лимит серверов, включая сравнение версий</p></div><select class="settings-number" name="maxRunning" aria-label="Лимит серверов">${[1, 2, 3, 4, 6, 8].map(n => `<option value="${n}" ${s.maxRunning === n ? 'selected' : ''}>${n}</option>`).join('')}</select></div><div class="toggle-row"><div><strong>Останавливать после простоя</strong><p>Когда проект не открыт и не виден в галерее</p></div><select class="settings-number" name="idleMinutes" aria-label="Простой до остановки">${[5, 15, 30, 60].map(n => `<option value="${n}" ${s.idleMinutes === n ? 'selected' : ''}>${n} мин</option>`).join('')}</select></div></section><section class="settings-section"><h3 class="section-heading">${I('server', 17)}Локальное пространство</h3><div class="system-info">Проекты, общие зависимости и журнал хранятся в одной папке:<div class="system-path">${esc(state.dataDir)}</div><div class="tool-list">${Object.entries(state.tools).map(([name, version]) => `<span title="${esc(version || 'Не найден в PATH')}">${I(version ? 'check' : 'x', 12)}${esc(name)}</span>`).join('')}</div></div><p class="notice">Хаб запускает код ваших проектов с правами текущего пользователя. Добавляйте только репозитории, которым доверяете. Токен нужен только для чтения GitHub.</p></section></div></form>`;
-    openModal('settings', 'Настройки', 'Меньше настроек. Больше пространства для идей.', body, `<span class="footer-note">${I('lock', 12)} Только на этом устройстве</span>${cancelButton}<button class="button primary" type="submit" form="settings-form" id="save-settings">Сохранить</button>`, true);
+    openModal('settings', 'Настройки', 'Локальные настройки хаба.', body, `<span class="footer-note">${I('lock', 12)} Только на этом устройстве</span>${cancelButton}<button class="button primary" type="submit" form="settings-form" id="save-settings">Сохранить</button>`, true);
     bindCancel();
     let clearToken = false;
     $('#show-token').onclick = () => { const input = $('#github-token'); input.type = input.type === 'password' ? 'text' : 'password'; };
@@ -336,7 +336,7 @@
       body = `<form id="github-form"><div class="modal-body"><div class="form-error" id="modal-error" hidden></div><div class="field"><label for="repo-search">Ваши репозитории</label><div class="input-action"><input id="repo-search" placeholder="Найти репозиторий…" autocomplete="off">${I('search', 15)}</div></div><div class="repo-list" id="repo-list"><div class="loading-row"><span class="spinner"></span>Загрузка репозиториев…</div></div><p class="field-help">Не видите приватный репозиторий? Проверьте права токена или добавьте его по ссылке ниже.</p><div class="field"><label for="repo-input">Репозиторий или ссылка</label><input id="repo-input" name="repo" required placeholder="owner/repository" autocomplete="off" spellcheck="false"></div><div class="field"><label for="repo-branch">Ветка</label><input id="repo-branch" name="branch" placeholder="По умолчанию — основная ветка репозитория" autocomplete="off"><p class="field-help">Клонируем только выбранный проект. Автоматический импорт остальных настраивается отдельно.</p></div></div></form>`;
     }
     const footer = tab === 'local' ? `${cancelButton}<button class="button primary" form="local-form" type="submit" id="import-project">${I('plus', 15)}Добавить проект</button>` : state.tokenSet && tab === 'github' ? `<span class="footer-note">${I('lock', 12)} Приватный доступ</span>${cancelButton}<button class="button primary" form="github-form" type="submit" id="import-project">Добавить проект</button>` : '';
-    openModal('add', 'Добавить проект', 'Новый эксперимент начинается здесь.', tabs + body, footer);
+    openModal('add', 'Добавить проект', 'GitHub или локальная папка.', tabs + body, footer);
     bindCancel();
     $$('[data-add-tab]').forEach(button => button.onclick = () => openAdd(button.dataset.addTab));
     $('#connect-github')?.addEventListener('click', openSettings);
@@ -503,7 +503,7 @@
       const key = `${id}:${r.status}:${r.message}`;
       if (placeholderNode.dataset.key !== key) {
         placeholderNode.dataset.key = key;
-        placeholderNode.innerHTML = `${['installing', 'starting', 'stopping'].includes(r.status) ? '<span class="spinner large"></span>' : I(r.status === 'error' ? 'help' : 'play', 27)}<h3>${esc(r.status === 'error' ? 'Не удалось запустить проект' : label)}</h3><p>${esc(r.message || 'Нажмите запустить — хаб подготовит проект и откроет превью.')}</p>${r.status === 'error' ? '<button class="button pane-show-logs">Открыть журнал</button>' : r.status === 'stopped' ? '<button class="button pane-start">Запустить проект</button>' : '<button class="button pane-stop">Отменить</button>'}`;
+        placeholderNode.innerHTML = `${['installing', 'starting', 'stopping'].includes(r.status) ? '<span class="spinner large"></span>' : I(r.status === 'error' ? 'help' : 'play', 27)}<h3>${esc(r.status === 'error' ? 'Не удалось запустить проект' : label)}</h3><p>${esc(r.message || 'Запустите проект, чтобы открыть превью.')}</p>${r.status === 'error' ? '<button class="button pane-show-logs">Открыть журнал</button>' : r.status === 'stopped' ? '<button class="button pane-start">Запустить проект</button>' : '<button class="button pane-stop">Отменить</button>'}`;
         $('.pane-show-logs', placeholderNode)?.addEventListener('click', () => { if (side === 'right') { [viewer.leftId, viewer.rightId] = [viewer.rightId, viewer.leftId]; viewer.versionKey = ''; } viewer.logs = true; $('#logs-panel').hidden = false; loadDetails(viewer.leftId); updateViewer(); });
         $('.pane-start', placeholderNode)?.addEventListener('click', event => action(() => startInstance(id), event.currentTarget));
         $('.pane-stop', placeholderNode)?.addEventListener('click', event => action(() => stopInstance(id), event.currentTarget));

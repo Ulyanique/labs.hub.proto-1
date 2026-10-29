@@ -84,6 +84,21 @@ pub fn language(path: &Path) -> String {
     {
         return ".NET".into();
     }
+    if exists("build.zig") {
+        return "Zig".into();
+    }
+    if exists("Package.swift") {
+        return "Swift".into();
+    }
+    if exists("pubspec.yaml") {
+        return "Dart".into();
+    }
+    if exists("mix.exs") {
+        return "Elixir".into();
+    }
+    if exists("index.php") {
+        return "PHP".into();
+    }
     if exists("index.html") {
         return "HTML / JS".into();
     }
@@ -246,11 +261,25 @@ fn detect_default(path: &Path, shared: &Path) -> Result<Plan> {
             shared.join("go/build").to_string_lossy().into_owned(),
         );
     } else if exists("deno.json") || exists("deno.jsonc") {
-        plan.run = Some("deno task dev".into());
-    } else if exists("pyproject.toml")
-        || exists("requirements.txt")
-        || exists("app.py")
-        || exists("main.py")
+        let entry = ["main.ts", "server.ts", "mod.ts", "main.js"]
+            .into_iter()
+            .find(|name| exists(name));
+        plan.run = Some(match entry {
+            Some(entry) => format!("deno run --allow-net --allow-read --allow-env {entry}"),
+            None => "deno task dev".into(),
+        });
+    } else if let Some(entry) = [
+        "app.py",
+        "main.py",
+        "server.py",
+        "run.py",
+        "manage.py",
+        "wsgi.py",
+        "asgi.py",
+        "bot.py",
+    ]
+    .into_iter()
+    .find(|name| exists(name))
     {
         let python = if cfg!(windows) { "python" } else { "python3" };
         let venv_python = if cfg!(windows) {
@@ -258,58 +287,104 @@ fn detect_default(path: &Path, shared: &Path) -> Result<Plan> {
         } else {
             ".venv/bin/python"
         };
-        plan.install = Some(format!(
-            "{python} -m venv .venv && {} -m pip install {}",
-            quote(venv_python),
-            if exists("requirements.txt") {
-                "-r requirements.txt".to_owned()
-            } else {
-                "-e .".to_owned()
-            }
-        ));
+        let has_deps = exists("requirements.txt") || exists("pyproject.toml");
+        let runner = if has_deps {
+            quote(venv_python)
+        } else {
+            python.to_owned()
+        };
+        if has_deps {
+            plan.install = Some(format!(
+                "{python} -m venv .venv && {} -m pip install {}",
+                quote(venv_python),
+                if exists("requirements.txt") {
+                    "-r requirements.txt".to_owned()
+                } else {
+                    "-e .".to_owned()
+                }
+            ));
+        }
         let requirements = fs::read_to_string(path.join("requirements.txt"))
             .unwrap_or_default()
             .to_lowercase();
         let pyproject = fs::read_to_string(path.join("pyproject.toml"))
             .unwrap_or_default()
             .to_lowercase();
-        let entry = if exists("app.py") {
-            "app.py"
-        } else {
-            "main.py"
-        };
-        if requirements.contains("fastapi") || pyproject.contains("fastapi") {
+        let deps = format!("{requirements} {pyproject}");
+        if entry == "manage.py" {
+            plan.run = Some(format!("{runner} manage.py runserver 0.0.0.0:{{port}}"));
+        } else if deps.contains("fastapi") || deps.contains("uvicorn") {
             plan.run = Some(format!(
-                "{} -m uvicorn {}:app --host 0.0.0.0 --port {{port}}",
-                quote(venv_python),
+                "{runner} -m uvicorn {}:app --host 0.0.0.0 --port {{port}}",
                 entry.trim_end_matches(".py")
             ));
-        } else if requirements.contains("flask") || pyproject.contains("flask") {
+        } else if deps.contains("flask") {
             plan.run = Some(format!(
-                "{} -m flask --app {} run --host 0.0.0.0 --port {{port}}",
-                quote(venv_python),
-                entry
+                "{runner} -m flask --app {entry} run --host 0.0.0.0 --port {{port}}"
             ));
         } else {
-            plan.run = Some(format!("{} {}", quote(venv_python), entry));
+            plan.env.insert("PORT".into(), "{port}".into());
+            plan.env.insert("HOST".into(), "0.0.0.0".into());
+            plan.run = Some(format!("{runner} {entry}"));
         }
         plan.env.insert(
             "PIP_CACHE_DIR".into(),
             shared.join("pip").to_string_lossy().into_owned(),
         );
-    } else if exists("composer.json") {
-        plan.install = Some("composer install --no-interaction".into());
-        plan.run = Some("php -S 0.0.0.0:{port}".into());
+    } else if exists("pyproject.toml") || exists("requirements.txt") {
+        return Err("Python-проект без точки входа. Добавьте run в labs.hub.json.".into());
+    } else if exists("Gemfile") || exists("config/application.rb") {
+        plan.language = "Ruby".into();
+        if exists("Gemfile") {
+            plan.install = Some("bundle install".into());
+        }
+        if exists("config/application.rb") || exists("bin/rails") {
+            plan.run = Some("bundle exec rails server -b 0.0.0.0 -p {port}".into());
+        } else if let Some(entry) = ["server.rb", "app.rb", "main.rb"]
+            .into_iter()
+            .find(|name| exists(name))
+        {
+            plan.run = Some(format!("bundle exec ruby {entry}"));
+        } else {
+            plan.run = Some("bundle exec ruby".into());
+        }
+    } else if exists("composer.json") || exists("index.php") {
+        plan.language = "PHP".into();
+        if exists("composer.json") {
+            plan.install = Some("composer install --no-interaction".into());
+        }
+        let docroot = if path.join("public").is_dir() {
+            " -t public"
+        } else {
+            ""
+        };
+        plan.run = Some(format!("php -S 0.0.0.0:{{port}}{docroot}"));
     } else if fs::read_dir(path)
         .map_err(|e| e.to_string())?
         .flatten()
-        .any(|e| e.path().extension().is_some_and(|ext| ext == "csproj"))
+        .any(|e| {
+            e.path()
+                .extension()
+                .is_some_and(|ext| ext == "csproj" || ext == "fsproj" || ext == "sln")
+        })
     {
+        plan.language = ".NET".into();
         plan.run = Some("dotnet run --urls http://0.0.0.0:{port}".into());
     } else if exists("pom.xml") {
-        plan.run = Some("mvn spring-boot:run".into());
+        plan.language = "Java".into();
+        let mvn = if exists("mvnw") {
+            if cfg!(windows) {
+                "mvnw.cmd"
+            } else {
+                "./mvnw"
+            }
+        } else {
+            "mvn"
+        };
+        plan.run = Some(format!("{mvn} spring-boot:run"));
         plan.env.insert("SERVER_PORT".into(), "{port}".into());
     } else if exists("build.gradle") || exists("build.gradle.kts") {
+        plan.language = "JVM".into();
         let gradle = if cfg!(windows) {
             "gradlew.bat"
         } else {
@@ -324,10 +399,65 @@ fn detect_default(path: &Path, shared: &Path) -> Result<Plan> {
             }
         ));
         plan.env.insert("SERVER_PORT".into(), "{port}".into());
+    } else if exists("build.zig") {
+        plan.language = "Zig".into();
+        plan.run = Some("zig build run".into());
+    } else if exists("Package.swift") {
+        plan.language = "Swift".into();
+        plan.run = Some("swift run".into());
+    } else if exists("pubspec.yaml") {
+        plan.language = "Dart".into();
+        plan.run = Some("dart run".into());
+    } else if exists("mix.exs") {
+        plan.language = "Elixir".into();
+        let mix = fs::read_to_string(path.join("mix.exs")).unwrap_or_default();
+        plan.install = Some("mix deps.get".into());
+        plan.run = Some(if mix.contains(":phoenix") {
+            "mix phx.server".into()
+        } else {
+            "mix run --no-halt".into()
+        });
+        plan.env.insert("PORT".into(), "{port}".into());
+    } else if exists("Makefile") {
+        let makefile = fs::read_to_string(path.join("Makefile")).unwrap_or_default();
+        if makefile.lines().any(|line| line.starts_with("run:")) {
+            plan.run = Some("make run".into());
+        } else if makefile.lines().any(|line| line.starts_with("serve:")) {
+            plan.run = Some("make serve".into());
+        } else {
+            return Err("В Makefile нет цели run или serve. Добавьте run в labs.hub.json.".into());
+        }
+    } else if has_web_entry(path) {
+        return Ok(Plan::static_site());
     } else {
-        return Err("Этот проект пока без команды запуска. Добавьте labs.hub.json с полями install и run — так можно запустить проект на любом языке. Команды выполняются через системную оболочку.".into());
+        return Err(
+            "Не удалось определить команду запуска. Добавьте labs.hub.json с полями install и run."
+                .into(),
+        );
     }
     Ok(plan)
+}
+
+fn has_web_entry(path: &Path) -> bool {
+    fs::read_dir(path)
+        .map(|entries| {
+            entries.flatten().any(|entry| {
+                entry
+                    .path()
+                    .extension()
+                    .is_some_and(|ext| ext == "html" || ext == "htm")
+            })
+        })
+        .unwrap_or(false)
+}
+
+fn node_exec(manager: &str, tool: &str) -> String {
+    match manager {
+        "pnpm" => format!("pnpm exec {tool}"),
+        "yarn" => format!("yarn {tool}"),
+        "bun" => format!("bunx {tool}"),
+        _ => format!("npx --yes {tool}"),
+    }
 }
 
 fn node_plan(path: &Path, shared: &Path) -> Result<Plan> {
@@ -410,13 +540,12 @@ fn node_plan(path: &Path, shared: &Path) -> Result<Plan> {
         }
         _ => unreachable!(),
     };
-    let script = if scripts.str("dev").is_some() {
-        "dev"
-    } else if scripts.str("start").is_some() {
-        "start"
-    } else {
-        ""
-    };
+    let script = [
+        "dev", "start", "serve", "preview", "develop", "server", "watch",
+    ]
+    .into_iter()
+    .find(|name| scripts.str(name).is_some())
+    .unwrap_or("");
     if !script.is_empty() {
         let mut run = format!("{manager} run {script}");
         if script == "dev" {
@@ -434,9 +563,39 @@ fn node_plan(path: &Path, shared: &Path) -> Result<Plan> {
             return Err("Поле main должно быть относительным путём".into());
         }
         plan.run = Some(format!("node {}", quote(main)));
+    } else if let Some(entry) = [
+        "server.js",
+        "app.js",
+        "index.js",
+        "src/index.js",
+        "src/server.js",
+    ]
+    .into_iter()
+    .find(|name| path.join(name).is_file())
+    {
+        plan.run = Some(format!("node {}", quote(entry)));
+    } else if dependencies.contains("\"vite\"") {
+        plan.run = Some(format!(
+            "{} --host 0.0.0.0 --port {{port}} --strictPort --base {{base}}",
+            node_exec(manager, "vite")
+        ));
+    } else if dependencies.contains("\"next\"") {
+        plan.run = Some(format!(
+            "{} --hostname 0.0.0.0 --port {{port}}",
+            node_exec(manager, "next dev")
+        ));
+    } else if dependencies.contains("\"@angular/cli\"") {
+        plan.run = Some(format!(
+            "{} --host 0.0.0.0 --port {{port}}",
+            node_exec(manager, "ng serve")
+        ));
+    } else if dependencies.contains("\"react-scripts\"") {
+        plan.env.insert("PORT".into(), "{port}".into());
+        plan.env.insert("HOST".into(), "0.0.0.0".into());
+        plan.run = Some(node_exec(manager, "react-scripts start"));
     } else if !path.join("index.html").exists() {
         return Err(
-            "В package.json нет скрипта dev или start. Добавьте команду run в labs.hub.json."
+            "Не удалось определить команду запуска по package.json. Добавьте run в labs.hub.json."
                 .into(),
         );
     }
@@ -606,6 +765,53 @@ mod tests {
             .node_cache
             .is_none());
         fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn node_entry_without_scripts_is_detected() {
+        let dir =
+            std::env::temp_dir().join(format!("labs-node-{}", crate::util::random_hex(6).unwrap()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("package.json"),
+            r#"{"name":"x","version":"1.0.0"}"#,
+        )
+        .unwrap();
+        fs::write(dir.join("server.js"), "console.log('hi')").unwrap();
+        let plan = detect(&dir, &dir.join("shared"), "test").unwrap();
+        assert!(plan.run.unwrap().contains("server.js"));
+        assert!(plan.install.is_none());
+        fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn python_main_without_dependencies_is_detected() {
+        let dir =
+            std::env::temp_dir().join(format!("labs-py-{}", crate::util::random_hex(6).unwrap()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("main.py"), "print('hi')").unwrap();
+        let plan = detect(&dir, &dir.join("shared"), "test").unwrap();
+        assert!(plan.install.is_none());
+        assert!(plan.run.unwrap().ends_with("main.py"));
+        fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn html_file_without_index_is_static() {
+        let dir =
+            std::env::temp_dir().join(format!("labs-html-{}", crate::util::random_hex(6).unwrap()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("page.html"), "<h1>Hi</h1>").unwrap();
+        let plan = detect(&dir, &dir.join("shared"), "test").unwrap();
+        assert!(plan.is_static());
+        fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn makefile_run_target_is_detected() {
+        let dir =
+            std::env::temp_dir().join(format!("labs-make-{}", crate::util::random_hex(6).unwrap()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("Makefile"), "run:\n\techo hi\n").unwrap();
+        let plan = detect(&dir, &dir.join("shared"), "test").unwrap();
+        assert_eq!(plan.run.unwrap(), "make run");
+        fs::remove_dir_all(dir).unwrap();
     }
     #[test]
     fn custom_command_supports_any_language() {
