@@ -42,6 +42,22 @@ pub fn exe_exists(name: &str) -> bool {
     find_exe(name).is_some()
 }
 
+/// git (msys) chokes on Windows verbatim-prefixed paths ("\\?\C:\..." —
+/// e.g. produced by `fs::canonicalize`) when they are passed as a
+/// clone/worktree destination: "fatal: could not create work tree dir
+/// '\\?\C:\...': Invalid argument". Convert such paths back to the plain
+/// form before handing them to git as arguments.
+pub fn git_path_string(p: &std::path::Path) -> String {
+    let s = p.to_string_lossy().to_string();
+    if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{rest}")
+    } else if let Some(rest) = s.strip_prefix(r"\\?\") {
+        rest.to_string()
+    } else {
+        s
+    }
+}
+
 /// "feature/login" -> "feature-login" (safe as a folder / file name).
 pub fn slug(s: &str) -> String {
     s.chars()

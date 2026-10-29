@@ -88,7 +88,7 @@ impl Git {
     }
 
     pub fn clone_repo(&self, url: &str, dest: &Path) -> Result<(), String> {
-        let dest_s = dest.to_string_lossy().to_string();
+        let dest_s = crate::util::git_path_string(dest);
         self.run(None, &["clone", url, &dest_s]).map(|_| ())
     }
 
@@ -160,12 +160,12 @@ impl Git {
     }
 
     pub fn worktree_add(&self, dir: &Path, dest: &Path, branch: &str) -> Result<(), String> {
-        let dest_s = dest.to_string_lossy().to_string();
+        let dest_s = crate::util::git_path_string(dest);
         self.run(Some(dir), &["worktree", "add", &dest_s, branch]).map(|_| ())
     }
 
     pub fn worktree_remove(&self, dir: &Path, dest: &Path) -> Result<(), String> {
-        let dest_s = dest.to_string_lossy().to_string();
+        let dest_s = crate::util::git_path_string(dest);
         self.run(Some(dir), &["worktree", "remove", "--force", &dest_s])
             .map(|_| ())
     }
