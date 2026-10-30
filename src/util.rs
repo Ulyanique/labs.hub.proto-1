@@ -122,6 +122,20 @@ pub fn age_string(ts: i64, now_ts: i64) -> String {
     }
 }
 
+/// Elapsed runtime for the servers overview: "40 с", "12 мин",
+/// "1 ч 05 мин", "2 дн. 3 ч".
+pub fn format_duration(secs: u64) -> String {
+    if secs < 60 {
+        format!("{secs} с")
+    } else if secs < 3600 {
+        format!("{} мин", secs / 60)
+    } else if secs < 86_400 {
+        format!("{} ч {:02} мин", secs / 3600, (secs % 3600) / 60)
+    } else {
+        format!("{} дн. {} ч", secs / 86_400, (secs % 86_400) / 3600)
+    }
+}
+
 /// Fuzzy subsequence match with a small ranking score.
 /// None = query characters don't appear in order. Higher = better:
 /// consecutive runs and matches at word starts score more.
@@ -537,5 +551,12 @@ mod tests {
         let git = tools.iter().find(|t| t.name == "git").expect("git entry");
         assert!(git.version.is_some(), "git is on PATH in the test env");
         assert!(find_on_path(&["definitely-not-a-real-tool-xyz"]).is_none());
+    }
+    #[test]
+    fn duration_formats() {
+        assert_eq!(format_duration(40), "40 с");
+        assert_eq!(format_duration(12 * 60 + 5), "12 мин");
+        assert_eq!(format_duration(3600 + 5 * 60), "1 ч 05 мин");
+        assert_eq!(format_duration(2 * 86_400 + 3 * 3600), "2 дн. 3 ч");
     }
 }

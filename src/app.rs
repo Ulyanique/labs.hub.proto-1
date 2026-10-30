@@ -202,6 +202,10 @@ pub struct App {
     compare_pair: Option<(String, String)>,
     compare_lines: Option<Result<Vec<crate::git::NumStat>, String>>,
     compare_open: bool,
+    /// Running-servers overview window is open.
+    servers_open: bool,
+    /// Unix time of the last completed sync cycle (top-bar hint).
+    last_sync_ok_ts: Option<i64>,
     started: bool,
     /// CI screenshot mode (`--screenshot <path> --frames N`).
     shot: Option<Shot>,
@@ -288,6 +292,8 @@ impl App {
             compare_pair: None,
             compare_lines: None,
             compare_open: false,
+            servers_open: false,
+            last_sync_ok_ts: None,
             started: false,
             shot: None,
         }
@@ -2110,7 +2116,15 @@ impl App {
                         }
                     }
                 }
-                Msg::SyncDone => self.syncing = false,
+                Msg::SyncDone => {
+                    self.syncing = false;
+                    self.last_sync_ok_ts = Some(
+                        std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map(|d| d.as_secs() as i64)
+                            .unwrap_or(0),
+                    );
+                }
                 Msg::CloneStarted(key) => self.set_state(&key, State::Busy("Клонирование")),
                 Msg::Cloned { key, result } => match result {
                     Ok(p) => {
@@ -2716,6 +2730,11 @@ impl App {
         let mut pull_behind = false;
         let mut open_disk = false;
         let mut open_whatsnew = false;
+        let mut open_servers = false;
+        let top_now_ts = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
         let mut stop_all = false;
         egui::TopBottomPanel::top("top").show(ctx, |ui| {
             ui.add_space(7.0);
@@ -2779,7 +2798,18 @@ impl App {
                     } else {
                         "Обновить"
                     };
-                    if ui.button(sync_label).clicked() {
+                    let sync_hint = match self.last_sync_ok_ts {
+                        Some(ts) => {
+                            let age = crate::util::age_string(ts, top_now_ts);
+                            if age == "только что" {
+                                "Последняя успешная синхронизация: только что".to_string()
+                            } else {
+                                format!("Последняя успешная синхронизация: {age} назад")
+                            }
+                        }
+                        None => "В этой сессии синхронизации ещё не было".to_string(),
+                    };
+                    if ui.button(sync_label).on_hover_text(sync_hint).clicked() {
                         do_sync = true;
                     }
                     if self.open_repo.is_none() {
@@ -2855,6 +2885,20 @@ impl App {
                         && ui
                             .button(
                                 RichText::new(format!(
+                                    "Серверы ({})",
+                                    self.running.len()
+                                ))
+                                .size(11.5),
+                            )
+                            .on_hover_text("Все запущенные серверы: адреса, время работы, быстрые действия")
+                            .clicked()
+                    {
+                        open_servers = true;
+                    }
+                    if !self.running.is_empty()
+                        && ui
+                            .button(
+                                RichText::new(format!(
                                     "Остановить все ({})",
                                     self.running.len()
                                 ))
@@ -2905,6 +2949,9 @@ impl App {
         }
         if open_disk {
             self.disk_open = true;
+        }
+        if open_servers {
+            self.servers_open = true;
         }
         if stop_all {
             let ids: Vec<String> = self.running.keys().cloned().collect();
@@ -3752,6 +3799,136 @@ impl App {
                     Err(e) => self.toast(format!("Не удалось сохранить лог: {e}")),
                 }
             }
+        }
+    }
+
+    /// Running-servers overview: url/port, uptime, quick actions.
+    fn servers_window(&mut self, ctx: &egui::Context, actions: &mut Vec<Action>) {
+        if !self.servers_open {
+            return;
+        }
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.servers_open = false;
+            return;
+        }
+        ctx.request_repaint_after(Duration::from_secs(1));
+        let mut rows: Vec<(String, String, Option<String>, u16, Duration)> = self
+            .running
+            .iter()
+            .map(|(id, r)| {
+                let name = self
+                    .project(id)
+                    .map(|p| p.name.clone())
+                    .unwrap_or_else(|| id.clone());
+                (id.clone(), name, r.url(), r.port, r.started_at.elapsed())
+            })
+            .collect();
+        rows.sort_by(|a, b| a.1.to_lowercase().cmp(&b.1.to_lowercase()));
+        let mut close = false;
+        let mut stop_all = false;
+        let screen = ctx.screen_rect();
+        ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Middle,
+            egui::Id::new("servers_dim"),
+        ))
+        .rect_filled(
+            screen,
+            Rounding::same(0.0),
+            Color32::from_rgba_unmultiplied(0, 0, 0, 130),
+        );
+        egui::Area::new(egui::Id::new("servers"))
+            .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+            .order(egui::Order::Foreground)
+            .show(ctx, |ui| {
+                egui::Frame::window(&ctx.style()).show(ui, |ui| {
+                    ui.set_min_width(520.0);
+                    ui.set_max_width(520.0);
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new("Запущенные серверы")
+                                .size(14.0)
+                                .strong()
+                                .color(C_TEXT),
+                        );
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.button("×").clicked() {
+                                close = true;
+                            }
+                        });
+                    });
+                    ui.add_space(6.0);
+                    if rows.is_empty() {
+                        ui.label(
+                            RichText::new("Нет запущенных серверов.")
+                                .size(12.0)
+                                .color(C_DIM),
+                        );
+                    }
+                    for (id, name, url, port, up) in &rows {
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new(name.as_str())
+                                    .size(12.5)
+                                    .strong()
+                                    .color(C_TEXT),
+                            );
+                            match url {
+                                Some(u) => {
+                                    if ui
+                                        .button(RichText::new(u.as_str()).size(11.5).color(C_BLUE))
+                                        .clicked()
+                                    {
+                                        actions.push(Action::OpenBrowser(id.clone()));
+                                    }
+                                }
+                                None => {
+                                    ui.label(
+                                        RichText::new(format!(":{port}")).size(11.5).color(C_DIM),
+                                    );
+                                }
+                            }
+                            ui.label(
+                                RichText::new(format!(
+                                    "работает {}",
+                                    crate::util::format_duration(up.as_secs())
+                                ))
+                                .size(11.0)
+                                .color(C_DIM),
+                            );
+                        });
+                        ui.horizontal(|ui| {
+                            if ui.button("Логи").clicked() {
+                                actions.push(Action::ToggleLogs(id.clone()));
+                            }
+                            if ui.button("Перезапустить").clicked() {
+                                actions.push(Action::Restart(id.clone()));
+                            }
+                            if ui.button("Остановить").clicked() {
+                                actions.push(Action::Stop(id.clone()));
+                            }
+                        });
+                        ui.separator();
+                    }
+                    if rows.len() > 1
+                        && ui
+                            .button(RichText::new("Остановить все").size(11.5))
+                            .clicked()
+                    {
+                        stop_all = true;
+                    }
+                });
+            });
+        if close {
+            self.servers_open = false;
+        }
+        if stop_all {
+            let ids: Vec<String> = self.running.keys().cloned().collect();
+            let n = ids.len();
+            for id in ids {
+                self.do_stop(&id);
+            }
+            self.toast(format!("Остановлено серверов: {n}"));
+            self.servers_open = false;
         }
     }
 
@@ -4843,6 +5020,7 @@ impl eframe::App for App {
         self.disk_window(ctx, &mut actions);
         self.whatsnew_window(ctx, &mut actions);
         self.compare_window(ctx);
+        self.servers_window(ctx, &mut actions);
         self.draw_toasts(ctx);
         for a in actions {
             self.execute(a);
