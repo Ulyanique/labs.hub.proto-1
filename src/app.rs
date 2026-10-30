@@ -46,6 +46,7 @@ enum Filter {
     Running,
     Local,
     Cloud,
+    Dirty,
 }
 
 /// UI intents collected during rendering, executed afterwards.
@@ -72,6 +73,8 @@ enum Action {
     RefreshPreview(String),
     ToggleLogs(String),
     AskDelete(String),
+    /// Pin/unpin a repository (by base name) to the top of the gallery.
+    TogglePin(String),
 }
 
 pub struct App {
@@ -102,6 +105,9 @@ pub struct App {
     cache_sizes: Vec<(String, u64)>,
     /// Restart-previous-servers pass already did its job.
     resume_done: bool,
+    /// Repository bases visible in the gallery last frame (after
+    /// search + filter) — the target set for bulk actions.
+    visible_bases: Vec<String>,
     search: String,
     filter: Filter,
     settings_open: bool,
@@ -174,6 +180,7 @@ impl App {
             cloud_preview_tried: HashSet::new(),
             cache_sizes: Vec::new(),
             resume_done: false,
+            visible_bases: Vec::new(),
             search: String::new(),
             filter: Filter::All,
             settings_open: first_run,
@@ -916,6 +923,152 @@ impl App {
 
     /// Persist which servers are running right now so they can be
     /// resumed after a restart (including a self-update restart).
+    fn toggle_pin(&mut self, base: &str) {
+        if let Some(pos) = self.cfg.pinned.iter().position(|b| b == base) {
+            self.cfg.pinned.remove(pos);
+        } else {
+            self.cfg.pinned.push(base.to_string());
+        }
+        self.cfg.save();
+    }
+
+    /// Clone every visible repository that has no local copy yet
+    /// (current search + filter), three downloads at a time.
+    fn bulk_clone_visible(&mut self) {
+        let groups = self.repo_groups();
+        let mut items: Vec<(String, crate::github::RepoInfo)> = Vec::new();
+        for base in &self.visible_bases {
+            let g = match groups.iter().find(|g| &g.0 == base) {
+                Some(g) => g,
+                None => continue,
+            };
+            if g.2 > 0 {
+                continue;
+            }
+            let p = &self.projects[g.1];
+            if matches!(p.state, State::Busy(_)) {
+                continue;
+            }
+            if let Some(repo) = &p.repo {
+                items.push((p.id.clone(), repo.clone()));
+            }
+        }
+        if items.is_empty() {
+            self.toast("Все видимые проекты уже скачаны");
+            return;
+        }
+        for (id, _) in &items {
+            self.set_state(id, State::Busy("Клонирование"));
+        }
+        let total = items.len();
+        let cfg = self.cfg.clone();
+        self.spawn(move |tx, ctx| {
+            use std::sync::atomic::{AtomicUsize, Ordering};
+            let done = AtomicUsize::new(0);
+            let tx = &tx;
+            let ctx = &ctx;
+            crate::util::par_for_each(&items, 3, |(_, repo)| {
+                let git = Git::new(&cfg.token);
+                let dir = cfg.projects_path();
+                let _ = std::fs::create_dir_all(&dir);
+                let dest = dir.join(&repo.name);
+                let result = if dest.exists() {
+                    Ok(load_local(dest, &git))
+                } else {
+                    git.clone_repo(&repo.clone_url, &dest)
+                        .map(|_| load_local(dest, &git))
+                };
+                if result.is_ok() {
+                    done.fetch_add(1, Ordering::Relaxed);
+                }
+                let result = result.map(|p| attach_repo(p, repo));
+                send(
+                    tx,
+                    ctx,
+                    Msg::Cloned {
+                        key: repo.name.clone(),
+                        result,
+                    },
+                );
+            });
+            send(
+                tx,
+                ctx,
+                Msg::Toast(format!(
+                    "Массовое скачивание завершено: {} из {total}",
+                    done.load(Ordering::Relaxed)
+                )),
+            );
+        });
+        self.toast(format!("Скачиваю видимые проекты: {total}"));
+    }
+
+    /// git-pull the main copy of every visible repository (current
+    /// search + filter), four at a time. Dirty trees are skipped by
+    /// the usual FF-only sync rules.
+    fn bulk_pull_visible(&mut self) {
+        let mut items: Vec<(String, PathBuf)> = Vec::new();
+        for base in &self.visible_bases {
+            let anchor = match self.branch_anchor(base) {
+                Some(a) => a,
+                None => continue,
+            };
+            let p = match self.project(&anchor) {
+                Some(p) => p,
+                None => continue,
+            };
+            if !p.is_git || matches!(p.state, State::Busy(_)) || self.running.contains_key(&p.id) {
+                continue;
+            }
+            if let Some(path) = &p.path {
+                if Git::is_repo(path) {
+                    items.push((p.id.clone(), path.clone()));
+                }
+            }
+        }
+        if items.is_empty() {
+            self.toast("Нет видимых локальных git-проектов для обновления");
+            return;
+        }
+        for (id, _) in &items {
+            self.set_state(id, State::Busy("Обновление"));
+        }
+        let total = items.len();
+        let token = self.cfg.token.clone();
+        self.spawn(move |tx, ctx| {
+            use std::sync::atomic::{AtomicUsize, Ordering};
+            let updated = AtomicUsize::new(0);
+            let tx = &tx;
+            let ctx = &ctx;
+            crate::util::par_for_each(&items, 4, |(id, path)| {
+                let git = Git::new(&token);
+                let out = git.sync_repo(path);
+                if out.updated {
+                    updated.fetch_add(1, Ordering::Relaxed);
+                }
+                send(
+                    tx,
+                    ctx,
+                    Msg::Checked {
+                        id: id.clone(),
+                        updated: out.updated,
+                        dirty: out.dirty,
+                        branch: out.branch,
+                    },
+                );
+            });
+            send(
+                tx,
+                ctx,
+                Msg::Toast(format!(
+                    "Массовое обновление завершено: обновлено {} из {total}",
+                    updated.load(Ordering::Relaxed)
+                )),
+            );
+        });
+        self.toast(format!("Обновляю видимые проекты: {total}"));
+    }
+
     fn persist_running(&mut self) {
         let mut ids: Vec<String> = self.running.keys().cloned().collect();
         ids.sort();
@@ -1337,6 +1490,7 @@ impl App {
                 }
             }
             Action::AskDelete(id) => self.confirm_delete = Some(id),
+            Action::TogglePin(base) => self.toggle_pin(&base),
         }
     }
 
@@ -1972,6 +2126,8 @@ impl App {
         let mut do_sync = false;
         let mut open_settings = false;
         let mut flip_sort = false;
+        let mut bulk_clone = false;
+        let mut bulk_pull = false;
         egui::TopBottomPanel::top("top").show(ctx, |ui| {
             ui.add_space(7.0);
             ui.horizontal(|ui| {
@@ -1989,6 +2145,7 @@ impl App {
                     (Filter::Running, "Запущенные"),
                     (Filter::Local, "Локальные"),
                     (Filter::Cloud, "Облачные"),
+                    (Filter::Dirty, "С изменениями"),
                 ] {
                     if ui.selectable_label(self.filter == f, label).clicked() {
                         self.filter = f;
@@ -2026,6 +2183,22 @@ impl App {
                     if ui.button(sync_label).clicked() {
                         do_sync = true;
                     }
+                    if self.open_repo.is_none() {
+                        if ui
+                            .button(RichText::new("Скачать видимые").size(11.5))
+                            .on_hover_text("Клонировать все видимые проекты без локальной копии — по текущему поиску и фильтру")
+                            .clicked()
+                        {
+                            bulk_clone = true;
+                        }
+                        if ui
+                            .button(RichText::new("Обновить видимые").size(11.5))
+                            .on_hover_text("git pull для главных копий всех видимых проектов — по текущему поиску и фильтру")
+                            .clicked()
+                        {
+                            bulk_pull = true;
+                        }
+                    }
                     ui.label(
                         RichText::new(format!(
                             "Проекты: {}  ·  Запущено: {}",
@@ -2050,6 +2223,12 @@ impl App {
         }
         if do_sync {
             self.start_sync();
+        }
+        if bulk_clone {
+            self.bulk_clone_visible();
+        }
+        if bulk_pull {
+            self.bulk_pull_visible();
         }
 
         if self.cfg.token.is_empty() {
@@ -2094,6 +2273,7 @@ impl App {
                     Filter::Running => members.iter().any(|p| self.running.contains_key(&p.id)),
                     Filter::Local => *copies > 0,
                     Filter::Cloud => *copies == 0,
+                    Filter::Dirty => members.iter().any(|p| p.dirty),
                 };
                 let q_ok = q.is_empty()
                     || crate::util::fuzzy_score(&q, base).is_some()
@@ -2138,6 +2318,13 @@ impl App {
             };
             visible.sort_by(|a, b| fresh(&b.0).cmp(&fresh(&a.0)).then(a.0.cmp(&b.0)));
         }
+        // Pinned repositories always float to the top (stable sort
+        // keeps the relative order inside each half).
+        if !self.cfg.pinned.is_empty() {
+            let pinned = self.cfg.pinned.clone();
+            visible.sort_by_key(|(base, _, _)| !pinned.contains(base));
+        }
+        self.visible_bases = visible.iter().map(|(b, _, _)| b.clone()).collect();
 
         let (empty_title, empty_sub) = if self.projects.is_empty() {
             if self.cfg.token.is_empty() {
@@ -2546,6 +2733,10 @@ impl App {
             .unwrap_or(0);
         let age = fresh_ts.map(|ts| crate::util::age_string(ts, now_ts));
         let size = size_bytes.map(crate::util::human_size);
+        let pinned = self
+            .cfg
+            .pinned
+            .contains(&base_of_project(&self.projects[idx]));
         let time = ui.ctx().input(|i| i.time);
 
         ui.push_id(&id, |ui| {
@@ -2561,6 +2752,7 @@ impl App {
                 age: age.as_deref(),
                 size: size.as_deref(),
                 gone,
+                pinned,
                 time,
             };
             card_paint(ui, p, info, actions);
@@ -3073,6 +3265,8 @@ struct CardInfo<'a> {
     size: Option<&'a str>,
     /// This copy's branch was deleted on the remote.
     gone: bool,
+    /// Repository pinned to the top of the gallery.
+    pinned: bool,
     time: f64,
 }
 
@@ -3191,8 +3385,15 @@ fn card_paint(ui: &mut egui::Ui, p: &Project, info: CardInfo, actions: &mut Vec<
         &name_font,
         CARD_W - 96.0,
     );
+    let name_x = if info.pinned {
+        // Amber dot marks repositories pinned to the top.
+        painter.circle_filled(Pos2::new(rect.left() + 15.0, name_y + 7.0), 3.2, C_AMBER);
+        rect.left() + 24.0
+    } else {
+        rect.left() + 12.0
+    };
     painter.text(
-        Pos2::new(rect.left() + 12.0, name_y),
+        Pos2::new(name_x, name_y),
         Align2::LEFT_TOP,
         name.as_str(),
         name_font,
@@ -3444,6 +3645,16 @@ fn card_paint(ui: &mut egui::Ui, p: &Project, info: CardInfo, actions: &mut Vec<
             }
         } else if ui.button("Скачать (клонировать)").clicked() {
             actions.push(Action::Clone(id.clone()));
+            ui.close_menu();
+        }
+        ui.separator();
+        let pin_label = if info.pinned {
+            "Открепить"
+        } else {
+            "Закрепить в начале галереи"
+        };
+        if ui.button(pin_label).clicked() {
+            actions.push(Action::TogglePin(base_of_project(p)));
             ui.close_menu();
         }
 

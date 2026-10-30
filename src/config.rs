@@ -36,6 +36,9 @@ pub struct Config {
     /// Project ids running at last exit (persisted on every start/stop).
     #[serde(default)]
     pub running_ids: Vec<String>,
+    /// Repository base names pinned to the top of the gallery.
+    #[serde(default)]
+    pub pinned: Vec<String>,
     /// project id → unix time of the last run (frecency for sorting).
     #[serde(default)]
     pub recent_runs: std::collections::BTreeMap<String, i64>,
@@ -68,6 +71,7 @@ impl Default for Config {
             sort_fresh: true,
             resume_running: true,
             running_ids: Vec::new(),
+            pinned: Vec::new(),
             recent_runs: Default::default(),
         }
     }
