@@ -32,7 +32,9 @@ pub fn push_log(buf: &LogBuf, line: String) {
 /// On Windows these are .cmd/.bat shims that CreateProcess cannot start
 /// directly — they must go through `cmd /C`.
 #[cfg(windows)]
-const SHIMS: [&str; 6] = ["npm", "pnpm", "yarn", "npx", "pnpx", "code"];
+const SHIMS: [&str; 8] = [
+    "npm", "pnpm", "yarn", "npx", "pnpx", "code", "composer", "bundle",
+];
 
 #[cfg(windows)]
 fn shell_command(s: &str) -> Command {
@@ -175,10 +177,16 @@ impl Drop for Running {
     }
 }
 
+/// Replace `{port}` placeholders (used by hub.json "env" values).
+pub fn subst_port(s: &str, port: u16) -> String {
+    s.replace("{port}", &port.to_string())
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn spawn_server(
     id: &str,
     plan: &ServerPlan,
+    extra_env: &[(String, String)],
     cwd: &Path,
     port: u16,
     logs: LogBuf,
@@ -217,6 +225,9 @@ pub fn spawn_server(
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped());
             apply_env(&mut cmd, Some(port));
+            for (k, v) in extra_env {
+                cmd.env(k, subst_port(v, port));
+            }
             #[cfg(unix)]
             {
                 use std::os::unix::process::CommandExt;
@@ -563,5 +574,15 @@ mod tests {
     fn free_port_exhausted_range() {
         // base..saturating_add(300) is empty at the very top of u16.
         assert_eq!(free_port(u16::MAX, &HashSet::new()), None);
+    }
+
+    #[test]
+    fn subst_port_replaces_all_placeholders() {
+        assert_eq!(
+            subst_port("http://127.0.0.1:{port}/cb?p={port}", 4201),
+            "http://127.0.0.1:4201/cb?p=4201"
+        );
+        assert_eq!(subst_port("no placeholder", 4201), "no placeholder");
+        assert_eq!(subst_port("{port}", 80), "80");
     }
 }

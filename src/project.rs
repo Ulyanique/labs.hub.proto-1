@@ -8,10 +8,15 @@ use std::path::{Path, PathBuf};
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
     Node,
+    Deno,
+    Bun,
     Static,
     Python,
+    Php,
+    Ruby,
     Rust,
     Go,
+    DotNet,
     Custom,
     Unknown,
 }
@@ -20,10 +25,15 @@ impl Kind {
     pub fn label(&self) -> &'static str {
         match self {
             Kind::Node => "Node.js",
+            Kind::Deno => "Deno",
+            Kind::Bun => "Bun",
             Kind::Static => "HTML / JS",
             Kind::Python => "Python",
+            Kind::Php => "PHP",
+            Kind::Ruby => "Ruby",
             Kind::Rust => "Rust",
             Kind::Go => "Go",
+            Kind::DotNet => ".NET",
             Kind::Custom => "Custom",
             Kind::Unknown => "Project",
         }
@@ -40,7 +50,8 @@ pub enum State {
 /// Optional per-project override file: `hub.json` in the project root.
 /// Every field is optional:
 /// { "name": "...", "run": "...", "install": "...", "port": 3000,
-///   "path": "/admin", "root": "public" }
+///   "path": "/admin", "root": "public",
+///   "env": { "DEBUG": "1", "ORIGIN": "http://127.0.0.1:{port}" } }
 #[derive(Clone, Default, Deserialize)]
 pub struct HubFile {
     #[serde(default)]
@@ -57,6 +68,10 @@ pub struct HubFile {
     /// Subfolder to serve for static projects.
     #[serde(default)]
     pub root: Option<String>,
+    /// Extra environment variables for the server process.
+    /// `{port}` inside a value is replaced with the assigned port.
+    #[serde(default)]
+    pub env: Option<std::collections::BTreeMap<String, String>>,
 }
 
 pub struct Project {
@@ -202,8 +217,25 @@ pub fn load_local(path: PathBuf, git: &Git) -> Project {
 
 pub fn detect(path: &Path) -> (Kind, HubFile) {
     let hub = read_hub_file(path);
-    let kind = if path.join("package.json").is_file() {
+    // Runtime markers (Deno/Bun/Laravel) win over a bare package.json:
+    // those projects often ship one for tooling compatibility.
+    let kind = if path.join("deno.json").is_file() || path.join("deno.jsonc").is_file() {
+        Kind::Deno
+    } else if path.join("bun.lockb").is_file()
+        || path.join("bun.lock").is_file()
+        || path.join("bunfig.toml").is_file()
+    {
+        Kind::Bun
+    } else if path.join("artisan").is_file() {
+        Kind::Php // Laravel (its package.json is only the frontend)
+    } else if path.join("package.json").is_file() {
         Kind::Node
+    } else if path.join("composer.json").is_file() {
+        Kind::Php
+    } else if find_dotnet_project(path).is_some() {
+        Kind::DotNet
+    } else if path.join("Gemfile").is_file() {
+        Kind::Ruby
     } else if path.join("Cargo.toml").is_file() {
         Kind::Rust
     } else if path.join("go.mod").is_file() {
@@ -218,6 +250,30 @@ pub fn detect(path: &Path) -> (Kind, HubFile) {
         Kind::Unknown
     };
     (kind, hub)
+}
+
+/// First .NET project file (*.csproj / *.fsproj / *.vbproj) in the root.
+/// Returns the bare file name (plans run with cwd = project root).
+fn find_dotnet_project(root: &Path) -> Option<String> {
+    let mut names: Vec<String> = Vec::new();
+    if let Ok(rd) = std::fs::read_dir(root) {
+        for e in rd.flatten() {
+            let p = e.path();
+            if !p.is_file() {
+                continue;
+            }
+            let name = e.file_name().to_string_lossy().to_string();
+            let lower = name.to_lowercase();
+            if lower.ends_with(".csproj")
+                || lower.ends_with(".fsproj")
+                || lower.ends_with(".vbproj")
+            {
+                names.push(name);
+            }
+        }
+    }
+    names.sort();
+    names.into_iter().next()
 }
 
 fn is_python(path: &Path) -> bool {
@@ -294,6 +350,9 @@ pub struct Plans {
     pub install: Option<CmdSpec>,
     pub auto: InstallAuto,
     pub server: ServerPlan,
+    /// Extra env for the server process (plan-specific, then hub.json —
+    /// later entries win). `{port}` is substituted at spawn time.
+    pub env: Vec<(String, String)>,
 }
 
 pub fn build_plans(p: &Project, cfg: &Config, shared: &Path, port: u16) -> Result<Plans, String> {
@@ -303,42 +362,61 @@ pub fn build_plans(p: &Project, cfg: &Config, shared: &Path, port: u16) -> Resul
         .ok_or_else(|| "Проект ещё не скачан".to_string())?;
 
     // hub.json commands always win.
-    if let Some(run) = &p.hub.run {
-        return Ok(Plans {
+    let mut plans = if let Some(run) = &p.hub.run {
+        Plans {
             install: p.hub.install.clone().map(CmdSpec::Shell),
             auto: InstallAuto::OncePerSession,
             server: ServerPlan::Cmd(CmdSpec::Shell(run.clone())),
-        });
-    }
-
-    match p.kind {
-        Kind::Node => node_plans(root, cfg, shared, port).or_else(|e| {
-            // package.json without a usable script but with an index.html
-            match static_root(root, &p.hub) {
-                Some(sr) => Ok(static_plans(sr)),
-                None => Err(e),
+            env: Vec::new(),
+        }
+    } else {
+        match p.kind {
+            Kind::Node => node_plans(root, cfg, shared, port).or_else(|e| {
+                // package.json without a usable script but with an index.html
+                match static_root(root, &p.hub) {
+                    Some(sr) => Ok(static_plans(sr)),
+                    None => Err(e),
+                }
+            })?,
+            Kind::Deno => deno_plans(root)?,
+            Kind::Bun => bun_plans(root, cfg, shared, port)?,
+            Kind::Static => match static_root(root, &p.hub) {
+                Some(sr) => static_plans(sr),
+                None => return Err("Не найден index.html".to_string()),
+            },
+            Kind::Python => python_plans(root, port)?,
+            Kind::Php => php_plans(root, port),
+            Kind::Ruby => ruby_plans(root, port)?,
+            Kind::Rust => Plans {
+                install: None,
+                auto: InstallAuto::No,
+                server: ServerPlan::Cmd(CmdSpec::Args("cargo".into(), vec!["run".into()])),
+                env: Vec::new(),
+            },
+            Kind::Go => Plans {
+                install: None,
+                auto: InstallAuto::No,
+                server: ServerPlan::Cmd(CmdSpec::Args("go".into(), vec!["run".into(), ".".into()])),
+                env: Vec::new(),
+            },
+            Kind::DotNet => dotnet_plans(root, port)?,
+            Kind::Custom => return Err("В hub.json нет команды \"run\"".to_string()),
+            Kind::Unknown => {
+                return Err(
+                    "Не знаю, как запускать этот проект. Добавьте hub.json с командой \"run\"."
+                        .to_string(),
+                )
             }
-        }),
-        Kind::Static => match static_root(root, &p.hub) {
-            Some(sr) => Ok(static_plans(sr)),
-            None => Err("Не найден index.html".to_string()),
-        },
-        Kind::Python => python_plans(root, port),
-        Kind::Rust => Ok(Plans {
-            install: None,
-            auto: InstallAuto::No,
-            server: ServerPlan::Cmd(CmdSpec::Args("cargo".into(), vec!["run".into()])),
-        }),
-        Kind::Go => Ok(Plans {
-            install: None,
-            auto: InstallAuto::No,
-            server: ServerPlan::Cmd(CmdSpec::Args("go".into(), vec!["run".into(), ".".into()])),
-        }),
-        Kind::Custom => Err("В hub.json нет команды \"run\"".to_string()),
-        Kind::Unknown => Err(
-            "Не знаю, как запускать этот проект. Добавьте hub.json с командой \"run\".".to_string(),
-        ),
+        }
+    };
+
+    // hub.json "env" applies to every kind and overrides plan defaults.
+    if let Some(env) = &p.hub.env {
+        plans
+            .env
+            .extend(env.iter().map(|(k, v)| (k.clone(), v.clone())));
     }
+    Ok(plans)
 }
 
 fn static_plans(root: PathBuf) -> Plans {
@@ -346,6 +424,7 @@ fn static_plans(root: PathBuf) -> Plans {
         install: None,
         auto: InstallAuto::No,
         server: ServerPlan::Static(root),
+        env: Vec::new(),
     }
 }
 
@@ -413,6 +492,7 @@ fn node_plans(root: &Path, cfg: &Config, shared: &Path, port: u16) -> Result<Pla
         install: Some(CmdSpec::Args(pm.clone(), install_args)),
         auto: InstallAuto::IfModulesMissing,
         server: ServerPlan::Cmd(CmdSpec::Args(pm, run_args)),
+        env: Vec::new(),
     })
 }
 
@@ -490,6 +570,194 @@ fn python_plans(root: &Path, port: u16) -> Result<Plans, String> {
         install,
         auto: InstallAuto::OncePerSession,
         server: ServerPlan::Cmd(CmdSpec::Args(py.into(), args)),
+        env: Vec::new(),
+    })
+}
+
+fn deno_plans(root: &Path) -> Result<Plans, String> {
+    let mut server: Option<CmdSpec> = None;
+
+    // Prefer a task from deno.json ("deno.jsonc" may hold comments —
+    // a failed parse simply falls through to the entry-file branch).
+    if let Ok(txt) = std::fs::read_to_string(root.join("deno.json")) {
+        if let Ok(v) = serde_json::from_str::<serde_json::Value>(&txt) {
+            if let Some(tasks) = v.get("tasks").and_then(|t| t.as_object()) {
+                for k in ["dev", "start", "serve"] {
+                    if tasks.contains_key(k) {
+                        server = Some(CmdSpec::Args("deno".into(), vec!["task".into(), k.into()]));
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    if server.is_none() {
+        for f in [
+            "main.ts",
+            "main.tsx",
+            "server.ts",
+            "app.ts",
+            "index.ts",
+            "main.js",
+            "index.js",
+        ] {
+            if root.join(f).is_file() {
+                server = Some(CmdSpec::Args(
+                    "deno".into(),
+                    vec!["run".into(), "-A".into(), f.into()],
+                ));
+                break;
+            }
+        }
+    }
+
+    match server {
+        Some(s) => Ok(Plans {
+            install: None,
+            auto: InstallAuto::No,
+            server: ServerPlan::Cmd(s),
+            env: Vec::new(),
+        }),
+        None => Err(
+            "Не найдена задача dev/start в deno.json и нет точки входа (main.ts / server.ts)"
+                .to_string(),
+        ),
+    }
+}
+
+fn bun_plans(root: &Path, cfg: &Config, shared: &Path, port: u16) -> Result<Plans, String> {
+    if root.join("package.json").is_file() {
+        // pick_pm returns "bun" thanks to the lockfile (unless the user
+        // forced another package manager in settings).
+        return node_plans(root, cfg, shared, port);
+    }
+    for f in [
+        "index.ts",
+        "main.ts",
+        "server.ts",
+        "app.ts",
+        "index.js",
+        "main.js",
+    ] {
+        if root.join(f).is_file() {
+            return Ok(Plans {
+                install: None,
+                auto: InstallAuto::No,
+                server: ServerPlan::Cmd(CmdSpec::Args("bun".into(), vec!["run".into(), f.into()])),
+                env: Vec::new(),
+            });
+        }
+    }
+    Err("Не найден package.json и нет точки входа Bun (index.ts / main.ts)".to_string())
+}
+
+fn php_plans(root: &Path, port: u16) -> Plans {
+    let server = if root.join("artisan").is_file() {
+        // Laravel
+        CmdSpec::Args(
+            "php".into(),
+            vec![
+                "artisan".into(),
+                "serve".into(),
+                "--host=127.0.0.1".into(),
+                format!("--port={port}"),
+            ],
+        )
+    } else {
+        let docroot = if root.join("public").is_dir() {
+            "public"
+        } else {
+            "."
+        };
+        CmdSpec::Args(
+            "php".into(),
+            vec![
+                "-S".into(),
+                format!("127.0.0.1:{port}"),
+                "-t".into(),
+                docroot.into(),
+            ],
+        )
+    };
+    let install = if root.join("composer.json").is_file() {
+        Some(CmdSpec::Args("composer".into(), vec!["install".into()]))
+    } else {
+        None
+    };
+    Plans {
+        install,
+        auto: InstallAuto::OncePerSession,
+        server: ServerPlan::Cmd(server),
+        env: Vec::new(),
+    }
+}
+
+fn ruby_plans(root: &Path, port: u16) -> Result<Plans, String> {
+    let bind = "127.0.0.1".to_string();
+    let server = if root.join("bin/rails").is_file() {
+        CmdSpec::Args(
+            "bundle".into(),
+            vec![
+                "exec".into(),
+                "rails".into(),
+                "server".into(),
+                "-b".into(),
+                bind,
+                "-p".into(),
+                port.to_string(),
+            ],
+        )
+    } else if root.join("config.ru").is_file() {
+        CmdSpec::Args(
+            "bundle".into(),
+            vec![
+                "exec".into(),
+                "rackup".into(),
+                "-o".into(),
+                bind,
+                "-p".into(),
+                port.to_string(),
+            ],
+        )
+    } else {
+        let mut found: Option<CmdSpec> = None;
+        for f in ["main.rb", "app.rb", "server.rb"] {
+            if root.join(f).is_file() {
+                found = Some(CmdSpec::Args("ruby".into(), vec![f.into()]));
+                break;
+            }
+        }
+        match found {
+            Some(s) => s,
+            None => {
+                return Err(
+                    "Не найдена точка входа Ruby (bin/rails / config.ru / app.rb)".to_string(),
+                )
+            }
+        }
+    };
+    Ok(Plans {
+        install: Some(CmdSpec::Args("bundle".into(), vec!["install".into()])),
+        auto: InstallAuto::OncePerSession,
+        server: ServerPlan::Cmd(server),
+        env: Vec::new(),
+    })
+}
+
+fn dotnet_plans(root: &Path, port: u16) -> Result<Plans, String> {
+    let proj = find_dotnet_project(root)
+        .ok_or_else(|| "Не найден файл проекта .NET (*.csproj)".to_string())?;
+    Ok(Plans {
+        install: None,
+        auto: InstallAuto::No,
+        server: ServerPlan::Cmd(CmdSpec::Args(
+            "dotnet".into(),
+            vec!["run".into(), "--project".into(), proj],
+        )),
+        // ASP.NET Core listens where ASPNETCORE_URLS says (PORT is not
+        // read by Kestrel). hub.json "env" can override this.
+        env: vec![("ASPNETCORE_URLS".into(), format!("http://127.0.0.1:{port}"))],
     })
 }
 
@@ -572,5 +840,172 @@ mod tests {
             kind_of(&[("hub.json", "not json"), ("index.html", "")]),
             Kind::Static
         );
+    }
+
+    #[test]
+    fn detects_new_kinds() {
+        assert_eq!(kind_of(&[("deno.json", "{}")]), Kind::Deno);
+        assert_eq!(kind_of(&[("deno.jsonc", "{}")]), Kind::Deno);
+        assert_eq!(kind_of(&[("bunfig.toml", "")]), Kind::Bun);
+        assert_eq!(
+            kind_of(&[("package.json", "{}"), ("bun.lockb", "")]),
+            Kind::Bun
+        );
+        assert_eq!(kind_of(&[("composer.json", "{}")]), Kind::Php);
+        // Laravel: artisan wins over the frontend-only package.json.
+        assert_eq!(
+            kind_of(&[("artisan", ""), ("package.json", "{}")]),
+            Kind::Php
+        );
+        assert_eq!(kind_of(&[("App.csproj", "<Project/>")]), Kind::DotNet);
+        assert_eq!(kind_of(&[("Gemfile", "")]), Kind::Ruby);
+    }
+
+    #[test]
+    fn deno_wins_over_node() {
+        assert_eq!(
+            kind_of(&[("deno.json", "{}"), ("package.json", "{}")]),
+            Kind::Deno
+        );
+    }
+
+    // -- plan building ----------------------------------------------------
+
+    fn proj_at(dir: &Path) -> Project {
+        let (kind, hub) = detect(dir);
+        Project {
+            id: "t".into(),
+            name: "t".into(),
+            description: None,
+            path: Some(dir.to_path_buf()),
+            repo: None,
+            repo_full_name: None,
+            kind,
+            language: None,
+            branch: None,
+            dirty: false,
+            variant_of: None,
+            is_git: false,
+            hub,
+            state: State::Idle,
+            preview_path: None,
+        }
+    }
+
+    fn plans_of(files: &[(&str, &str)]) -> (PathBuf, Plans) {
+        let dir = tmp_proj(files);
+        let p = proj_at(&dir);
+        let plans = build_plans(&p, &Config::default(), &dir, 4321).expect("plans");
+        (dir, plans)
+    }
+
+    fn args_of(spec: &CmdSpec) -> (String, Vec<String>) {
+        match spec {
+            CmdSpec::Args(prog, args) => (prog.clone(), args.clone()),
+            CmdSpec::Shell(s) => panic!("expected Args, got Shell({s})"),
+        }
+    }
+
+    fn server_args(plans: &Plans) -> (String, Vec<String>) {
+        match &plans.server {
+            ServerPlan::Cmd(spec) => args_of(spec),
+            ServerPlan::Static(_) => panic!("expected Cmd server plan"),
+        }
+    }
+
+    #[test]
+    fn deno_task_and_entry_plans() {
+        let (dir, plans) =
+            plans_of(&[("deno.json", r#"{"tasks": {"dev": "deno run -A main.ts"}}"#)]);
+        assert_eq!(
+            server_args(&plans),
+            ("Deno".to_lowercase(), vec!["task".into(), "dev".into()])
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let (dir, plans) = plans_of(&[("deno.json", "{}"), ("main.ts", "")]);
+        let (prog, args) = server_args(&plans);
+        assert_eq!(prog, "deno");
+        assert_eq!(args, vec!["run".to_string(), "-A".into(), "main.ts".into()]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn bun_entry_fallback_without_package_json() {
+        let (dir, plans) = plans_of(&[("bunfig.toml", ""), ("index.ts", "")]);
+        let (prog, args) = server_args(&plans);
+        assert_eq!(prog, "bun");
+        assert_eq!(args, vec!["run".to_string(), "index.ts".into()]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn php_plans_builtin_server_and_laravel() {
+        let (dir, plans) = plans_of(&[("composer.json", "{}"), ("public/index.php", "")]);
+        let (prog, args) = server_args(&plans);
+        assert_eq!(prog, "php");
+        assert!(args.iter().any(|a| a == "127.0.0.1:4321"));
+        assert!(args.windows(2).any(|w| w == ["-t", "public"]));
+        let inst = plans.install.as_ref().expect("composer install");
+        assert_eq!(args_of(inst).0, "composer");
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let (dir, plans) = plans_of(&[("artisan", ""), ("composer.json", "{}")]);
+        let (_, args) = server_args(&plans);
+        assert!(args.iter().any(|a| a == "artisan"));
+        assert!(args.iter().any(|a| a == "--port=4321"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ruby_plans_rails() {
+        let (dir, plans) = plans_of(&[("Gemfile", ""), ("bin/rails", "")]);
+        let (prog, args) = server_args(&plans);
+        assert_eq!(prog, "bundle");
+        assert!(args.windows(3).any(|w| w == ["exec", "rails", "server"]));
+        assert!(args.windows(2).any(|w| w == ["-p", "4321"]));
+        let inst = plans.install.as_ref().expect("bundle install");
+        assert_eq!(args_of(inst), ("bundle".into(), vec!["install".into()]));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn dotnet_plans_set_urls_env() {
+        let (dir, plans) = plans_of(&[("App.csproj", "<Project/>")]);
+        let (prog, args) = server_args(&plans);
+        assert_eq!(prog, "dotnet");
+        assert!(args.windows(2).any(|w| w == ["--project", "App.csproj"]));
+        assert!(plans
+            .env
+            .iter()
+            .any(|(k, v)| k == "ASPNETCORE_URLS" && v == "http://127.0.0.1:4321"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn hub_json_env_parsed_and_attached() {
+        // env lands on the plan of any kind; {port} stays raw here
+        // (substitution happens in runner at spawn time).
+        let (dir, plans) = plans_of(&[
+            ("Cargo.toml", ""),
+            (
+                "hub.json",
+                r#"{"env": {"DEBUG": "1", "ORIGIN": "http://127.0.0.1:{port}"}}"#,
+            ),
+        ]);
+        assert!(plans.env.iter().any(|(k, v)| k == "DEBUG" && v == "1"));
+        assert!(plans
+            .env
+            .iter()
+            .any(|(k, v)| k == "ORIGIN" && v == "http://127.0.0.1:{port}"));
+        let _ = std::fs::remove_dir_all(&dir);
+
+        // …including the hub.json "run" branch.
+        let (dir, plans) = plans_of(&[(
+            "hub.json",
+            r#"{"run": "make serve", "env": {"MODE": "dev"}}"#,
+        )]);
+        assert!(plans.env.iter().any(|(k, v)| k == "MODE" && v == "dev"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

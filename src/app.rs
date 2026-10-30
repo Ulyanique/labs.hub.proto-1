@@ -453,7 +453,7 @@ impl App {
                 return;
             }
         }
-        self.spawn_project_server(id, plans.server, path, port);
+        self.spawn_project_server(id, plans.server, plans.env, path, port);
     }
 
     fn start_install(&mut self, id: &str, spec: CmdSpec, path: PathBuf) {
@@ -492,11 +492,19 @@ impl App {
         }
     }
 
-    fn spawn_project_server(&mut self, id: &str, plan: ServerPlan, path: PathBuf, port: u16) {
+    fn spawn_project_server(
+        &mut self,
+        id: &str,
+        plan: ServerPlan,
+        env: Vec<(String, String)>,
+        path: PathBuf,
+        port: u16,
+    ) {
         let logs = self.log_buf(id);
         match spawn_server(
             id,
             &plan,
+            &env,
             &path,
             port,
             logs,
@@ -2202,10 +2210,15 @@ fn lang_color(lang: &str, kind: Kind) -> Color32 {
         "Svelte" => Color32::from_rgb(255, 62, 0),
         _ => match kind {
             Kind::Node => Color32::from_rgb(95, 160, 78),
+            Kind::Deno => Color32::from_rgb(160, 160, 160),
+            Kind::Bun => Color32::from_rgb(242, 201, 160),
             Kind::Static => Color32::from_rgb(227, 76, 38),
             Kind::Python => Color32::from_rgb(53, 114, 165),
+            Kind::Php => Color32::from_rgb(119, 123, 180),
+            Kind::Ruby => Color32::from_rgb(204, 52, 45),
             Kind::Rust => Color32::from_rgb(222, 165, 132),
             Kind::Go => Color32::from_rgb(0, 173, 216),
+            Kind::DotNet => Color32::from_rgb(147, 112, 219),
             _ => Color32::from_rgb(130, 135, 145),
         },
     }

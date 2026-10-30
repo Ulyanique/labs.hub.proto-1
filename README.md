@@ -51,6 +51,11 @@
 | `main.py` / `app.py` / `server.py` / `run.py` / `manage.py` | `python <файл>` (+ `pip install -r requirements.txt` при первом запуске). |
 | `Cargo.toml` | `cargo run` |
 | `go.mod` | `go run .` |
+| `deno.json` / `deno.jsonc` | Deno: `deno task dev` (или `start`/`serve`), иначе `deno run -A main.ts`. |
+| `bun.lock(b)` / `bunfig.toml` | Bun: как Node, но через `bun` (или `bun run index.ts` без package.json). |
+| `composer.json` / `artisan` | PHP: Laravel — `php artisan serve`, иначе встроенный `php -S` (docroot — `public/`, если есть). Установка — `composer install`. |
+| `Gemfile` | Ruby: `bundle exec rails server` (есть `bin/rails`), `bundle exec rackup` (есть `config.ru`) или `ruby app.rb`. Установка — `bundle install`. |
+| `*.csproj` / `*.fsproj` | .NET: `dotnet run`, порт задаётся через `ASPNETCORE_URLS`. |
 | Что угодно ещё | Команда из `hub.json`. |
 
 Серверу передаётся `PORT` в env (порты выделяются от 4200), а реальный URL хаб определяет сам — по выводу в консоль (`http://localhost:…`) или пробой порта.
@@ -66,7 +71,8 @@
   "install": "deno cache main.ts",
   "port": 3000,
   "path": "/demo",
-  "root": "public"
+  "root": "public",
+  "env": { "DEBUG": "1", "ORIGIN": "http://127.0.0.1:{port}" }
 }
 ```
 
@@ -75,6 +81,7 @@
 - `port` — фиксированный порт вместо автоматического.
 - `path` — путь, который дописывается к URL при открытии в браузере.
 - `root` — подпапка для статической раздачи.
+- `env` — дополнительные переменные окружения для процесса сервера; работает без своего `run` (с любым автоопределённым типом). В значениях подставляется `{port}`.
 
 Совет: чтобы у проекта была своя картинка в галерее, положите в репозиторий `preview.png` — она перекроет автоскриншот.
 
