@@ -96,6 +96,13 @@ impl Git {
         self.run(None, &["clone", url, &dest_s]).map(|_| ())
     }
 
+    /// Unix time of the newest commit in this repo (freshness).
+    pub fn last_commit_ts(&self, dir: &Path) -> Option<i64> {
+        self.run(Some(dir), &["log", "-1", "--format=%ct"])
+            .ok()
+            .and_then(|s| s.trim().parse().ok())
+    }
+
     pub fn current_branch(&self, dir: &Path) -> Option<String> {
         self.run(Some(dir), &["rev-parse", "--abbrev-ref", "HEAD"])
             .ok()

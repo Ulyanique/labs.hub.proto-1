@@ -26,6 +26,12 @@ pub struct Config {
     pub package_manager: String,
     #[serde(default = "yes")]
     pub open_browser_on_run: bool,
+    /// Gallery order: freshest first (true) or by name (false).
+    #[serde(default = "yes")]
+    pub sort_fresh: bool,
+    /// project id → unix time of the last run (frecency for sorting).
+    #[serde(default)]
+    pub recent_runs: std::collections::BTreeMap<String, i64>,
 }
 
 fn yes() -> bool {
@@ -52,6 +58,8 @@ impl Default for Config {
             base_port: def_port(),
             package_manager: def_pm(),
             open_browser_on_run: true,
+            sort_fresh: true,
+            recent_runs: Default::default(),
         }
     }
 }

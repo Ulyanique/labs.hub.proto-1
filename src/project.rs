@@ -90,6 +90,8 @@ pub struct Project {
     pub variant_of: Option<String>,
     pub is_git: bool,
     pub hub: HubFile,
+    /// Newest activity we know of: local HEAD commit or GitHub pushed_at.
+    pub last_commit_ts: Option<i64>,
     pub state: State,
     pub preview_path: Option<PathBuf>,
 }
@@ -188,6 +190,11 @@ pub fn load_local(path: PathBuf, git: &Git) -> Project {
     } else {
         None
     };
+    let last_commit_ts = if is_git {
+        git.last_commit_ts(&path)
+    } else {
+        None
+    };
     let repo_full_name = if is_git {
         git.remote_url(&path).and_then(|u| parse_full_name(&u))
     } else {
@@ -210,6 +217,7 @@ pub fn load_local(path: PathBuf, git: &Git) -> Project {
         variant_of,
         is_git,
         hub,
+        last_commit_ts,
         state: State::Idle,
         preview_path,
     }
@@ -887,6 +895,7 @@ mod tests {
             variant_of: None,
             is_git: false,
             hub,
+            last_commit_ts: None,
             state: State::Idle,
             preview_path: None,
         }

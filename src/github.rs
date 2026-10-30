@@ -12,6 +12,9 @@ pub struct RepoInfo {
     pub default_branch: Option<String>,
     pub clone_url: String,
     pub html_url: String,
+    /// ISO-8601 time of the last push (freshness for sorting/cards).
+    #[serde(default)]
+    pub pushed_at: Option<String>,
 }
 
 fn api_err(e: ureq::Error) -> String {

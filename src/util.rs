@@ -71,6 +71,97 @@ pub fn slug(s: &str) -> String {
         .collect()
 }
 
+/// Parse a GitHub API timestamp ("2026-07-28T12:34:56Z") to epoch seconds.
+/// Only the exact UTC "Z" form GitHub emits is supported.
+pub fn parse_github_time(s: &str) -> Option<i64> {
+    let s = s.strip_suffix('Z')?;
+    let (date, time) = s.split_once('T')?;
+    let mut d = date.split('-');
+    let (y, mo, da) = (
+        d.next()?.parse::<i64>().ok()?,
+        d.next()?.parse::<i64>().ok()?,
+        d.next()?.parse::<i64>().ok()?,
+    );
+    let mut ti = time.split(':');
+    let (h, mi, se) = (
+        ti.next()?.parse::<i64>().ok()?,
+        ti.next()?.parse::<i64>().ok()?,
+        ti.next()?.parse::<i64>().ok()?,
+    );
+    Some(days_from_civil(y, mo, da) * 86_400 + h * 3600 + mi * 60 + se)
+}
+
+/// Days since 1970-01-01 (Howard Hinnant's algorithm).
+fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = y - era * 400;
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+/// Compact "how long ago" for cards: "только что", "5 мин.", "3 ч.",
+/// "2 дн.", "4 нед.", "6 мес.", "1 г.".
+pub fn age_string(ts: i64, now_ts: i64) -> String {
+    let d = (now_ts - ts).max(0);
+    if d < 90 {
+        "только что".to_string()
+    } else if d < 3600 {
+        format!("{} мин.", d / 60)
+    } else if d < 86_400 {
+        format!("{} ч.", d / 3600)
+    } else if d < 7 * 86_400 {
+        format!("{} дн.", d / 86_400)
+    } else if d < 30 * 86_400 {
+        format!("{} нед.", d / (7 * 86_400))
+    } else if d < 365 * 86_400 {
+        format!("{} мес.", d / (30 * 86_400))
+    } else {
+        format!("{} г.", d / (365 * 86_400))
+    }
+}
+
+/// Fuzzy subsequence match with a small ranking score.
+/// None = query characters don't appear in order. Higher = better:
+/// consecutive runs and matches at word starts score more.
+pub fn fuzzy_score(query: &str, text: &str) -> Option<i64> {
+    let q: Vec<char> = query.to_lowercase().chars().collect();
+    let t: Vec<char> = text.to_lowercase().chars().collect();
+    if q.is_empty() {
+        return Some(0);
+    }
+    let mut score: i64 = 0;
+    let mut ti = 0usize;
+    let mut prev_hit = false;
+    for qc in &q {
+        let mut found = false;
+        while ti < t.len() {
+            let c = t[ti];
+            ti += 1;
+            if c == *qc {
+                score += 1;
+                if prev_hit {
+                    score += 3; // consecutive run
+                }
+                if ti >= 2 && matches!(t[ti - 2], '.' | '-' | '_' | '/' | ' ') {
+                    score += 2; // word-start bonus
+                } else if ti == 1 {
+                    score += 2; // match at the very start
+                }
+                prev_hit = true;
+                found = true;
+                break;
+            }
+            prev_hit = false;
+        }
+        if !found {
+            return None;
+        }
+    }
+    Some(score)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -102,5 +193,47 @@ mod tests {
         assert_eq!(slug(""), "");
         // Non-ASCII becomes '-' per char (documented behaviour).
         assert_eq!(slug("ветка"), "-----");
+    }
+
+    #[test]
+    fn parses_github_timestamps() {
+        // 2026-01-15T10:30:00Z computed independently.
+        assert_eq!(parse_github_time("1970-01-01T00:00:00Z"), Some(0));
+        assert_eq!(parse_github_time("1970-01-02T00:00:00Z"), Some(86_400));
+        assert_eq!(
+            parse_github_time("2026-01-15T10:30:00Z"),
+            Some(1_768_473_000)
+        );
+        assert_eq!(parse_github_time("2026-13-99"), None);
+        assert_eq!(parse_github_time("garbage"), None);
+        assert_eq!(parse_github_time(""), None);
+    }
+
+    #[test]
+    fn age_string_buckets() {
+        let now = 1_000_000_000;
+        assert_eq!(age_string(now - 10, now), "только что");
+        assert_eq!(age_string(now - 300, now), "5 мин.");
+        assert_eq!(age_string(now - 3 * 3600, now), "3 ч.");
+        assert_eq!(age_string(now - 2 * 86_400, now), "2 дн.");
+        assert_eq!(age_string(now - 21 * 86_400, now), "3 нед.");
+        assert_eq!(age_string(now - 90 * 86_400, now), "3 мес.");
+        assert_eq!(age_string(now - 800 * 86_400, now), "2 г.");
+    }
+
+    #[test]
+    fn fuzzy_matching_and_ranking() {
+        assert!(fuzzy_score("3dv", "3d.view").is_some());
+        assert!(fuzzy_score("lbht", "labs.hub").is_none()); // wrong order
+        assert!(fuzzy_score("xyz", "labs.hub").is_none());
+        assert_eq!(fuzzy_score("", "anything"), Some(0));
+        // Consecutive beats scattered.
+        let contiguous = fuzzy_score("lab", "labs.hub").unwrap();
+        let scattered = fuzzy_score("lab", "l-a-b").unwrap();
+        assert!(contiguous > scattered, "{contiguous} vs {scattered}");
+        // Word-start beats middle-of-word.
+        let at_start = fuzzy_score("hu", "labs.hub").unwrap();
+        let in_middle = fuzzy_score("hu", "xhub").unwrap();
+        assert!(at_start > in_middle, "{at_start} vs {in_middle}");
     }
 }

@@ -444,6 +444,12 @@ impl App {
         if open_browser {
             self.open_when_ready.insert(id.to_string());
         }
+        let now_ts = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        self.cfg.recent_runs.insert(id.to_string(), now_ts);
+        self.cfg.save();
         let used: HashSet<u16> = self.running.values().map(|r| r.port).collect();
         let port = match hub_port.or_else(|| free_port(self.cfg.base_port, &used)) {
             Some(p) => p,
@@ -1389,6 +1395,13 @@ impl App {
                     p.language = repo.language.clone();
                     p.description = repo.description.clone();
                     p.repo_full_name = Some(repo.full_name.clone());
+                    if let Some(ts) = repo
+                        .pushed_at
+                        .as_deref()
+                        .and_then(crate::util::parse_github_time)
+                    {
+                        p.last_commit_ts = Some(p.last_commit_ts.map_or(ts, |old| old.max(ts)));
+                    }
                     p.repo = Some(repo);
                 }
                 None => {
@@ -1406,6 +1419,10 @@ impl App {
                             variant_of: None,
                             is_git: false,
                             hub: Default::default(),
+                            last_commit_ts: repo
+                                .pushed_at
+                                .as_deref()
+                                .and_then(crate::util::parse_github_time),
                             state: State::Idle,
                             preview_path: None,
                             repo: Some(repo),
@@ -1436,6 +1453,7 @@ impl App {
     fn top_bar(&mut self, ctx: &egui::Context) {
         let mut do_sync = false;
         let mut open_settings = false;
+        let mut flip_sort = false;
         egui::TopBottomPanel::top("top").show(ctx, |ui| {
             ui.add_space(7.0);
             ui.horizontal(|ui| {
@@ -1458,8 +1476,28 @@ impl App {
                         self.filter = f;
                     }
                 }
+                ui.add_space(10.0);
+                let sort_label = if self.cfg.sort_fresh {
+                    "Сначала: свежие"
+                } else {
+                    "Сначала: по имени"
+                };
+                if ui
+                    .button(RichText::new(sort_label).size(11.5))
+                    .on_hover_text(
+                        "Порядок галереи: по свежести коммитов и запусков — или по алфавиту",
+                    )
+                    .clicked()
+                {
+                    flip_sort = true;
+                }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button("Настройки").clicked() {
+                    let settings_label = if self.update_latest.is_some() {
+                        "Настройки •"
+                    } else {
+                        "Настройки"
+                    };
+                    if ui.button(settings_label).clicked() {
                         open_settings = true;
                     }
                     let sync_label = if self.syncing {
@@ -1483,6 +1521,10 @@ impl App {
             });
             ui.add_space(5.0);
         });
+        if flip_sort {
+            self.cfg.sort_fresh = !self.cfg.sort_fresh;
+            self.cfg.save();
+        }
         if open_settings {
             self.draft = self.cfg.clone();
             self.settings_open = true;
@@ -1535,9 +1577,9 @@ impl App {
                     Filter::Cloud => *copies == 0,
                 };
                 let q_ok = q.is_empty()
-                    || base.to_lowercase().contains(&q)
+                    || crate::util::fuzzy_score(&q, base).is_some()
                     || members.iter().any(|p| {
-                        p.name.to_lowercase().contains(&q)
+                        crate::util::fuzzy_score(&q, &p.name).is_some()
                             || p.description
                                 .as_deref()
                                 .unwrap_or("")
@@ -1548,6 +1590,35 @@ impl App {
                 f_ok && q_ok
             })
             .collect();
+        // Order: search → best fuzzy score; otherwise freshest group
+        // first (newest commit or most recent run) or plain A–Z.
+        let mut visible = visible;
+        if !q.is_empty() {
+            let score = |base: &str| {
+                let mut best = crate::util::fuzzy_score(&q, base).unwrap_or(0);
+                for p in self.projects.iter().filter(|p| base_of_project(p) == base) {
+                    if let Some(s) = crate::util::fuzzy_score(&q, &p.name) {
+                        best = best.max(s);
+                    }
+                }
+                best
+            };
+            visible.sort_by(|a, b| score(&b.0).cmp(&score(&a.0)).then(a.0.cmp(&b.0)));
+        } else if self.cfg.sort_fresh {
+            let fresh = |base: &str| {
+                self.projects
+                    .iter()
+                    .filter(|p| base_of_project(p) == base)
+                    .map(|p| {
+                        p.last_commit_ts
+                            .unwrap_or(0)
+                            .max(self.cfg.recent_runs.get(&p.id).copied().unwrap_or(0))
+                    })
+                    .max()
+                    .unwrap_or(0)
+            };
+            visible.sort_by(|a, b| fresh(&b.0).cmp(&fresh(&a.0)).then(a.0.cmp(&b.0)));
+        }
 
         let (empty_title, empty_sub) = if self.projects.is_empty() {
             if self.cfg.token.is_empty() {
@@ -1599,7 +1670,15 @@ impl App {
                                     } else {
                                         None
                                     };
-                                    self.card_ui(ui, *rep, actions, title, enter, *copies);
+                                    let commit_ts = self
+                                        .projects
+                                        .iter()
+                                        .filter(|p| base_of_project(p) == *base)
+                                        .filter_map(|p| p.last_commit_ts)
+                                        .max();
+                                    self.card_ui(
+                                        ui, *rep, actions, title, enter, *copies, commit_ts,
+                                    );
                                 }
                             });
                             ui.add_space(GAP);
@@ -1736,7 +1815,8 @@ impl App {
                                                 .or_else(|| {
                                                     Some(self.projects[*i].name.clone())
                                                 });
-                                            self.card_ui(ui, *i, actions, title, None, 1);
+                                            let ts = self.projects[*i].last_commit_ts;
+                                            self.card_ui(ui, *i, actions, title, None, 1, ts);
                                         }
                                         Item::Ghost(b) => {
                                             if let Some(a) = &anchor {
@@ -1784,6 +1864,7 @@ impl App {
         title: Option<String>,
         enter: Option<String>,
         copies: usize,
+        fresh_ts: Option<i64>,
     ) {
         let id = self.projects[idx].id.clone();
         self.ensure_preview(ui.ctx(), &id);
@@ -1791,6 +1872,11 @@ impl App {
         let running = self.running.contains_key(&id);
         let url = self.running.get(&id).and_then(|r| r.url());
         let port = self.running.get(&id).map(|r| r.port);
+        let now_ts = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        let age = fresh_ts.map(|ts| crate::util::age_string(ts, now_ts));
         let time = ui.ctx().input(|i| i.time);
 
         ui.push_id(&id, |ui| {
@@ -1803,6 +1889,7 @@ impl App {
                 title: title.as_deref(),
                 enter: enter.as_deref(),
                 copies,
+                age: age.as_deref(),
                 time,
             };
             card_paint(ui, p, info, actions);
@@ -2278,6 +2365,8 @@ struct CardInfo<'a> {
     enter: Option<&'a str>,
     /// Installed local copies in this repo group (gallery badge).
     copies: usize,
+    /// Preformatted newest-commit age ("3 дн.") when known.
+    age: Option<&'a str>,
     time: f64,
 }
 
@@ -2435,6 +2524,10 @@ fn card_paint(ui: &mut egui::Ui, p: &Project, info: CardInfo, actions: &mut Vec<
     }
     if info.copies > 1 {
         sub.push_str(&format!("  ·  копий: {}", info.copies));
+    }
+    if let Some(a) = info.age {
+        sub.push_str("  ·  ");
+        sub.push_str(a);
     }
     let sub_font = FontId::proportional(11.5);
     let sub = fit(painter, &sub, &sub_font, CARD_W - 42.0);
@@ -2845,6 +2938,13 @@ fn fit(painter: &egui::Painter, text: &str, font: &FontId, max_w: f32) -> String
 // ---------------------------------------------------------------------------
 
 fn attach_repo(mut p: Project, repo: &RepoInfo) -> Project {
+    if let Some(ts) = repo
+        .pushed_at
+        .as_deref()
+        .and_then(crate::util::parse_github_time)
+    {
+        p.last_commit_ts = Some(p.last_commit_ts.map_or(ts, |old| old.max(ts)));
+    }
     p.repo = Some(repo.clone());
     p.repo_full_name = Some(repo.full_name.clone());
     p.language = repo.language.clone();
