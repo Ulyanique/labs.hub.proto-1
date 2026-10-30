@@ -44,6 +44,17 @@ pub fn update_available(latest_sha: &str) -> bool {
     cur != "unknown" && !cur.is_empty() && !latest_sha.is_empty() && latest_sha != cur
 }
 
+/// Walk up from `start` (usually the running exe path) looking for a
+/// folder containing `.git` — i.e. the checkout this binary was
+/// probably built in (`<repo>/target/release/LabsHub.exe`).
+pub fn find_repo_root_upwards(start: &Path) -> Option<PathBuf> {
+    start
+        .ancestors()
+        .take(9)
+        .find(|a| a.join(".git").exists())
+        .map(|a| a.to_path_buf())
+}
+
 /// PowerShell updater: wait for the old process, swap exe, relaunch.
 pub fn windows_update_script(wait_pid: u32, src: &Path, dst: &Path) -> String {
     let src = src.to_string_lossy().replace('"', "");
@@ -145,5 +156,25 @@ mod tests {
         assert!(s.contains("kill -0 777"));
         assert!(s.contains("cp -f '/tmp/new/LabsHub' '/opt/LabsHub'"));
         assert!(s.contains("nohup '/opt/LabsHub'"));
+    }
+    #[test]
+    fn finds_repo_root_upwards() {
+        let root = std::env::temp_dir().join(format!("labshub-root-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        std::fs::create_dir_all(root.join("target/release")).unwrap();
+        let exe = root.join("target/release/LabsHub.exe");
+        std::fs::write(&exe, b"x").unwrap();
+        assert_eq!(
+            find_repo_root_upwards(&exe).as_deref(),
+            Some(root.as_path())
+        );
+        let plain = root.join("target/plain.txt");
+        std::fs::write(&plain, b"x").unwrap();
+        // The file itself is an ancestor too and finds no .git; from a
+        // path outside the repo we get None.
+        let elsewhere = std::env::temp_dir().join("no-repo-here-xyz/file.bin");
+        assert_eq!(find_repo_root_upwards(&elsewhere), None);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

@@ -113,6 +113,10 @@ pub struct App {
     update_checking: bool,
     update_status: Option<String>,
     update_hint_shown: bool,
+    /// Update requested: waiting for background work to go quiet.
+    update_pending: bool,
+    /// Update worker (pull + build) is running.
+    update_building: bool,
     log_target: Option<String>,
     confirm_delete: Option<String>,
     toasts: Vec<(String, Instant)>,
@@ -175,6 +179,8 @@ impl App {
             update_checking: false,
             update_status: None,
             update_hint_shown: false,
+            update_pending: false,
+            update_building: false,
             log_target: None,
             confirm_delete: None,
             toasts: Vec::new(),
@@ -1164,23 +1170,27 @@ impl App {
                 Msg::UpdateStatus(s) => {
                     self.update_status = Some(s);
                 }
-                Msg::UpdateBuilt(res) => match res {
-                    Ok(built) => match crate::self_update::launch_updater(&built) {
-                        Ok(()) => {
-                            self.update_status = Some("Перезапускаюсь в новую версию…".to_string());
-                            self.egui_ctx
-                                .send_viewport_cmd(egui::ViewportCommand::Close);
-                        }
+                Msg::UpdateBuilt(res) => {
+                    self.update_building = false;
+                    match res {
+                        Ok(built) => match crate::self_update::launch_updater(&built) {
+                            Ok(()) => {
+                                self.update_status =
+                                    Some("Перезапускаюсь в новую версию…".to_string());
+                                self.egui_ctx
+                                    .send_viewport_cmd(egui::ViewportCommand::Close);
+                            }
+                            Err(e) => {
+                                self.update_status = Some(e.clone());
+                                self.toast(format!("Обновление: {}", first_line(&e)));
+                            }
+                        },
                         Err(e) => {
-                            self.update_status = Some(e.clone());
-                            self.toast(format!("Обновление: {}", first_line(&e)));
+                            self.update_status = Some(format!("Обновление не удалось: {e}"));
+                            self.toast("Обновление не удалось — подробности в логах");
                         }
-                    },
-                    Err(e) => {
-                        self.update_status = Some(format!("Обновление не удалось: {e}"));
-                        self.toast("Обновление не удалось — подробности в логах проекта");
                     }
-                },
+                }
                 Msg::TokenChecked(res) => {
                     let was_manual = self.token_checking;
                     self.token_checking = false;
@@ -1440,46 +1450,132 @@ impl App {
         });
     }
 
-    /// Pull the newest sources into the hub's own project clone, rebuild
-    /// and hand over to the updater script (which swaps the exe and
-    /// relaunches after we exit).
+    /// The "Обновить и перезапустить" button: don't yank the rug from
+    /// under running installs/clones — request the update and let the
+    /// per-frame tick start it once everything is quiet.
     fn start_self_update(&mut self) {
-        let found = self.projects.iter().find(|p| {
-            p.repo_full_name.as_deref() == Some(crate::self_update::SELF_REPO) && p.is_local()
-        });
-        let (id, path) = match found {
-            Some(p) => (p.id.clone(), p.path.clone().unwrap_or_default()),
-            None => {
-                self.update_status = Some(
-                    "Репозиторий Labs Hub ещё не скачан: кликните его карточку в галерее, затем повторите."
-                        .to_string(),
-                );
-                return;
+        if self.update_pending || self.update_building {
+            return;
+        }
+        self.update_pending = true;
+        self.update_status = Some("Подготовка обновления…".to_string());
+        self.toast("Обновление поставлено в очередь — дождусь фоновых задач и перезапущусь");
+    }
+
+    /// Called every frame after message handling: when an update was
+    /// requested and nothing is busy anymore, actually start it.
+    fn maybe_begin_update(&mut self) {
+        if !self.update_pending {
+            return;
+        }
+        let busy = self
+            .projects
+            .iter()
+            .filter(|p| matches!(p.state, State::Busy(_)))
+            .count();
+        if busy > 0 || self.syncing {
+            self.update_status = Some(format!(
+                "Жду завершения фоновых задач (занято проектов: {busy}{})…",
+                if self.syncing {
+                    ", идёт синхронизация"
+                } else {
+                    ""
+                }
+            ));
+            return;
+        }
+        self.update_pending = false;
+        self.update_building = true;
+        self.begin_self_update();
+    }
+
+    /// Find (or clone) the Labs Hub sources — preferring the checkout
+    /// the running exe lives in, i.e. the program's main folder — then
+    /// pull, rebuild and hand over to the updater script.
+    fn begin_self_update(&mut self) {
+        // Candidates in priority order: repo around the running exe,
+        // then the self card in the projects folder.
+        let mut candidates: Vec<PathBuf> = Vec::new();
+        if let Ok(exe) = std::env::current_exe() {
+            if let Some(root) = crate::self_update::find_repo_root_upwards(&exe) {
+                candidates.push(root);
             }
-        };
+        }
+        if let Some(p) = self.projects.iter().find(|p| {
+            p.repo_full_name.as_deref() == Some(crate::self_update::SELF_REPO) && p.is_local()
+        }) {
+            if let Some(path) = &p.path {
+                candidates.push(path.clone());
+            }
+        }
+        let clone_dest = self.cfg.projects_path().join("labs.hub.proto-1");
+
         self.settings_open = false;
-        self.log_target = Some(id.clone());
-        let logs = self.log_buf(&id);
+        let log_id = "labs.hub.proto-1".to_string();
+        self.log_target = Some(log_id.clone());
+        let logs = self.log_buf(&log_id);
         push_log(
             &logs,
-            "[labshub] Самообновление: тяну исходники…".to_string(),
+            "[labshub] Самообновление: ищу исходники…".to_string(),
         );
-        self.update_status = Some("Обновляю исходники… (ход — в логах проекта)".to_string());
+        self.update_status = Some("Обновляю… (ход — в панели логов)".to_string());
         let token = self.cfg.token.clone();
         self.spawn(move |tx, ctx| {
             let result = (|| -> Result<PathBuf, String> {
                 let git = Git::new(&token);
-                if !git.is_clean(&path) {
+                // Pick the first candidate that really is our repo;
+                // otherwise clone it into the projects folder ourselves.
+                let mut root: Option<PathBuf> = None;
+                for cand in &candidates {
+                    let is_self = git
+                        .remote_url(cand)
+                        .and_then(|u| crate::github::parse_full_name(&u))
+                        .as_deref()
+                        == Some(crate::self_update::SELF_REPO);
+                    if is_self {
+                        root = Some(cand.clone());
+                        break;
+                    }
+                }
+                let root = match root {
+                    Some(r) => r,
+                    None => {
+                        send(
+                            &tx,
+                            &ctx,
+                            Msg::UpdateStatus("Скачиваю исходники Labs Hub…".to_string()),
+                        );
+                        push_log(
+                            &logs,
+                            format!("[labshub] Клонирую репозиторий в {}", clone_dest.display()),
+                        );
+                        if let Some(parent) = clone_dest.parent() {
+                            let _ = std::fs::create_dir_all(parent);
+                        }
+                        if !clone_dest.join(".git").exists() {
+                            git.clone_repo(
+                                &format!(
+                                    "https://github.com/{}.git",
+                                    crate::self_update::SELF_REPO
+                                ),
+                                &clone_dest,
+                            )?;
+                        }
+                        clone_dest.clone()
+                    }
+                };
+                push_log(&logs, format!("[labshub] Исходники: {}", root.display()));
+                git.fetch(&root)?;
+                if !git.is_clean(&root) {
                     return Err(
                         "В папке Labs Hub есть незакоммиченные изменения — обновление остановлено"
                             .to_string(),
                     );
                 }
                 if let Some(br) = crate::self_update::current_branch() {
-                    git.switch(&path, br)?;
+                    git.switch(&root, br)?;
                 }
-                git.fetch(&path)?;
-                git.pull_ff(&path)?;
+                git.pull_ff(&root)?;
                 send(
                     &tx,
                     &ctx,
@@ -1491,11 +1587,11 @@ impl App {
                 );
                 // A side target dir: the running exe may live in
                 // target/release and would block the linker.
-                let target = path.join("target-update");
+                let target = root.join("target-update");
                 let spec = CmdSpec::Args("cargo".into(), vec!["build".into(), "--release".into()]);
                 run_captured(
                     &spec,
-                    &path,
+                    &root,
                     &logs,
                     &[(
                         "CARGO_TARGET_DIR".to_string(),
@@ -2601,6 +2697,7 @@ impl eframe::App for App {
             self.start_scan();
         }
         self.handle_msgs(ctx);
+        self.maybe_begin_update();
 
         if self.cfg.update_interval_min > 0
             && !self.cfg.token.is_empty()
@@ -2616,7 +2713,12 @@ impl eframe::App for App {
                 .projects
                 .iter()
                 .any(|p| matches!(p.state, State::Busy(_)));
-        if busy || self.log_target.is_some() || !self.toasts.is_empty() {
+        if busy
+            || self.log_target.is_some()
+            || !self.toasts.is_empty()
+            || self.update_pending
+            || self.update_building
+        {
             ctx.request_repaint_after(Duration::from_millis(400));
         }
         self.toasts
