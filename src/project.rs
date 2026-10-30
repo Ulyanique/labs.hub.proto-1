@@ -546,6 +546,79 @@ pub struct Plans {
 }
 
 pub fn build_plans(p: &Project, cfg: &Config, shared: &Path, port: u16) -> Result<Plans, String> {
+    match build_plans_inner(p, cfg, shared, port) {
+        Ok(plans) => Ok(plans),
+        Err(e) => {
+            // Last resort: many (generated) projects ship their own
+            // start script that knows exactly how to build+run them —
+            // layouts our detectors can't guess. When detection fails
+            // but such a script exists, run it instead of erroring.
+            if p.hub.run.is_none() {
+                if let Some(root) = p.path.as_deref() {
+                    if let Some(spec) = start_script_spec(root) {
+                        let mut plans = Plans {
+                            install: p.hub.install.clone().map(CmdSpec::Shell),
+                            auto: InstallAuto::OncePerSession,
+                            server: ServerPlan::Cmd(spec),
+                            env: Vec::new(),
+                        };
+                        if let Some(env) = &p.hub.env {
+                            plans
+                                .env
+                                .extend(env.iter().map(|(k, v)| (k.clone(), v.clone())));
+                        }
+                        return Ok(plans);
+                    }
+                }
+            }
+            Err(e)
+        }
+    }
+}
+
+/// The project's own start script (start.ps1 / run.ps1 / start.cmd /
+/// start.sh ...), as a runnable spec, when one exists at the root.
+fn start_script_spec(root: &Path) -> Option<CmdSpec> {
+    #[cfg(windows)]
+    {
+        for name in ["start.ps1", "run.ps1"] {
+            if root.join(name).is_file() {
+                let ps = if exe_exists("pwsh") {
+                    "pwsh"
+                } else {
+                    "powershell"
+                };
+                return Some(CmdSpec::Args(
+                    ps.into(),
+                    vec![
+                        "-NoProfile".into(),
+                        "-ExecutionPolicy".into(),
+                        "Bypass".into(),
+                        "-File".into(),
+                        name.into(),
+                    ],
+                ));
+            }
+        }
+        for name in ["start.cmd", "start.bat", "run.cmd", "run.bat"] {
+            if root.join(name).is_file() {
+                return Some(CmdSpec::Shell(name.into()));
+            }
+        }
+        None
+    }
+    #[cfg(not(windows))]
+    {
+        for name in ["start.sh", "run.sh"] {
+            if root.join(name).is_file() {
+                return Some(CmdSpec::Args("sh".into(), vec![name.into()]));
+            }
+        }
+        None
+    }
+}
+
+fn build_plans_inner(p: &Project, cfg: &Config, shared: &Path, port: u16) -> Result<Plans, String> {
     let root = p
         .path
         .as_ref()
@@ -1694,5 +1767,69 @@ mod tests {
         );
         assert!(toml_package_name("[workspace]\nmembers=[]\n").is_none());
         assert!(toml_package_name("").is_none());
+    }
+    #[test]
+    fn start_script_fallback_rescues_lib_only_rust() {
+        if !exe_exists("cargo") {
+            return;
+        }
+        // Cargo detection fails (lib-only), but the project's own
+        // start script must take over instead of an error.
+        let script = if cfg!(windows) {
+            "start.ps1"
+        } else {
+            "start.sh"
+        };
+        let dir = tmp_proj(&[
+            (
+                "Cargo.toml",
+                "[package]\nname = \"xlib2\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+            ),
+            ("src/lib.rs", ""),
+            (script, "echo hi"),
+        ]);
+        let p = proj_at(&dir);
+        let plans = build_plans(&p, &Config::default(), &dir, 4321).expect("start script fallback");
+        match &plans.server {
+            ServerPlan::Cmd(CmdSpec::Args(prog, args)) => {
+                assert!(
+                    ["sh", "pwsh", "powershell"].contains(&prog.as_str()),
+                    "{prog}"
+                );
+                assert!(args.iter().any(|a| a == script), "{args:?}");
+            }
+            _ => panic!("expected the start script plan"),
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn hub_run_wins_over_start_script() {
+        let script = if cfg!(windows) {
+            "start.ps1"
+        } else {
+            "start.sh"
+        };
+        let (dir, plans) = plans_of(&[
+            ("hub.json", "{\"run\": \"echo custom\"}"),
+            (script, "echo script"),
+            (
+                "Cargo.toml",
+                "[package]\nname = \"x\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+            ),
+            ("src/main.rs", "fn main() {}"),
+        ]);
+        match &plans.server {
+            ServerPlan::Cmd(CmdSpec::Shell(s)) => assert_eq!(s, "echo custom"),
+            _ => panic!("hub.json run must win over the start script"),
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn start_script_spec_none_without_script() {
+        let dir = tmp_proj(&[("README.md", "x")]);
+        assert!(start_script_spec(&dir).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
