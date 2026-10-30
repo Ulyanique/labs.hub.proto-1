@@ -45,6 +45,7 @@ const GAP: f32 = 14.0;
 enum Filter {
     All,
     Running,
+    Recent,
     Local,
     Cloud,
     Dirty,
@@ -54,9 +55,10 @@ enum Filter {
 }
 
 /// Gallery filter buttons in order, with their labels.
-const FILTERS: [(Filter, &str); 8] = [
+const FILTERS: [(Filter, &str); 9] = [
     (Filter::All, "Все"),
     (Filter::Running, "Запущенные"),
+    (Filter::Recent, "Недавние"),
     (Filter::Local, "Локальные"),
     (Filter::Cloud, "Облачные"),
     (Filter::Dirty, "С изменениями"),
@@ -131,6 +133,8 @@ enum Action {
     TogglePin(String),
     /// Hide/show a repository (by base name) in the gallery.
     ToggleHide(String),
+    /// Hide every other version of this repository's name family.
+    HideFamilySiblings(String),
     /// Pick a copy for diff comparison (first pick arms, second runs).
     ComparePick(String),
     /// Open the note editor for a repository (by base name).
@@ -200,6 +204,10 @@ pub struct App {
     /// Window geometry waiting to become stable before it is saved.
     geom_pending: Option<(crate::config::WindowGeom, Instant)>,
     search: String,
+    /// Query the extra search index below was built for.
+    search_index_q: String,
+    /// Bases matching the current query via note/README text.
+    search_extra: HashSet<String>,
     filter: Filter,
     settings_open: bool,
     disk_open: bool,
@@ -332,6 +340,8 @@ impl App {
             visible_bases: Vec::new(),
             geom_pending: None,
             search: String::new(),
+            search_index_q: String::new(),
+            search_extra: HashSet::new(),
             filter: Filter::All,
             settings_open: first_run,
             disk_open: false,
@@ -1215,9 +1225,14 @@ impl App {
                 let done = (|| -> Option<std::path::PathBuf> {
                     let text = crate::github::fetch_readme_text(&token, &repo.full_name).ok()?;
                     let branch = repo.default_branch.as_deref().unwrap_or("main");
+                    // A failed or undecodable candidate must not kill
+                    // the whole preview (READMEs lead with badges);
+                    // tiny files are likely icons — keep them only as
+                    // a fallback while looking for a real screenshot.
+                    let mut fallback: Option<(Vec<u8>, &'static str)> = None;
                     for target in crate::project::readme_image_targets(&text)
                         .into_iter()
-                        .take(4)
+                        .take(6)
                     {
                         let low = target.to_lowercase();
                         let url = if low.starts_with("http://") || low.starts_with("https://") {
@@ -1232,14 +1247,27 @@ impl App {
                                 target.trim_start_matches("./")
                             )
                         };
-                        let bytes = crate::github::download_bytes(&token, &url, 6 << 20).ok()?;
-                        let ext = crate::util::image_kind(&bytes)?;
+                        let Ok(bytes) = crate::github::download_bytes(&token, &url, 6 << 20) else {
+                            continue;
+                        };
+                        let Some(ext) = crate::util::image_kind(&bytes) else {
+                            continue;
+                        };
+                        if bytes.len() < 6144 {
+                            if fallback.is_none() {
+                                fallback = Some((bytes, ext));
+                            }
+                            continue;
+                        }
                         let path =
                             crate::config::previews_dir().join(format!("{}.{ext}", slug(id)));
                         std::fs::write(&path, &bytes).ok()?;
                         return Some(path);
                     }
-                    None
+                    let (bytes, ext) = fallback?;
+                    let path = crate::config::previews_dir().join(format!("{}.{ext}", slug(id)));
+                    std::fs::write(&path, &bytes).ok()?;
+                    Some(path)
                 })();
                 match done {
                     Some(path) => send(
@@ -1496,6 +1524,9 @@ impl App {
                     _ if is_hidden => false,
                     Filter::All => true,
                     Filter::Running => members.iter().any(|p| self.running.contains_key(&p.id)),
+                    Filter::Recent => members
+                        .iter()
+                        .any(|p| self.cfg.recent_runs.contains_key(&p.id)),
                     Filter::Local => copies > 0,
                     Filter::Cloud => copies == 0,
                     Filter::Dirty => members.iter().any(|p| p.dirty),
@@ -2403,6 +2434,20 @@ impl App {
             Action::AskDelete(id) => self.confirm_delete = Some(id),
             Action::TogglePin(base) => self.toggle_pin(&base),
             Action::ToggleHide(base) => self.toggle_hide(&base),
+            Action::HideFamilySiblings(base) => {
+                let siblings = self.family_siblings(&base);
+                let mut n = 0;
+                for s in siblings {
+                    if !self.cfg.hidden.contains(&s) {
+                        self.cfg.hidden.push(s);
+                        n += 1;
+                    }
+                }
+                if n > 0 {
+                    self.cfg.save();
+                    self.toast(format!("Скрыто других версий: {n}"));
+                }
+            }
             Action::ComparePick(id) => self.compare_pick(&id),
             Action::ShowReadme(id) => self.do_show_readme(&id),
             Action::SetStatus(base, key) => {
@@ -3249,7 +3294,9 @@ impl App {
             ui.horizontal_wrapped(|ui| {
                 ui.add_space(6.0);
                 ui.label(RichText::new("СОРТИРОВКА").size(9.5).color(C_DIM));
-                let sort_label = if self.cfg.sort_size {
+                let sort_label = if self.cfg.sort_runs {
+                    "По запускам"
+                } else if self.cfg.sort_size {
                     "По размеру"
                 } else if self.cfg.sort_fresh {
                     "Недавно обновлённые"
@@ -3259,15 +3306,21 @@ impl App {
                 egui::ComboBox::from_id_salt("sort_combo")
                     .selected_text(sort_label)
                     .show_ui(ui, |ui| {
-                        let cur = (self.cfg.sort_fresh, self.cfg.sort_size);
+                        let cur = (
+                            self.cfg.sort_fresh,
+                            self.cfg.sort_size,
+                            self.cfg.sort_runs,
+                        );
                         for (label, val) in [
-                            ("Недавно обновлённые", (true, false)),
-                            ("По имени", (false, false)),
-                            ("По размеру", (false, true)),
+                            ("Недавно обновлённые", (true, false, false)),
+                            ("По запускам", (false, false, true)),
+                            ("По имени", (false, false, false)),
+                            ("По размеру", (false, true, false)),
                         ] {
                             if ui.selectable_label(cur == val, label).clicked() {
                                 self.cfg.sort_fresh = val.0;
                                 self.cfg.sort_size = val.1;
+                                self.cfg.sort_runs = val.2;
                                 self.cfg.save();
                             }
                         }
@@ -3574,6 +3627,49 @@ impl App {
             return;
         }
         let q = self.search.trim().to_lowercase();
+        if q != self.search_index_q {
+            // Notes + local READMEs join the name/description search
+            // (index rebuilt only when the query actually changes).
+            self.search_index_q = q.clone();
+            self.search_extra.clear();
+            if !q.is_empty() {
+                for p in &self.projects {
+                    let base = base_of_project(p);
+                    if self.search_extra.contains(&base) {
+                        continue;
+                    }
+                    let note_hit = self
+                        .cfg
+                        .notes
+                        .get(&base)
+                        .is_some_and(|n| n.to_lowercase().contains(&q));
+                    let readme_hit = !note_hit
+                        && p.path.as_ref().is_some_and(|dir| {
+                            [
+                                "README.md",
+                                "readme.md",
+                                "Readme.md",
+                                "README.txt",
+                                "readme.txt",
+                                "README",
+                            ]
+                            .into_iter()
+                            .filter_map(|n| std::fs::read_to_string(dir.join(n)).ok())
+                            .next()
+                            .is_some_and(|text| {
+                                text.chars()
+                                    .take(16_384)
+                                    .collect::<String>()
+                                    .to_lowercase()
+                                    .contains(&q)
+                            })
+                        });
+                    if note_hit || readme_hit {
+                        self.search_extra.insert(base);
+                    }
+                }
+            }
+        }
         let now_ts = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs() as i64)
@@ -3594,6 +3690,9 @@ impl App {
                     _ if is_hidden => false,
                     Filter::All => true,
                     Filter::Running => members.iter().any(|p| self.running.contains_key(&p.id)),
+                    Filter::Recent => members
+                        .iter()
+                        .any(|p| self.cfg.recent_runs.contains_key(&p.id)),
                     Filter::Local => *copies > 0,
                     Filter::Cloud => *copies == 0,
                     Filter::Dirty => members.iter().any(|p| p.dirty),
@@ -3609,6 +3708,7 @@ impl App {
                     Some(k) => self.cfg.statuses.get(base.as_str()).map(|v| v.as_str()) == Some(k),
                 };
                 let q_ok = q.is_empty()
+                    || self.search_extra.contains(base.as_str())
                     || crate::util::fuzzy_score(&q, base).is_some()
                     || members.iter().any(|p| {
                         crate::util::fuzzy_score(&q, &p.name).is_some()
@@ -3636,6 +3736,18 @@ impl App {
                 best
             };
             visible.sort_by(|a, b| score(&b.0).cmp(&score(&a.0)).then(a.0.cmp(&b.0)));
+        } else if self.cfg.sort_runs || self.filter == Filter::Recent {
+            // Most recently launched first (the «Недавние» filter is
+            // a shelf of what you actually run, newest on top).
+            let last_run = |base: &str| {
+                self.projects
+                    .iter()
+                    .filter(|p| base_of_project(p) == base)
+                    .filter_map(|p| self.cfg.recent_runs.get(&p.id).copied())
+                    .max()
+                    .unwrap_or(0)
+            };
+            visible.sort_by(|a, b| last_run(&b.0).cmp(&last_run(&a.0)).then(a.0.cmp(&b.0)));
         } else if self.cfg.sort_size {
             let group_size = |base: &str| {
                 self.projects
@@ -4116,6 +4228,13 @@ impl App {
                                     .size(11.5)
                                     .color(C_DIM),
                             );
+                        }
+                        if ui
+                            .button(RichText::new("Скрыть остальные").size(11.5))
+                            .on_hover_text("Скрыть из галереи все остальные версии этого прототипа (вернуть — фильтр «Скрытые»)")
+                            .clicked()
+                        {
+                            actions.push(Action::HideFamilySiblings(base.clone()));
                         }
                     });
                 }
@@ -6839,6 +6958,12 @@ fn card_menu(ui: &mut egui::Ui, p: &Project, info: &CardInfo, actions: &mut Vec<
     if ui.button(hide_label).clicked() {
         actions.push(Action::ToggleHide(base_of_project(p)));
         ui.close_menu();
+    }
+    if info.family > 1 {
+        if ui.button("Скрыть другие версии").clicked() {
+            actions.push(Action::HideFamilySiblings(base_of_project(p)));
+            ui.close_menu();
+        }
     }
     if ui.button("Заметка…").clicked() {
         actions.push(Action::EditNote(base_of_project(p)));

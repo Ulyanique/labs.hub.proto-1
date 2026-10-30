@@ -168,6 +168,8 @@ pub fn has_own_preview(root: &Path) -> bool {
 
 /// Image targets referenced from a README, in order of appearance
 /// (markdown `![..](..)` and HTML `<img src=..>`), remote included.
+/// Badge/counter images and formats we cannot decode (SVG…) are
+/// skipped: READMEs lead with them, shadowing the real screenshot.
 pub fn readme_image_targets(text: &str) -> Vec<String> {
     let mut found: Vec<(usize, String)> = Vec::new();
     // Markdown images
@@ -216,7 +218,38 @@ pub fn readme_image_targets(text: &str) -> Vec<String> {
         }
     }
     found.sort_by_key(|f| f.0);
-    found.into_iter().map(|f| f.1).collect()
+    found
+        .into_iter()
+        .map(|f| f.1)
+        .filter(|t| !is_badge_target(t))
+        .collect()
+}
+
+/// CI badges, view counters and images our decoder cannot handle
+/// (SVG/GIF/WebP/…) — useless as previews.
+fn is_badge_target(target: &str) -> bool {
+    let low = target.to_lowercase();
+    const MARKERS: [&str; 12] = [
+        "shields.io",
+        "badgen",
+        "forthebadge",
+        "badge",
+        "travis-ci",
+        "codecov",
+        "coveralls",
+        "appveyor",
+        "circleci",
+        "/actions/workflows/",
+        "komarev.com",
+        "hits.seeyoufarm",
+    ];
+    if MARKERS.iter().any(|m| low.contains(m)) {
+        return true;
+    }
+    let path = low.split(['?', '#']).next().unwrap_or("");
+    [".svg", ".gif", ".webp", ".ico", ".avif", ".bmp"]
+        .iter()
+        .any(|ext| path.ends_with(ext))
 }
 
 /// True for targets that point at a local file inside the repo.
@@ -1589,6 +1622,9 @@ mod tests {
         // Title part is stripped.
         assert_eq!(readme_image_targets("![a](one.png \"title\")"), ["one.png"]);
         assert!(readme_image_targets("no images at all").is_empty());
+        // Badges and undecodable formats are filtered out.
+        let md2 = "![ci](https://github.com/o/r/actions/workflows/ci.yml/badge.svg)\n![cov](https://img.shields.io/codecov/c/github/o/r)\n![s](shot.png)\n![g](anim.gif)";
+        assert_eq!(readme_image_targets(md2), ["shot.png"]);
     }
 
     #[test]
