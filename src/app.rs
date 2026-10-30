@@ -1154,6 +1154,8 @@ impl App {
 
     fn repo_groups(&self) -> Vec<(String, usize, usize)> {
         let mut groups: Vec<(String, usize, usize)> = Vec::new();
+        // Base → position in `groups` (was: linear find per project).
+        let mut index: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
         for (i, p) in self.projects.iter().enumerate() {
             let base = base_of_project(p);
             // Prefer the main local copy as the face of the group,
@@ -1165,8 +1167,9 @@ impl App {
             } else {
                 2
             };
-            match groups.iter_mut().find(|g| g.0 == base) {
-                Some(g) => {
+            match index.get(&base).copied() {
+                Some(gi) => {
+                    let g = &mut groups[gi];
                     let cur = &self.projects[g.1];
                     let cur_score = if cur.is_local() && cur.variant_of.is_none() {
                         0
@@ -1182,7 +1185,10 @@ impl App {
                         g.2 += 1;
                     }
                 }
-                None => groups.push((base, i, usize::from(p.is_local()))),
+                None => {
+                    index.insert(base.clone(), groups.len());
+                    groups.push((base, i, usize::from(p.is_local())));
+                }
             }
         }
         groups
@@ -1576,12 +1582,14 @@ impl App {
             .map(|d| d.as_secs() as i64)
             .unwrap_or(0);
         let mut counts = vec![0usize; FILTERS.len()];
+        // Group membership in one pass (was: full scan per group).
+        let mut by_base: std::collections::HashMap<String, Vec<&Project>> =
+            std::collections::HashMap::new();
+        for p in &self.projects {
+            by_base.entry(base_of_project(p)).or_default().push(p);
+        }
         for (base, _rep, copies) in self.repo_groups() {
-            let members: Vec<&Project> = self
-                .projects
-                .iter()
-                .filter(|p| base_of_project(p) == base)
-                .collect();
+            let members: Vec<&Project> = by_base.get(&base).cloned().unwrap_or_default();
             let is_hidden = self.cfg.hidden.iter().any(|h| h == &base);
             for (i, (f, _)) in FILTERS.iter().enumerate() {
                 let ok = match f {
@@ -3841,14 +3849,17 @@ impl App {
             .unwrap_or(0);
         // One card per repository; branch copies live on its page.
         let groups = self.repo_groups();
+        // Group membership in one pass (was: full scan per group).
+        let mut by_base: std::collections::HashMap<String, Vec<&Project>> =
+            std::collections::HashMap::new();
+        for p in &self.projects {
+            by_base.entry(base_of_project(p)).or_default().push(p);
+        }
         let visible: Vec<(String, usize, usize)> = groups
             .into_iter()
             .filter(|(base, rep, copies)| {
-                let members: Vec<&Project> = self
-                    .projects
-                    .iter()
-                    .filter(|p| base_of_project(p) == *base)
-                    .collect();
+                let members: Vec<&Project> =
+                    by_base.get(base.as_str()).cloned().unwrap_or_default();
                 let is_hidden = self.cfg.hidden.iter().any(|h| h == base);
                 let f_ok = match self.filter {
                     Filter::Hidden => is_hidden,
@@ -3893,49 +3904,78 @@ impl App {
         if !q.is_empty() {
             let score = |base: &str| {
                 let mut best = crate::util::fuzzy_score(&q, base).unwrap_or(0);
-                for p in self.projects.iter().filter(|p| base_of_project(p) == base) {
-                    if let Some(s) = crate::util::fuzzy_score(&q, &p.name) {
-                        best = best.max(s);
+                if let Some(members) = by_base.get(base) {
+                    for p in members {
+                        if let Some(s) = crate::util::fuzzy_score(&q, &p.name) {
+                            best = best.max(s);
+                        }
                     }
                 }
                 best
             };
-            visible.sort_by(|a, b| score(&b.0).cmp(&score(&a.0)).then(a.0.cmp(&b.0)));
+            // Keys once per group, not once per sort comparison.
+            let scores: std::collections::HashMap<String, _> = visible
+                .iter()
+                .map(|(b, _, _)| (b.clone(), score(b)))
+                .collect();
+            visible.sort_by(|a, b| scores[&b.0].cmp(&scores[&a.0]).then(a.0.cmp(&b.0)));
         } else if self.cfg.sort_runs || self.filter == Filter::Recent {
             // Most recently launched first (the «Недавние» filter is
             // a shelf of what you actually run, newest on top).
-            let last_run = |base: &str| {
-                self.projects
-                    .iter()
-                    .filter(|p| base_of_project(p) == base)
-                    .filter_map(|p| self.cfg.recent_runs.get(&p.id).copied())
-                    .max()
+            // Keys once per group, not once per sort comparison.
+            let mut last_run: std::collections::HashMap<String, i64> =
+                std::collections::HashMap::new();
+            for p in &self.projects {
+                if let Some(ts) = self.cfg.recent_runs.get(&p.id) {
+                    let e = last_run.entry(base_of_project(p)).or_insert(0);
+                    *e = (*e).max(*ts);
+                }
+            }
+            visible.sort_by(|a, b| {
+                last_run
+                    .get(&b.0)
+                    .copied()
                     .unwrap_or(0)
-            };
-            visible.sort_by(|a, b| last_run(&b.0).cmp(&last_run(&a.0)).then(a.0.cmp(&b.0)));
+                    .cmp(&last_run.get(&a.0).copied().unwrap_or(0))
+                    .then(a.0.cmp(&b.0))
+            });
         } else if self.cfg.sort_size {
-            let group_size = |base: &str| {
-                self.projects
-                    .iter()
-                    .filter(|p| base_of_project(p) == base)
-                    .filter_map(|p| self.dir_sizes.get(&p.id))
-                    .sum::<u64>()
-            };
-            visible.sort_by(|a, b| group_size(&b.0).cmp(&group_size(&a.0)).then(a.0.cmp(&b.0)));
-        } else if self.cfg.sort_fresh {
-            let fresh = |base: &str| {
-                self.projects
-                    .iter()
-                    .filter(|p| base_of_project(p) == base)
-                    .map(|p| {
-                        p.last_commit_ts
-                            .unwrap_or(0)
-                            .max(self.cfg.recent_runs.get(&p.id).copied().unwrap_or(0))
-                    })
-                    .max()
+            // Keys once per group, not once per sort comparison.
+            let mut group_size: std::collections::HashMap<String, u64> =
+                std::collections::HashMap::new();
+            for p in &self.projects {
+                if let Some(bytes) = self.dir_sizes.get(&p.id) {
+                    *group_size.entry(base_of_project(p)).or_default() += bytes;
+                }
+            }
+            visible.sort_by(|a, b| {
+                group_size
+                    .get(&b.0)
+                    .copied()
                     .unwrap_or(0)
-            };
-            visible.sort_by(|a, b| fresh(&b.0).cmp(&fresh(&a.0)).then(a.0.cmp(&b.0)));
+                    .cmp(&group_size.get(&a.0).copied().unwrap_or(0))
+                    .then(a.0.cmp(&b.0))
+            });
+        } else if self.cfg.sort_fresh {
+            // Keys once per group, not once per sort comparison.
+            let mut fresh: std::collections::HashMap<String, i64> =
+                std::collections::HashMap::new();
+            for p in &self.projects {
+                let v = p
+                    .last_commit_ts
+                    .unwrap_or(0)
+                    .max(self.cfg.recent_runs.get(&p.id).copied().unwrap_or(0));
+                let e = fresh.entry(base_of_project(p)).or_insert(0);
+                *e = (*e).max(v);
+            }
+            visible.sort_by(|a, b| {
+                fresh
+                    .get(&b.0)
+                    .copied()
+                    .unwrap_or(0)
+                    .cmp(&fresh.get(&a.0).copied().unwrap_or(0))
+                    .then(a.0.cmp(&b.0))
+            });
         }
         // Pinned repositories always float to the top (stable sort
         // keeps the relative order inside each half).
