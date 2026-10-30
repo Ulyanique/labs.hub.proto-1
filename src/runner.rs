@@ -66,6 +66,19 @@ fn describe(spec: &CmdSpec) -> String {
     }
 }
 
+/// Human text for a spawn failure; a missing program gets pointed
+/// at Settings → Диагностика instead of a raw OS error.
+pub fn spawn_err(what: &str, spec: &CmdSpec, e: &std::io::Error) -> String {
+    if e.kind() == std::io::ErrorKind::NotFound {
+        if let CmdSpec::Args(prog, _) = spec {
+            return format!(
+                "Не найдена программа «{prog}» — установите её или проверьте, что она есть в PATH (Настройки → Диагностика)"
+            );
+        }
+    }
+    format!("Не удалось запустить {what}: {e}")
+}
+
 pub fn build_command(spec: &CmdSpec) -> Command {
     let mut c = match spec {
         CmdSpec::Shell(s) => shell_command(s),
@@ -134,9 +147,7 @@ pub fn run_captured(
     for (k, v) in extra_env {
         cmd.env(k, v);
     }
-    let mut child = cmd
-        .spawn()
-        .map_err(|e| format!("Не удалось запустить команду: {e}"))?;
+    let mut child = cmd.spawn().map_err(|e| spawn_err("команду", spec, &e))?;
 
     let mut handles = Vec::new();
     if let Some(out) = child.stdout.take() {
@@ -276,9 +287,7 @@ pub fn spawn_server(
                 use std::os::unix::process::CommandExt;
                 cmd.process_group(0);
             }
-            let mut child = cmd
-                .spawn()
-                .map_err(|e| format!("Не удалось запустить сервер: {e}"))?;
+            let mut child = cmd.spawn().map_err(|e| spawn_err("сервер", spec, &e))?;
             let pid = child.id();
 
             if let Some(out) = child.stdout.take() {
@@ -627,5 +636,15 @@ mod tests {
         );
         assert_eq!(subst_port("no placeholder", 4201), "no placeholder");
         assert_eq!(subst_port("{port}", 80), "80");
+    }
+    #[test]
+    fn spawn_err_explains_missing_program() {
+        let spec = CmdSpec::Args("cargo".into(), vec!["run".into()]);
+        let e = std::io::Error::from(std::io::ErrorKind::NotFound);
+        let s = spawn_err("сервер", &spec, &e);
+        assert!(s.contains("cargo") && s.contains("Диагностика"), "{s}");
+        let e2 = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+        let s2 = spawn_err("сервер", &spec, &e2);
+        assert!(s2.starts_with("Не удалось запустить сервер"), "{s2}");
     }
 }

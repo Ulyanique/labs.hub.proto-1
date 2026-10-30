@@ -131,6 +131,9 @@ pub struct App {
     cloud_preview_tried: HashSet<String>,
     /// Measured shared-cache sizes for Settings (label, bytes).
     cache_sizes: Vec<(String, u64)>,
+    /// Settings → Диагностика: last environment probe results.
+    diag: Option<Vec<crate::util::ToolInfo>>,
+    diag_busy: bool,
     /// Restart-previous-servers pass already did its job.
     resume_done: bool,
     /// Repository bases visible in the gallery last frame (after
@@ -222,6 +225,8 @@ impl App {
             measuring: HashSet::new(),
             cloud_preview_tried: HashSet::new(),
             cache_sizes: Vec::new(),
+            diag: None,
+            diag_busy: false,
             resume_done: false,
             visible_bases: Vec::new(),
             geom_pending: None,
@@ -2182,6 +2187,10 @@ impl App {
                         self.sort_projects();
                     }
                 }
+                Msg::DiagReady(tools) => {
+                    self.diag = Some(tools);
+                    self.diag_busy = false;
+                }
                 Msg::Toast(t) => self.toast(t),
             }
         }
@@ -3778,6 +3787,8 @@ impl App {
         let mut check_update_click = false;
         let mut do_update_click = false;
         let mut clean_caches_click = false;
+        let mut diag_click = false;
+        let mut diag_copy_click = false;
 
         // A centered Area, not egui::Window: an Area always hugs its
         // content, while a Window remembers a rect in egui memory —
@@ -3972,6 +3983,56 @@ impl App {
                 ui.add_space(8.0);
                 ui.separator();
                 ui.add_space(8.0);
+                ui.label(RichText::new("ДИАГНОСТИКА").size(11.0).strong().color(C_DIM));
+                ui.horizontal(|ui| {
+                    if ui
+                        .button(
+                            RichText::new(if self.diag_busy {
+                                "Проверяю…"
+                            } else {
+                                "Проверить окружение"
+                            })
+                            .size(11.5),
+                        )
+                        .on_hover_text("Найти на этой машине git, node, npm, python, cargo и PowerShell и показать их версии. Если инструмента нет, проекты на нём запускаться не будут")
+                        .clicked()
+                    {
+                        diag_click = true;
+                    }
+                    if ui
+                        .button(RichText::new("Скопировать отчёт").size(11.5))
+                        .on_hover_text("Версия хаба, ОС, папка проектов, токен и найденные инструменты одним текстом — удобно прислать при сообщении об ошибке")
+                        .clicked()
+                    {
+                        diag_copy_click = true;
+                    }
+                });
+                match &self.diag {
+                    Some(tools) => {
+                        for tool in tools {
+                            let (mark, color) = match &tool.version {
+                                Some(v) => (format!("✓ {v}"), C_GREEN),
+                                None => ("✗ не найден в PATH".to_string(), C_RED),
+                            };
+                            ui.label(
+                                RichText::new(format!("• {} — {}", tool.name, mark))
+                                    .size(11.5)
+                                    .color(color),
+                            );
+                        }
+                    }
+                    None => {
+                        ui.label(
+                            RichText::new("Окружение ещё не проверялось в этом запуске.")
+                                .size(11.5)
+                                .color(C_DIM),
+                        );
+                    }
+                }
+
+                ui.add_space(8.0);
+                ui.separator();
+                ui.add_space(8.0);
                 ui.label(RichText::new("LABS HUB").size(11.0).strong().color(C_DIM));
                 ui.label(
                     RichText::new(format!(
@@ -4057,6 +4118,42 @@ impl App {
         }
         if do_update_click {
             self.start_self_update();
+        }
+        if diag_click && !self.diag_busy {
+            self.diag_busy = true;
+            self.spawn(move |tx, ctx| {
+                send(&tx, &ctx, Msg::DiagReady(crate::util::detect_tools()));
+            });
+        }
+        if diag_copy_click {
+            let mut out = format!(
+                "Labs Hub {} · коммит {} · ветка {}\nОС: {} ({})\nПапка проектов: {}\n",
+                env!("CARGO_PKG_VERSION"),
+                crate::self_update::short(crate::self_update::current_commit()),
+                crate::self_update::current_branch().unwrap_or("—"),
+                std::env::consts::OS,
+                std::env::consts::ARCH,
+                self.cfg.projects_dir,
+            );
+            out.push_str(&match (&self.cfg.token, &self.token_info) {
+                (t, _) if t.is_empty() => "Токен GitHub: не задан\n".to_string(),
+                (_, Some(info)) => format!("Токен GitHub: задан (аккаунт {})\n", info.login),
+                _ => "Токен GitHub: задан\n".to_string(),
+            });
+            match &self.diag {
+                Some(tools) => {
+                    for tool in tools {
+                        out.push_str(&format!(
+                            "{}: {}\n",
+                            tool.name,
+                            tool.version.as_deref().unwrap_or("не найден в PATH")
+                        ));
+                    }
+                }
+                None => out.push_str("Окружение: не проверялось\n"),
+            }
+            ctx.copy_text(out);
+            self.toast("Отчёт скопирован в буфер обмена");
         }
         if clean_caches_click {
             self.clean_caches();

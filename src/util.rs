@@ -286,6 +286,111 @@ pub fn image_kind(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
+/// One external tool Labs Hub shells out to, with its detected version.
+#[derive(Clone, Debug)]
+pub struct ToolInfo {
+    pub name: &'static str,
+    /// Short version ("2.43.0") when the tool was found and ran.
+    pub version: Option<String>,
+}
+
+/// First version-looking token of a `--version` line: "git version
+/// 2.43.0.windows.1" → "2.43.0.windows.1", "v20.11.0" → "20.11.0",
+/// "cargo 1.97.0 (abc 2026-01-01)" → "1.97.0".
+pub fn short_version(line: &str) -> Option<String> {
+    line.split_whitespace()
+        .map(|w| w.trim_start_matches('v'))
+        .find(|w| w.chars().next().is_some_and(|c| c.is_ascii_digit()) && w.contains('.'))
+        .map(|w| w.trim_end_matches([',', ';']).to_string())
+}
+
+/// Resolve a program name against PATH (PATHEXT-aware on Windows so
+/// shims like npm.cmd are found).
+pub fn find_on_path(candidates: &[&str]) -> Option<PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    let exts: Vec<String> = if cfg!(windows) {
+        let mut v = vec![String::new()];
+        match std::env::var_os("PATHEXT") {
+            Some(pe) => v.extend(pe.to_string_lossy().split(';').map(|s| s.to_lowercase())),
+            None => v.extend([".exe", ".cmd", ".bat"].iter().map(|s| s.to_string())),
+        }
+        v
+    } else {
+        vec![String::new()]
+    };
+    for name in candidates {
+        for dir in std::env::split_paths(&path) {
+            for ext in &exts {
+                let p = dir.join(format!("{name}{ext}"));
+                if p.is_file() {
+                    return Some(p);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn run_version(exe: &PathBuf, args: &[&str]) -> Option<String> {
+    let mut cmd;
+    #[cfg(windows)]
+    {
+        // CreateProcess cannot exec .cmd/.bat shims directly.
+        let is_shim = exe
+            .extension()
+            .map(|e| e.eq_ignore_ascii_case("cmd") || e.eq_ignore_ascii_case("bat"))
+            .unwrap_or(false);
+        cmd = if is_shim {
+            let mut c = Command::new("cmd");
+            c.arg("/C").arg(exe).args(args);
+            c
+        } else {
+            let mut c = Command::new(exe);
+            c.args(args);
+            c
+        };
+    }
+    #[cfg(not(windows))]
+    {
+        cmd = Command::new(exe);
+        cmd.args(args);
+    }
+    no_window(&mut cmd);
+    let out = cmd.output().ok()?;
+    let text = if out.stdout.is_empty() {
+        String::from_utf8_lossy(&out.stderr).into_owned()
+    } else {
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    text.lines().find_map(short_version)
+}
+
+fn probe(name: &'static str, candidates: &[&str]) -> ToolInfo {
+    let version = find_on_path(candidates).and_then(|exe| run_version(&exe, &["--version"]));
+    ToolInfo { name, version }
+}
+
+/// Detect the external tools Labs Hub relies on (Settings →
+/// Диагностика). Runs each found binary with --version; call from a
+/// background thread.
+pub fn detect_tools() -> Vec<ToolInfo> {
+    let mut tools = vec![
+        probe("git", &["git"]),
+        probe("node", &["node"]),
+        probe("npm", &["npm"]),
+        probe("python", &["python", "py", "python3"]),
+        probe("cargo", &["cargo"]),
+    ];
+    // pwsh answers --version; built-in Windows PowerShell does not,
+    // so for it mere presence on PATH is enough.
+    let mut shell = probe("PowerShell", &["pwsh"]);
+    if shell.version.is_none() && find_on_path(&["powershell"]).is_some() {
+        shell.version = Some("встроен в Windows".to_string());
+    }
+    tools.push(shell);
+    tools
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -408,5 +513,29 @@ mod tests {
         assert_eq!(image_kind(&[0xFF, 0xD8, 0xFF, 0xE0]), Some("jpg"));
         assert_eq!(image_kind(b"<html>"), None);
         assert_eq!(image_kind(&[]), None);
+    }
+    #[test]
+    fn short_version_picks_version_token() {
+        assert_eq!(
+            short_version("git version 2.43.0.windows.1").as_deref(),
+            Some("2.43.0.windows.1")
+        );
+        assert_eq!(short_version("v20.11.0").as_deref(), Some("20.11.0"));
+        assert_eq!(
+            short_version("cargo 1.97.0 (1a2b3c 2026-01-01)").as_deref(),
+            Some("1.97.0")
+        );
+        assert_eq!(short_version("Python 3.12.1").as_deref(), Some("3.12.1"));
+        assert_eq!(short_version("10.2.3").as_deref(), Some("10.2.3"));
+        assert_eq!(short_version("PowerShell 7.4.0").as_deref(), Some("7.4.0"));
+        assert_eq!(short_version("no version here"), None);
+    }
+
+    #[test]
+    fn detect_tools_finds_git() {
+        let tools = detect_tools();
+        let git = tools.iter().find(|t| t.name == "git").expect("git entry");
+        assert!(git.version.is_some(), "git is on PATH in the test env");
+        assert!(find_on_path(&["definitely-not-a-real-tool-xyz"]).is_none());
     }
 }

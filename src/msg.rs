@@ -46,6 +46,8 @@ pub enum Msg {
     },
     /// (label, bytes) for the shared dependency caches in Settings.
     CacheSizes(Vec<(String, u64)>),
+    /// Settings → Диагностика: detected external tools.
+    DiagReady(Vec<crate::util::ToolInfo>),
     DirSize {
         id: String,
         bytes: u64,
