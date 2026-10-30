@@ -3189,7 +3189,10 @@ impl App {
                         self.filter = f;
                     }
                 }
-                ui.add_space(10.0);
+            });
+            ui.add_space(2.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.add_space(6.0);
                 ui.label(RichText::new("СОРТИРОВКА").size(9.5).color(C_DIM));
                 let sort_label = if self.cfg.sort_size {
                     "По размеру"
@@ -3307,89 +3310,7 @@ impl App {
                             }
                         });
                 }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let settings_label = if self.update_latest.is_some() {
-                        "Настройки •"
-                    } else {
-                        "Настройки"
-                    };
-                    if ui.button(settings_label).clicked() {
-                        open_settings = true;
-                    }
-                    let sync_label = if self.syncing {
-                        match self.sync_progress {
-                            Some((d, t)) if t > 1 => format!("Обновление… {d}/{t}"),
-                            _ => "Обновление…".to_string(),
-                        }
-                    } else {
-                        "Обновить".to_string()
-                    };
-                    let sync_hint = match self.last_sync_ok_ts {
-                        Some(ts) => {
-                            let age = crate::util::age_string(ts, top_now_ts);
-                            if age == "только что" {
-                                "Последняя успешная синхронизация: только что".to_string()
-                            } else {
-                                format!("Последняя успешная синхронизация: {age} назад")
-                            }
-                        }
-                        None => "В этой сессии синхронизации ещё не было".to_string(),
-                    };
-                    if ui.button(sync_label).on_hover_text(sync_hint).clicked() {
-                        do_sync = true;
-                    }
-                    if self.open_repo.is_none() {
-                        if ui
-                            .button(RichText::new("Скачать видимые").size(11.5))
-                            .on_hover_text("Клонировать все видимые проекты без локальной копии — по текущему поиску и фильтру")
-                            .clicked()
-                        {
-                            bulk_clone = true;
-                        }
-                        if ui
-                            .button(RichText::new("Обновить видимые").size(11.5))
-                            .on_hover_text("git pull для главных копий всех видимых проектов — по текущему поиску и фильтру")
-                            .clicked()
-                        {
-                            bulk_pull = true;
-                        }
-                        if !self.visible_bases.is_empty() {
-                            let (label, hint) = if self.filter == Filter::Hidden {
-                                (
-                                    "Вернуть видимые",
-                                    "Снова показать в галерее все видимые сейчас репозитории",
-                                )
-                            } else {
-                                (
-                                    "Скрыть видимые",
-                                    "Скрыть из галереи все видимые сейчас репозитории (по текущему поиску и фильтру). Вернуть — фильтр «Скрытые»",
-                                )
-                            };
-                            if ui
-                                .button(RichText::new(label).size(11.5))
-                                .on_hover_text(hint)
-                                .clicked()
-                            {
-                                hide_visible = true;
-                            }
-                        }
-                    }
-                    if ui
-                        .button(RichText::new("Диск").size(11.5))
-                        .on_hover_text("Обзор использования диска: проекты по размеру, очистка артефактов")
-                        .clicked()
-                    {
-                        open_disk = true;
-                    }
-                    ui.label(
-                        RichText::new(format!(
-                            "Проекты: {}  ·  Запущено: {}",
-                            self.projects.len(),
-                            self.running.len()
-                        ))
-                        .size(12.0)
-                        .color(C_DIM),
-                    );
+                ui.add_space(10.0);
                     let updates = self
                         .projects
                         .iter()
@@ -3455,7 +3376,80 @@ impl App {
                     {
                         stop_all = true;
                     }
-                });
+                    if self.open_repo.is_none() {
+                        if ui
+                            .button(RichText::new("Скачать видимые").size(11.5))
+                            .on_hover_text("Клонировать все видимые проекты без локальной копии — по текущему поиску и фильтру")
+                            .clicked()
+                        {
+                            bulk_clone = true;
+                        }
+                        if ui
+                            .button(RichText::new("Обновить видимые").size(11.5))
+                            .on_hover_text("git pull для главных копий всех видимых проектов — по текущему поиску и фильтру")
+                            .clicked()
+                        {
+                            bulk_pull = true;
+                        }
+                        if !self.visible_bases.is_empty() {
+                            let (label, hint) = if self.filter == Filter::Hidden {
+                                (
+                                    "Вернуть видимые",
+                                    "Снова показать в галерее все видимые сейчас репозитории",
+                                )
+                            } else {
+                                (
+                                    "Скрыть видимые",
+                                    "Скрыть из галереи все видимые сейчас репозитории (по текущему поиску и фильтру). Вернуть — фильтр «Скрытые»",
+                                )
+                            };
+                            if ui
+                                .button(RichText::new(label).size(11.5))
+                                .on_hover_text(hint)
+                                .clicked()
+                            {
+                                hide_visible = true;
+                            }
+                        }
+                    }
+                    if ui
+                        .button(RichText::new("Диск").size(11.5))
+                        .on_hover_text("Обзор использования диска: проекты по размеру, очистка артефактов")
+                        .clicked()
+                    {
+                        open_disk = true;
+                    }
+                    let sync_label = if self.syncing {
+                        match self.sync_progress {
+                            Some((d, t)) if t > 1 => format!("Обновление… {d}/{t}"),
+                            _ => "Обновление…".to_string(),
+                        }
+                    } else {
+                        "Обновить".to_string()
+                    };
+                    let sync_hint = match self.last_sync_ok_ts {
+                        Some(ts) => {
+                            let age = crate::util::age_string(ts, top_now_ts);
+                            if age == "только что" {
+                                "Последняя успешная синхронизация: только что".to_string()
+                            } else {
+                                format!("Последняя успешная синхронизация: {age} назад")
+                            }
+                        }
+                        None => "В этой сессии синхронизации ещё не было".to_string(),
+                    };
+                    if ui.button(sync_label).on_hover_text(sync_hint).clicked() {
+                        do_sync = true;
+                    }
+                    let settings_label = if self.update_latest.is_some() {
+                        "Настройки •"
+                    } else {
+                        "Настройки"
+                    };
+                    if ui.button(settings_label).clicked() {
+                        open_settings = true;
+                    }
+
             });
             ui.add_space(5.0);
         });
@@ -3665,13 +3659,16 @@ impl App {
                         });
                 } else {
                     let avail = ui.available_width() - 16.0;
-                    let cols = (avail / 300.0).floor().max(1.0) as usize;
+                    let cols = (avail / 320.0).round().max(1.0) as usize;
                     let cell_w = avail / cols as f32;
+                    // Preview band height follows the cell width so
+                    // screenshots stay readable at any window size.
+                    let card_h = (cell_w * 0.42).clamp(108.0, 172.0) + 180.0;
                     let rows = visible.len().div_ceil(cols);
                     ui.spacing_mut().item_spacing.y = 0.0;
                     egui::ScrollArea::vertical()
                         .auto_shrink([false, false])
-                        .show_rows(ui, CARD_H, rows, |ui, range| {
+                        .show_rows(ui, card_h, rows, |ui, range| {
                             for r in range {
                                 let start = r * cols;
                                 let end = ((r + 1) * cols).min(visible.len());
@@ -3721,6 +3718,7 @@ impl App {
                                                 }
                                             },
                                             cell_w,
+                                            card_h,
                                         );
                                     }
                                 });
@@ -4117,6 +4115,7 @@ impl App {
                                                     .get(&self.projects[*i].id)
                                                     .copied(),
                                                 CARD_W,
+                                                CARD_H,
                                             );
                                         }
                                         Item::Ghost(b) => {
@@ -4307,6 +4306,7 @@ impl App {
         gone: bool,
         size_bytes: Option<u64>,
         cell_w: f32,
+        cell_h: f32,
     ) {
         let id = self.projects[idx].id.clone();
         self.ensure_preview(ui.ctx(), &id);
@@ -4419,6 +4419,7 @@ impl App {
                 family,
                 missing_gh,
                 cell_w,
+                cell_h,
                 time,
             };
             card_paint(ui, p, info, actions);
@@ -6351,6 +6352,8 @@ struct CardInfo<'a> {
     missing_gh: bool,
     /// Cell width in points (fluid in the gallery grid).
     cell_w: f32,
+    /// Cell height in points (the gallery adapts it to the width).
+    cell_h: f32,
     time: f64,
 }
 
@@ -6834,7 +6837,7 @@ fn card_menu(ui: &mut egui::Ui, p: &Project, info: &CardInfo, actions: &mut Vec<
 }
 
 fn card_paint(ui: &mut egui::Ui, p: &Project, info: CardInfo, actions: &mut Vec<Action>) {
-    let (rect, resp) = ui.allocate_exact_size(Vec2::new(info.cell_w, CARD_H), Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(info.cell_w, info.cell_h), Sense::click());
     let hovered = resp.hovered();
     let hover_pos = resp.hover_pos();
     let painter = ui.painter();
@@ -6885,10 +6888,12 @@ fn card_paint(ui: &mut egui::Ui, p: &Project, info: CardInfo, actions: &mut Vec<
     };
 
     // Preview band: full-width cover-cropped screenshot, or a
-    // monogram panel in the project palette color.
+    // monogram panel in the project palette color. Its height is
+    // whatever the cell leaves above the fixed text block (180).
+    let band_h = (rect.height() - 180.0).max(40.0);
     let band = Rect::from_min_max(
         Pos2::new(rect.left() + 1.0, rect.top() + 26.0),
-        Pos2::new(rect.right() - 1.0, rect.top() + 26.0 + PREVIEW_H),
+        Pos2::new(rect.right() - 1.0, rect.top() + 26.0 + band_h),
     );
     match info.tex {
         Some((tid, tsize)) => {
@@ -6906,7 +6911,7 @@ fn card_paint(ui: &mut egui::Ui, p: &Project, info: CardInfo, actions: &mut Vec<
                 band.center(),
                 Align2::CENTER_CENTER,
                 initials(&p.name).as_str(),
-                FontId::proportional(42.0),
+                FontId::proportional((band_h * 0.33).clamp(26.0, 58.0)),
                 Color32::from_rgba_unmultiplied(255, 255, 255, 80),
             );
         }
@@ -7007,6 +7012,11 @@ fn card_paint(ui: &mut egui::Ui, p: &Project, info: CardInfo, actions: &mut Vec<
         );
     }
 
+    let desc_y = if parts.is_empty() {
+        name_y + 23.0
+    } else {
+        name_y + 42.0
+    };
     // One-line description (full text stays in the hover tooltip).
     if let Some(d) = p
         .description
@@ -7017,7 +7027,7 @@ fn card_paint(ui: &mut egui::Ui, p: &Project, info: CardInfo, actions: &mut Vec<
         let dfont = FontId::proportional(11.5);
         let d = fit(painter, d, &dfont, rect.width() - 2.0 * pad);
         painter.text(
-            Pos2::new(left, name_y + 42.0),
+            Pos2::new(left, desc_y),
             Align2::LEFT_TOP,
             d.as_str(),
             dfont,
@@ -7026,7 +7036,21 @@ fn card_paint(ui: &mut egui::Ui, p: &Project, info: CardInfo, actions: &mut Vec<
     }
 
     // Chips row: updates / failure / stale deps / triage status.
-    let cy = name_y + 61.0;
+    // Chips + date are pinned to the bottom (above the buttons)
+    // so cells without a description don't get a void in between,
+    // and dates align across a row.
+    let btn_y = rect.bottom() - pad - 28.0;
+    let has_chips = info.behind > 0
+        || (info.failed_id.is_some() && !info.running)
+        || info.deps_stale
+        || info.status.is_some()
+        || info.running;
+    let mut by = btn_y - 8.0;
+    let date_y = info.age.map(|_| {
+        by -= 13.0;
+        by
+    });
+    let cy = if has_chips { by - 23.0 } else { by };
     let mut cx = left;
     let chip = |cx: &mut f32, text: &str, color: Color32| -> Option<Rect> {
         let g = painter.layout_no_wrap(text.to_string(), FontId::monospace(9.5), color);
@@ -7077,9 +7101,9 @@ fn card_paint(ui: &mut egui::Ui, p: &Project, info: CardInfo, actions: &mut Vec<
     }
 
     // Updated date.
-    if let Some(date) = info.age {
+    if let (Some(date), Some(y)) = (info.age, date_y) {
         painter.text(
-            Pos2::new(left, name_y + 84.0),
+            Pos2::new(left, y),
             Align2::LEFT_TOP,
             format!("Обновлено: {date}"),
             FontId::proportional(10.5),
@@ -7088,7 +7112,6 @@ fn card_paint(ui: &mut egui::Ui, p: &Project, info: CardInfo, actions: &mut Vec<
     }
 
     // Bottom actions: ОТКРЫТЬ (wide) + ▶/■ quick zone + «…» menu.
-    let btn_y = rect.bottom() - pad - 28.0;
     let menu_zone = Rect::from_min_size(Pos2::new(right - 30.0, btn_y), Vec2::new(30.0, 28.0));
     let show_run =
         info.running || (p.is_local() && matches!(p.state, State::Idle | State::Error(_)));
