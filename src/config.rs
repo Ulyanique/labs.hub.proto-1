@@ -41,6 +41,10 @@ pub struct Config {
     /// Gallery order: freshest first (true) or by name (false).
     #[serde(default = "yes")]
     pub sort_fresh: bool,
+    /// Gallery order override: biggest first (wins over sort_fresh).
+    /// The sort button cycles fresh → name → size via the two flags.
+    #[serde(default)]
+    pub sort_size: bool,
     /// Re-run whatever was running when Labs Hub last closed
     /// (including across a self-update restart).
     #[serde(default = "yes")]
@@ -88,6 +92,7 @@ impl Default for Config {
             package_manager: def_pm(),
             open_browser_on_run: true,
             sort_fresh: true,
+            sort_size: false,
             resume_running: true,
             running_ids: Vec::new(),
             pinned: Vec::new(),

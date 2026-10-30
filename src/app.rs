@@ -68,6 +68,8 @@ enum Action {
     OpenFolder(String),
     OpenEditor(String),
     OpenGitHub(String),
+    /// Open an arbitrary URL in the browser (e.g. a commit page).
+    OpenUrl(String),
     Clone(String),
     Pull(String),
     /// Pull every behind local copy of this repo group (badge click).
@@ -1695,6 +1697,9 @@ impl App {
                 }
             }
             Action::OpenEditor(id) => self.open_editor(&id),
+            Action::OpenUrl(url) => {
+                let _ = open::that(&url);
+            }
             Action::OpenGitHub(id) => {
                 if let Some(u) = self
                     .project(&id)
@@ -2418,6 +2423,7 @@ impl App {
         let mut bulk_pull = false;
         let mut pull_behind = false;
         let mut open_disk = false;
+        let mut stop_all = false;
         egui::TopBottomPanel::top("top").show(ctx, |ui| {
             ui.add_space(7.0);
             ui.horizontal(|ui| {
@@ -2443,7 +2449,18 @@ impl App {
                     }
                 }
                 ui.add_space(10.0);
-                let sort_label = if self.cfg.sort_fresh {
+                let sort_label = if self.cfg.sort_size {
+                    "Сначала: большие"
+                } else if self.cfg.sort_size {
+            let group_size = |base: &str| {
+                self.projects
+                    .iter()
+                    .filter(|p| base_of_project(p) == base)
+                    .filter_map(|p| self.dir_sizes.get(&p.id))
+                    .sum::<u64>()
+            };
+            visible.sort_by(|a, b| group_size(&b.0).cmp(&group_size(&a.0)).then(a.0.cmp(&b.0)));
+        } else if self.cfg.sort_fresh {
                     "Сначала: свежие"
                 } else {
                     "Сначала: по имени"
@@ -2451,7 +2468,7 @@ impl App {
                 if ui
                     .button(RichText::new(sort_label).size(11.5))
                     .on_hover_text(
-                        "Порядок галереи: по свежести коммитов и запусков — или по алфавиту",
+                        "Порядок галереи (клик переключает): свежие → по имени → по размеру на диске",
                     )
                     .clicked()
                 {
@@ -2525,12 +2542,35 @@ impl App {
                     {
                         pull_behind = true;
                     }
+                    if !self.running.is_empty()
+                        && ui
+                            .button(
+                                RichText::new(format!(
+                                    "Остановить все ({})",
+                                    self.running.len()
+                                ))
+                                .size(11.5),
+                            )
+                            .on_hover_text("Остановить все запущенные серверы")
+                            .clicked()
+                    {
+                        stop_all = true;
+                    }
                 });
             });
             ui.add_space(5.0);
         });
         if flip_sort {
-            self.cfg.sort_fresh = !self.cfg.sort_fresh;
+            // Cycle the three gallery orders through the two flags:
+            // fresh (true,false) → name (false,false) → size (false,true).
+            if self.cfg.sort_size {
+                self.cfg.sort_size = false;
+                self.cfg.sort_fresh = true;
+            } else if self.cfg.sort_fresh {
+                self.cfg.sort_fresh = false;
+            } else {
+                self.cfg.sort_size = true;
+            }
             self.cfg.save();
         }
         if open_settings {
@@ -2552,6 +2592,14 @@ impl App {
         }
         if open_disk {
             self.disk_open = true;
+        }
+        if stop_all {
+            let ids: Vec<String> = self.running.keys().cloned().collect();
+            let n = ids.len();
+            for id in ids {
+                self.do_stop(&id);
+            }
+            self.toast(format!("Остановлено серверов: {n}"));
         }
 
         if self.cfg.token.is_empty() {
@@ -3129,6 +3177,22 @@ impl App {
                                                 }
                                             }
                                             ui.label(RichText::new(meta).size(11.5).color(C_DIM));
+                                            if let Some(full) = &repo_full {
+                                                if ui
+                                                    .button(
+                                                        RichText::new("GitHub")
+                                                            .size(11.0)
+                                                            .color(C_BLUE),
+                                                    )
+                                                    .on_hover_text("Открыть этот коммит на GitHub")
+                                                    .clicked()
+                                                {
+                                                    actions.push(Action::OpenUrl(format!(
+                                                        "https://github.com/{full}/commit/{}",
+                                                        c.sha
+                                                    )));
+                                                }
+                                            }
                                         });
                                     }
                                 }
