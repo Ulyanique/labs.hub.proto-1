@@ -2451,16 +2451,7 @@ impl App {
                 ui.add_space(10.0);
                 let sort_label = if self.cfg.sort_size {
                     "Сначала: большие"
-                } else if self.cfg.sort_size {
-            let group_size = |base: &str| {
-                self.projects
-                    .iter()
-                    .filter(|p| base_of_project(p) == base)
-                    .filter_map(|p| self.dir_sizes.get(&p.id))
-                    .sum::<u64>()
-            };
-            visible.sort_by(|a, b| group_size(&b.0).cmp(&group_size(&a.0)).then(a.0.cmp(&b.0)));
-        } else if self.cfg.sort_fresh {
+                } else if self.cfg.sort_fresh {
                     "Сначала: свежие"
                 } else {
                     "Сначала: по имени"
@@ -2675,6 +2666,15 @@ impl App {
                 best
             };
             visible.sort_by(|a, b| score(&b.0).cmp(&score(&a.0)).then(a.0.cmp(&b.0)));
+        } else if self.cfg.sort_size {
+            let group_size = |base: &str| {
+                self.projects
+                    .iter()
+                    .filter(|p| base_of_project(p) == base)
+                    .filter_map(|p| self.dir_sizes.get(&p.id))
+                    .sum::<u64>()
+            };
+            visible.sort_by(|a, b| group_size(&b.0).cmp(&group_size(&a.0)).then(a.0.cmp(&b.0)));
         } else if self.cfg.sort_fresh {
             let fresh = |base: &str| {
                 self.projects
