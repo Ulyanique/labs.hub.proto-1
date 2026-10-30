@@ -62,7 +62,9 @@ enum Action {
     Pull(String),
     Install(String),
     LoadBranches(String),
+    RefreshBranches(String),
     OpenBranch(String, String),
+    EnterProject(String),
     RefreshPreview(String),
     ToggleLogs(String),
     AskDelete(String),
@@ -80,6 +82,8 @@ pub struct App {
     preview_tried: HashSet<String>,
     branches: HashMap<String, Vec<String>>,
     branches_loading: HashSet<String>,
+    /// Base name of the repository whose branch page is open (None = gallery).
+    open_repo: Option<String>,
     search: String,
     filter: Filter,
     settings_open: bool,
@@ -134,6 +138,7 @@ impl App {
             preview_tried: HashSet::new(),
             branches: HashMap::new(),
             branches_loading: HashSet::new(),
+            open_repo: None,
             search: String::new(),
             filter: Filter::All,
             settings_open: first_run,
@@ -649,6 +654,63 @@ impl App {
         });
     }
 
+    /// Repository groups for the gallery: every repository is ONE card,
+    /// its local copies (main + branch variants) live inside, on the
+    /// project page. Returns (base, representative index, local copies).
+    fn repo_groups(&self) -> Vec<(String, usize, usize)> {
+        let mut groups: Vec<(String, usize, usize)> = Vec::new();
+        for (i, p) in self.projects.iter().enumerate() {
+            let base = base_of_project(p);
+            // Prefer the main local copy as the face of the group,
+            // then any local variant, then the cloud card.
+            let score = if p.is_local() && p.variant_of.is_none() {
+                0
+            } else if p.is_local() {
+                1
+            } else {
+                2
+            };
+            match groups.iter_mut().find(|g| g.0 == base) {
+                Some(g) => {
+                    let cur = &self.projects[g.1];
+                    let cur_score = if cur.is_local() && cur.variant_of.is_none() {
+                        0
+                    } else if cur.is_local() {
+                        1
+                    } else {
+                        2
+                    };
+                    if score < cur_score {
+                        g.1 = i;
+                    }
+                    if p.is_local() {
+                        g.2 += 1;
+                    }
+                }
+                None => groups.push((base, i, usize::from(p.is_local()))),
+            }
+        }
+        groups
+    }
+
+    /// Project id whose git repo provides the branch list for a group
+    /// (the main copy if present, else any local copy).
+    fn branch_anchor(&self, base: &str) -> Option<String> {
+        let mut fallback: Option<String> = None;
+        for p in &self.projects {
+            if base_of_project(p) != base || !p.is_local() {
+                continue;
+            }
+            if p.variant_of.is_none() {
+                return Some(p.id.clone());
+            }
+            if fallback.is_none() {
+                fallback = Some(p.id.clone());
+            }
+        }
+        fallback
+    }
+
     /// Branch selection from the card menu. Never mutates this folder's
     /// working tree (no in-place checkout — local changes stay untouched):
     /// the branch is opened as a sibling variant card that can run side
@@ -838,7 +900,18 @@ impl App {
             Action::Pull(id) => self.do_pull(&id),
             Action::Install(id) => self.do_install(&id),
             Action::LoadBranches(id) => self.load_branches(&id),
+            Action::RefreshBranches(id) => {
+                self.branches.remove(&id);
+                self.branches_loading.remove(&id);
+                self.load_branches(&id);
+            }
             Action::OpenBranch(id, b) => self.do_open_branch(&id, &b),
+            Action::EnterProject(base) => {
+                self.open_repo = Some(base.clone());
+                if let Some(anchor) = self.branch_anchor(&base) {
+                    self.load_branches(&anchor);
+                }
+            }
             Action::RefreshPreview(id) => self.do_refresh_preview(&id),
             Action::ToggleLogs(id) => {
                 if self.log_target.as_deref() == Some(id.as_str()) {
@@ -977,7 +1050,7 @@ impl App {
                             // Branch picks mean "get me this version":
                             // start it right away (the original card
                             // and its server stay untouched).
-                            let open = self.cfg.open_browser;
+                            let open = self.cfg.open_browser_on_run;
                             self.do_run(&nid, open);
                         }
                         Err(e) => {
@@ -1269,28 +1342,40 @@ impl App {
     }
 
     fn gallery(&mut self, ctx: &egui::Context, actions: &mut Vec<Action>) {
+        if self.open_repo.is_some() {
+            self.repo_page(ctx, actions);
+            return;
+        }
         let q = self.search.trim().to_lowercase();
-        let visible: Vec<usize> = self
-            .projects
-            .iter()
-            .enumerate()
-            .filter(|(_, p)| {
+        // One card per repository; branch copies live on its page.
+        let groups = self.repo_groups();
+        let visible: Vec<(String, usize, usize)> = groups
+            .into_iter()
+            .filter(|(base, rep, copies)| {
+                let members: Vec<&Project> = self
+                    .projects
+                    .iter()
+                    .filter(|p| base_of_project(p) == *base)
+                    .collect();
                 let f_ok = match self.filter {
                     Filter::All => true,
-                    Filter::Running => self.running.contains_key(&p.id),
-                    Filter::Local => p.is_local(),
-                    Filter::Cloud => !p.is_local(),
+                    Filter::Running => members.iter().any(|p| self.running.contains_key(&p.id)),
+                    Filter::Local => *copies > 0,
+                    Filter::Cloud => *copies == 0,
                 };
                 let q_ok = q.is_empty()
-                    || p.name.to_lowercase().contains(&q)
-                    || p.description
-                        .as_deref()
-                        .unwrap_or("")
-                        .to_lowercase()
-                        .contains(&q);
+                    || base.to_lowercase().contains(&q)
+                    || members.iter().any(|p| {
+                        p.name.to_lowercase().contains(&q)
+                            || p.description
+                                .as_deref()
+                                .unwrap_or("")
+                                .to_lowercase()
+                                .contains(&q)
+                    });
+                let _ = rep;
                 f_ok && q_ok
             })
-            .map(|(i, _)| i)
             .collect();
 
         let (empty_title, empty_sub) = if self.projects.is_empty() {
@@ -1332,8 +1417,18 @@ impl App {
                             ui.horizontal(|ui| {
                                 ui.add_space(14.0);
                                 ui.spacing_mut().item_spacing.x = GAP;
-                                for &idx in chunk {
-                                    self.card_ui(ui, idx, actions);
+                                for (base, rep, copies) in chunk {
+                                    let is_variant = self.projects[*rep].variant_of.is_some();
+                                    let title = if is_variant { Some(base.clone()) } else { None };
+                                    // Cloud-only cards keep click-to-clone;
+                                    // anything with a local copy opens as
+                                    // a folder of branch cards.
+                                    let enter = if *copies > 0 {
+                                        Some(base.clone())
+                                    } else {
+                                        None
+                                    };
+                                    self.card_ui(ui, *rep, actions, title, enter, *copies);
                                 }
                             });
                             ui.add_space(GAP);
@@ -1343,33 +1438,188 @@ impl App {
             });
     }
 
-    fn card_ui(&mut self, ui: &mut egui::Ui, idx: usize, actions: &mut Vec<Action>) {
+    /// Project page: the repository "folder" with one card per branch.
+    /// Installed branches are full cards with previews; the rest are
+    /// ghost cards that install (worktree) + run on click.
+    fn repo_page(&mut self, ctx: &egui::Context, actions: &mut Vec<Action>) {
+        let base = match self.open_repo.clone() {
+            Some(b) => b,
+            None => return,
+        };
+        let members: Vec<usize> = self
+            .projects
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| base_of_project(p) == base)
+            .map(|(i, _)| i)
+            .collect();
+        if members.is_empty() {
+            self.open_repo = None;
+            return;
+        }
+        let anchor = self.branch_anchor(&base);
+        let anchor_is_git = anchor
+            .as_ref()
+            .and_then(|a| self.project(a))
+            .map(|p| p.is_git)
+            .unwrap_or(false);
+        let branches_loaded = anchor
+            .as_ref()
+            .map(|a| self.branches.get(a).cloned())
+            .unwrap_or(None);
+        if anchor_is_git && branches_loaded.is_none() {
+            if let Some(a) = &anchor {
+                if !self.branches_loading.contains(a) {
+                    actions.push(Action::LoadBranches(a.clone()));
+                }
+            }
+        }
+
+        // Branch items: freshest first (list order), installed copies
+        // wherever their branch sits in that order, ghosts otherwise.
+        enum Item {
+            Installed(usize),
+            Ghost(String),
+        }
+        let mut items: Vec<Item> = Vec::new();
+        let mut used: Vec<usize> = Vec::new();
+        if let Some(list) = &branches_loaded {
+            for b in list {
+                match members.iter().find(|&&i| {
+                    self.projects[i].is_local()
+                        && self.projects[i].branch.as_deref() == Some(b.as_str())
+                }) {
+                    Some(&i) => {
+                        items.push(Item::Installed(i));
+                        used.push(i);
+                    }
+                    None => items.push(Item::Ghost(b.clone())),
+                }
+            }
+        }
+        // Local copies whose branch is unknown/not in the list go last.
+        for &i in &members {
+            if self.projects[i].is_local() && !used.contains(&i) {
+                items.push(Item::Installed(i));
+            }
+        }
+        let has_local = members.iter().any(|&i| self.projects[i].is_local());
+        let repo_full = members
+            .iter()
+            .find_map(|&i| self.projects[i].repo_full_name.clone());
+
+        let mut back = false;
+        egui::CentralPanel::default()
+            .frame(egui::Frame::none().fill(C_BG))
+            .show(ctx, |ui| {
+                ui.add_space(12.0);
+                ui.horizontal(|ui| {
+                    ui.add_space(14.0);
+                    if ui.button("← Все проекты").clicked() {
+                        back = true;
+                    }
+                    ui.add_space(10.0);
+                    ui.label(RichText::new(base.as_str()).size(17.0).strong().color(C_TEXT));
+                    if let Some(full) = &repo_full {
+                        ui.label(RichText::new(full.as_str()).size(12.0).color(C_DIM));
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.add_space(14.0);
+                        if anchor_is_git {
+                            if ui.button("Обновить ветки").clicked() {
+                                if let Some(a) = &anchor {
+                                    actions.push(Action::RefreshBranches(a.clone()));
+                                }
+                            }
+                        }
+                    });
+                });
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    ui.add_space(14.0);
+                    ui.label(
+                        RichText::new(
+                            "Ветки: свежие сверху. Карточки с превью установлены; пустые — клик создаст копию рядом и запустит её.",
+                        )
+                        .size(12.0)
+                        .color(C_DIM),
+                    );
+                });
+                ui.add_space(10.0);
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        let avail = ui.available_width();
+                        let cols =
+                            (((avail - 28.0) + GAP) / (CARD_W + GAP)).floor().max(1.0) as usize;
+                        for chunk in items.chunks(cols.max(1)) {
+                            ui.horizontal(|ui| {
+                                ui.add_space(14.0);
+                                ui.spacing_mut().item_spacing.x = GAP;
+                                for item in chunk {
+                                    match item {
+                                        Item::Installed(i) => {
+                                            let title = self.projects[*i]
+                                                .branch
+                                                .clone()
+                                                .or_else(|| {
+                                                    Some(self.projects[*i].name.clone())
+                                                });
+                                            self.card_ui(ui, *i, actions, title, None, 1);
+                                        }
+                                        Item::Ghost(b) => {
+                                            if let Some(a) = &anchor {
+                                                ghost_branch_card(ui, a, b, actions);
+                                            }
+                                        }
+                                    }
+                                }
+                            });
+                            ui.add_space(GAP);
+                        }
+                        if !has_local {
+                            ui.add_space(20.0);
+                            ui.horizontal(|ui| {
+                                ui.add_space(14.0);
+                                ui.label(
+                                    RichText::new(
+                                        "Проект ещё не скачан: кликните карточку в галерее, чтобы клонировать — потом здесь появятся ветки.",
+                                    )
+                                    .size(12.5)
+                                    .color(C_DIM),
+                                );
+                            });
+                        } else if branches_loaded.is_none() && anchor_is_git {
+                            ui.add_space(12.0);
+                            ui.horizontal(|ui| {
+                                ui.add_space(14.0);
+                                ui.label(RichText::new("Загрузка веток…").size(12.5).color(C_DIM));
+                            });
+                        }
+                        ui.add_space(8.0);
+                    });
+            });
+        if back {
+            self.open_repo = None;
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn card_ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        idx: usize,
+        actions: &mut Vec<Action>,
+        title: Option<String>,
+        enter: Option<String>,
+        copies: usize,
+    ) {
         let id = self.projects[idx].id.clone();
         self.ensure_preview(ui.ctx(), &id);
         let tex = self.previews.get(&id).map(|t| (t.id(), t.size_vec2()));
         let running = self.running.contains_key(&id);
         let url = self.running.get(&id).and_then(|r| r.url());
         let port = self.running.get(&id).map(|r| r.port);
-        let branches = self.branches.get(&id).cloned();
-        // Branches already present as sibling variant cards (same base
-        // folder) — used for the "· есть копия" marker in the branch menu.
-        let sibling_branches: Vec<String> = {
-            let this = &self.projects[idx];
-            let base = this
-                .variant_of
-                .clone()
-                .or_else(|| this.folder_name())
-                .unwrap_or_default();
-            self.projects
-                .iter()
-                .filter(|q| {
-                    q.id != id
-                        && (q.variant_of.as_deref() == Some(base.as_str())
-                            || q.folder_name().as_deref() == Some(base.as_str()))
-                })
-                .filter_map(|q| q.branch.clone())
-                .collect()
-        };
         let time = ui.ctx().input(|i| i.time);
 
         ui.push_id(&id, |ui| {
@@ -1379,8 +1629,9 @@ impl App {
                 running,
                 url: url.as_deref(),
                 port,
-                branches: branches.as_deref(),
-                sibling_branches: &sibling_branches,
+                title: title.as_deref(),
+                enter: enter.as_deref(),
+                copies,
                 time,
             };
             card_paint(ui, p, info, actions);
@@ -1792,10 +2043,84 @@ struct CardInfo<'a> {
     running: bool,
     url: Option<&'a str>,
     port: Option<u16>,
-    branches: Option<&'a [String]>,
-    /// Branches that already have a sibling variant card on disk.
-    sibling_branches: &'a [String],
+    /// Title override (repo base name in the gallery, branch name
+    /// on the project page). Falls back to the project name.
+    title: Option<&'a str>,
+    /// Some(base) on gallery repo cards: a click enters the project
+    /// page instead of running (a small ▶ button still runs directly).
+    enter: Option<&'a str>,
+    /// Installed local copies in this repo group (gallery badge).
+    copies: usize,
     time: f64,
+}
+
+/// Card for a branch that has no local copy yet (project page).
+/// No preview — just the branch name; a click creates the copy
+/// (worktree) and runs it via the usual OpenBranch flow.
+fn ghost_branch_card(ui: &mut egui::Ui, anchor_id: &str, branch: &str, actions: &mut Vec<Action>) {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(CARD_W, CARD_H), Sense::click());
+    let hovered = resp.hovered();
+    let painter = ui.painter();
+
+    painter.rect_filled(rect, Rounding::same(8.0), C_CARD);
+    let prev = Rect::from_min_size(
+        rect.min + Vec2::new(1.0, 1.0),
+        Vec2::new(CARD_W - 2.0, PREVIEW_H),
+    );
+    painter.text(
+        prev.center(),
+        Align2::CENTER_CENTER,
+        if hovered {
+            "Установить и запустить"
+        } else {
+            "не установлена"
+        },
+        FontId::proportional(12.5),
+        if hovered { C_TEXT } else { C_DIM },
+    );
+    painter.line_segment(
+        [
+            Pos2::new(rect.left() + 1.0, prev.bottom()),
+            Pos2::new(rect.right() - 1.0, prev.bottom()),
+        ],
+        Stroke::new(1.0, C_BORDER),
+    );
+    let border = if hovered { C_BORDER_HOVER } else { C_BORDER };
+    painter.rect_stroke(rect, Rounding::same(8.0), Stroke::new(1.0, border));
+
+    let name_font = FontId::proportional(14.5);
+    let name = fit(painter, branch, &name_font, CARD_W - 40.0);
+    painter.text(
+        Pos2::new(rect.left() + 12.0, prev.bottom() + 10.0),
+        Align2::LEFT_TOP,
+        name.as_str(),
+        name_font,
+        C_DIM,
+    );
+    painter.text(
+        Pos2::new(rect.left() + 26.0, prev.bottom() + 34.0),
+        Align2::LEFT_TOP,
+        "ветка · нет локальной копии",
+        FontId::proportional(11.5),
+        C_DIM,
+    );
+
+    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+    if resp.clicked() {
+        actions.push(Action::OpenBranch(
+            anchor_id.to_string(),
+            branch.to_string(),
+        ));
+    }
+}
+
+/// Repository a card belongs to: variants group under their base
+/// folder, everything else under its own folder / repo name.
+fn base_of_project(p: &Project) -> String {
+    if let Some(v) = &p.variant_of {
+        return v.clone();
+    }
+    p.folder_name().unwrap_or_else(|| p.id.clone())
 }
 
 fn card_paint(ui: &mut egui::Ui, p: &Project, info: CardInfo, actions: &mut Vec<Action>) {
@@ -1838,7 +2163,12 @@ fn card_paint(ui: &mut egui::Ui, p: &Project, info: CardInfo, actions: &mut Vec<
     let (dot, status_text, status_color) = status_of(p, &info);
     let name_y = prev.bottom() + 10.0;
     let name_font = FontId::proportional(14.5);
-    let name = fit(painter, &p.name, &name_font, CARD_W - 96.0);
+    let name = fit(
+        painter,
+        info.title.unwrap_or(&p.name),
+        &name_font,
+        CARD_W - 96.0,
+    );
     painter.text(
         Pos2::new(rect.left() + 12.0, name_y),
         Align2::LEFT_TOP,
@@ -1875,6 +2205,9 @@ fn card_paint(ui: &mut egui::Ui, p: &Project, info: CardInfo, actions: &mut Vec<
     }
     if p.dirty {
         sub.push_str("  ·  изменён");
+    }
+    if info.copies > 1 {
+        sub.push_str(&format!("  ·  копий: {}", info.copies));
     }
     let sub_font = FontId::proportional(11.5);
     let sub = fit(painter, &sub, &sub_font, CARD_W - 42.0);
@@ -1955,6 +2288,36 @@ fn card_paint(ui: &mut egui::Ui, p: &Project, info: CardInfo, actions: &mut Vec<
                 Color32::WHITE,
             );
         }
+    } else if hovered && info.enter.is_some() && p.is_local() {
+        // Repo card: click enters the branch page; the small triangle
+        // in the corner still runs this copy directly.
+        painter.text(
+            prev.center(),
+            Align2::CENTER_CENTER,
+            "Открыть ветки ›",
+            FontId::proportional(13.0),
+            C_TEXT,
+        );
+        if matches!(p.state, State::Idle | State::Error(_)) {
+            let r = stop_rect(prev);
+            painter.rect_filled(
+                r,
+                Rounding::same(6.0),
+                Color32::from_rgba_unmultiplied(10, 10, 12, 215),
+            );
+            painter.rect_stroke(r, Rounding::same(6.0), Stroke::new(1.0, C_BORDER_HOVER));
+            let c = r.center();
+            let tri = vec![
+                Pos2::new(c.x - 3.0, c.y - 5.0),
+                Pos2::new(c.x - 3.0, c.y + 5.0),
+                Pos2::new(c.x + 5.0, c.y),
+            ];
+            painter.add(egui::Shape::convex_polygon(
+                tri,
+                Color32::WHITE,
+                Stroke::NONE,
+            ));
+        }
     } else if hovered && p.is_local() && matches!(p.state, State::Idle | State::Error(_)) {
         let c = prev.center();
         painter.circle_filled(c, 21.0, Color32::from_rgba_unmultiplied(8, 8, 10, 178));
@@ -1996,18 +2359,27 @@ fn card_paint(ui: &mut egui::Ui, p: &Project, info: CardInfo, actions: &mut Vec<
     };
 
     if resp.clicked() {
-        let in_stop = resp
-            .interact_pointer_pos()
+        let pos = resp.interact_pointer_pos();
+        let in_stop = pos
             .map(|pos| info.running && stop_rect(prev).contains(pos))
+            .unwrap_or(false);
+        let in_run = pos
+            .map(|pos| {
+                info.enter.is_some()
+                    && !info.running
+                    && p.is_local()
+                    && stop_rect(prev).contains(pos)
+            })
             .unwrap_or(false);
         if in_stop {
             actions.push(Action::Stop(p.id.clone()));
+        } else if in_run {
+            actions.push(Action::Run(p.id.clone()));
+        } else if let Some(base) = info.enter {
+            actions.push(Action::EnterProject(base.to_string()));
         } else {
             actions.push(Action::CardClicked(p.id.clone()));
         }
-    }
-    if resp.secondary_clicked() && p.is_local() && p.is_git {
-        actions.push(Action::LoadBranches(p.id.clone()));
     }
 
     resp.context_menu(|ui| {
@@ -2055,47 +2427,6 @@ fn card_paint(ui: &mut egui::Ui, p: &Project, info: CardInfo, actions: &mut Vec<
             if ui.button("Установить зависимости").clicked() {
                 actions.push(Action::Install(id.clone()));
                 ui.close_menu();
-            }
-            if p.is_git {
-                let cur = p.branch.clone().unwrap_or_else(|| "—".to_string());
-                ui.menu_button(format!("Ветка: {cur}"), |ui| {
-                    ui.set_min_width(210.0);
-                    ui.label(
-                        RichText::new("Клик — открыть ветку вариантом рядом")
-                            .size(11.0)
-                            .color(C_DIM),
-                    );
-                    ui.separator();
-                    match info.branches {
-                        None => {
-                            ui.label(RichText::new("Загрузка…").color(C_DIM));
-                        }
-                        Some([]) => {
-                            ui.label(RichText::new("Веток нет").color(C_DIM));
-                        }
-                        Some(list) => {
-                            // Newest first. » — checked out in this folder,
-                            // "· есть копия" — a sibling copy already exists.
-                            // Picking a branch never touches this folder's
-                            // files: it runs/creates the variant instead.
-                            for b in list {
-                                let is_cur = p.branch.as_deref() == Some(b.as_str());
-                                let has_variant = info.sibling_branches.iter().any(|s| s == b);
-                                let title = if is_cur {
-                                    format!("» {b} — эта копия")
-                                } else if has_variant {
-                                    format!("{b} · есть копия")
-                                } else {
-                                    b.clone()
-                                };
-                                if ui.button(title).clicked() {
-                                    actions.push(Action::OpenBranch(id.clone(), b.clone()));
-                                    ui.close_menu();
-                                }
-                            }
-                        }
-                    }
-                });
             }
             ui.separator();
             if ui.button("Открыть папку").clicked() {
