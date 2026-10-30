@@ -134,6 +134,8 @@ enum Action {
     ComparePick(String),
     /// Open the note editor for a repository (by base name).
     EditNote(String),
+    /// Set/clear a repository triage status ("" = clear).
+    SetStatus(String, &'static str),
 }
 
 pub struct App {
@@ -237,6 +239,8 @@ pub struct App {
     kind_filter: Option<Kind>,
     /// Note editor state: (repo base, draft text).
     note_edit: Option<(String, String)>,
+    /// Gallery triage-status filter (None = any status).
+    status_filter: Option<&'static str>,
     started: bool,
     /// CI screenshot mode (`--screenshot <path> --frames N`).
     shot: Option<Shot>,
@@ -327,6 +331,7 @@ impl App {
             last_sync_ok_ts: None,
             kind_filter: None,
             note_edit: None,
+            status_filter: None,
             started: false,
             shot: None,
         }
@@ -2091,6 +2096,14 @@ impl App {
             Action::TogglePin(base) => self.toggle_pin(&base),
             Action::ToggleHide(base) => self.toggle_hide(&base),
             Action::ComparePick(id) => self.compare_pick(&id),
+            Action::SetStatus(base, key) => {
+                if key.is_empty() {
+                    self.cfg.statuses.remove(&base);
+                } else {
+                    self.cfg.statuses.insert(base, key.to_string());
+                }
+                self.cfg.save();
+            }
             Action::EditNote(base) => {
                 let text = self.cfg.notes.get(&base).cloned().unwrap_or_default();
                 self.note_edit = Some((base, text));
@@ -2916,6 +2929,39 @@ impl App {
                             }
                         }
                     });
+                if !self.cfg.statuses.is_empty() || self.status_filter.is_some() {
+                    ui.add_space(6.0);
+                    let status_text = self
+                        .status_filter
+                        .map(status_label)
+                        .unwrap_or("Статус: все");
+                    egui::ComboBox::from_id_salt("status_filter")
+                        .selected_text(status_text)
+                        .show_ui(ui, |ui| {
+                            if ui
+                                .selectable_label(self.status_filter.is_none(), "Любой статус")
+                                .clicked()
+                            {
+                                self.status_filter = None;
+                            }
+                            for key in ["work", "done", "dead"] {
+                                if self.status_filter != Some(key)
+                                    && !self.cfg.statuses.values().any(|v| v == key)
+                                {
+                                    continue;
+                                }
+                                if ui
+                                    .selectable_label(
+                                        self.status_filter == Some(key),
+                                        status_label(key),
+                                    )
+                                    .clicked()
+                                {
+                                    self.status_filter = Some(key);
+                                }
+                            }
+                        });
+                }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let settings_label = if self.update_latest.is_some() {
                         "Настройки •"
@@ -3174,6 +3220,10 @@ impl App {
                     None => true,
                     Some(k) => members.iter().any(|p| p.matches_kind(k)),
                 };
+                let s_ok = match self.status_filter {
+                    None => true,
+                    Some(k) => self.cfg.statuses.get(base.as_str()).map(|v| v.as_str()) == Some(k),
+                };
                 let q_ok = q.is_empty()
                     || crate::util::fuzzy_score(&q, base).is_some()
                     || members.iter().any(|p| {
@@ -3185,7 +3235,7 @@ impl App {
                                 .contains(&q)
                     });
                 let _ = rep;
-                f_ok && k_ok && q_ok
+                f_ok && k_ok && s_ok && q_ok
             })
             .collect();
         // Order: search → best fuzzy score; otherwise freshest group
@@ -3838,6 +3888,7 @@ impl App {
             .iter()
             .filter(|q| base_of_project(q) == base_self)
             .any(|q| q.deps_stale);
+        let status: Option<String> = self.cfg.statuses.get(base_self.as_str()).cloned();
         let me = &self.projects[idx];
         let compare_label: Option<String> = if me.is_local() && me.is_git {
             Some(match &self.compare_from {
@@ -3883,6 +3934,7 @@ impl App {
                 archived,
                 deps_stale,
                 compare_label: compare_label.as_deref(),
+                status: status.as_deref(),
                 time,
             };
             card_paint(ui, p, info, actions);
@@ -5357,6 +5409,8 @@ struct CardInfo<'a> {
     deps_stale: bool,
     /// Context-menu comparison item label (local git copies only).
     compare_label: Option<&'a str>,
+    /// User triage status key of this repository ("work"/"done"/"dead").
+    status: Option<&'a str>,
     time: f64,
 }
 
@@ -5497,7 +5551,7 @@ fn card_paint(ui: &mut egui::Ui, p: &Project, info: CardInfo, actions: &mut Vec<
         painter,
         info.title.unwrap_or(&p.name),
         &name_font,
-        CARD_W - 96.0,
+        CARD_W - 96.0 - if info.status.is_some() { 14.0 } else { 0.0 },
     );
     let name_x = if info.pinned {
         // Amber dot marks repositories pinned to the top.
@@ -5511,12 +5565,23 @@ fn card_paint(ui: &mut egui::Ui, p: &Project, info: CardInfo, actions: &mut Vec<
         Align2::LEFT_TOP,
         name.as_str(),
         name_font,
-        if is_cloud || info.archived {
+        if is_cloud || info.archived || info.status == Some("dead") {
             C_DIM
         } else {
             C_TEXT
         },
     );
+    if let Some(key) = info.status {
+        let w = painter
+            .layout_no_wrap(name.clone(), name_font.clone(), C_TEXT)
+            .size()
+            .x;
+        painter.circle_filled(
+            Pos2::new(name_x + w + 8.0, name_y + 7.0),
+            3.4,
+            status_color(key),
+        );
+    }
     if !status_text.is_empty() {
         painter.text(
             Pos2::new(rect.right() - 27.0, name_y + 2.0),
@@ -5557,6 +5622,10 @@ fn card_paint(ui: &mut egui::Ui, p: &Project, info: CardInfo, actions: &mut Vec<
     if let Some(a) = info.age {
         sub.push_str("  ·  ");
         sub.push_str(a);
+    }
+    if let Some(key) = info.status {
+        sub.push_str("  ·  ");
+        sub.push_str(status_label(key));
     }
     if info.gone {
         sub.push_str("  ·  ветка удалена");
@@ -5874,6 +5943,30 @@ fn card_paint(ui: &mut egui::Ui, p: &Project, info: CardInfo, actions: &mut Vec<
             actions.push(Action::EditNote(base_of_project(p)));
             ui.close_menu();
         }
+        ui.menu_button("Статус", |ui| {
+            let base = base_of_project(p);
+            for (key, label) in [
+                ("work", "В работе"),
+                ("done", "Готово"),
+                ("dead", "Брошено"),
+            ] {
+                if ui
+                    .selectable_label(info.status == Some(key), label)
+                    .clicked()
+                {
+                    actions.push(Action::SetStatus(base.clone(), key));
+                    ui.close_menu();
+                }
+            }
+            ui.separator();
+            if ui
+                .selectable_label(info.status.is_none(), "Без статуса")
+                .clicked()
+            {
+                actions.push(Action::SetStatus(base.clone(), ""));
+                ui.close_menu();
+            }
+        });
 
         if p.is_local() {
             ui.separator();
@@ -5938,6 +6031,24 @@ fn stop_rect(prev: Rect) -> Rect {
         Pos2::new(prev.right() - 34.0, prev.top() + 8.0),
         Vec2::splat(26.0),
     )
+}
+
+/// User triage status of a repository (cfg key → UI label/color).
+fn status_label(key: &str) -> &'static str {
+    match key {
+        "work" => "В работе",
+        "done" => "Готово",
+        "dead" => "Брошено",
+        _ => "",
+    }
+}
+
+fn status_color(key: &str) -> Color32 {
+    match key {
+        "work" => C_BLUE,
+        "done" => C_GREEN,
+        _ => Color32::from_rgb(150, 96, 84),
+    }
 }
 
 fn status_of(p: &Project, info: &CardInfo) -> (Color32, String, Color32) {

@@ -79,6 +79,10 @@ pub struct Config {
     /// prototype and what state is it in"), shown on the project page.
     #[serde(default)]
     pub notes: std::collections::BTreeMap<String, String>,
+    /// Triage status per repository base name: "work" (В работе),
+    /// "done" (Готово), "dead" (Брошено). Absent = no status.
+    #[serde(default)]
+    pub statuses: std::collections::BTreeMap<String, String>,
     /// Run a branch/commit copy immediately after it is installed
     /// (created). Off by default: installing only prepares the copy.
     #[serde(default)]
@@ -125,6 +129,7 @@ impl Default for Config {
             hidden: Vec::new(),
             stale_deps: Vec::new(),
             notes: Default::default(),
+            statuses: Default::default(),
             run_after_install: false,
             window: None,
             recent_runs: Default::default(),
