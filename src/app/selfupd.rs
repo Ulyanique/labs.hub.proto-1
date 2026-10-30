@@ -135,6 +135,7 @@ impl App {
                                     crate::self_update::SELF_REPO
                                 ),
                                 &clone_dest,
+                                false,
                             )?;
                         }
                         clone_dest.clone()
