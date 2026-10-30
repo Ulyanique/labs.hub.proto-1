@@ -98,6 +98,8 @@ pub struct App {
     measuring: HashSet<String>,
     /// Cloud repos whose README preview fetch was attempted this session.
     cloud_preview_tried: HashSet<String>,
+    /// Measured shared-cache sizes for Settings (label, bytes).
+    cache_sizes: Vec<(String, u64)>,
     search: String,
     filter: Filter,
     settings_open: bool,
@@ -168,6 +170,7 @@ impl App {
             dir_sizes: HashMap::new(),
             measuring: HashSet::new(),
             cloud_preview_tried: HashSet::new(),
+            cache_sizes: Vec::new(),
             search: String::new(),
             filter: Filter::All,
             settings_open: first_run,
@@ -906,6 +909,61 @@ impl App {
         });
     }
 
+    /// Shared caches that live under ~/.labshub (label, dir).
+    fn cache_dirs() -> Vec<(String, PathBuf)> {
+        let shared = crate::config::shared_dir();
+        vec![
+            (
+                "pnpm store (общие Node-зависимости)".into(),
+                shared.join("pnpm-store"),
+            ),
+            ("npm cache".into(), shared.join("npm-cache")),
+            ("pip cache".into(), shared.join("pip-cache")),
+            ("превью проектов".into(), crate::config::previews_dir()),
+        ]
+    }
+
+    fn measure_caches(&mut self) {
+        let dirs = Self::cache_dirs();
+        self.spawn(move |tx, ctx| {
+            let sizes: Vec<(String, u64)> = dirs
+                .into_iter()
+                .map(|(label, dir)| (label, crate::util::dir_size(&dir)))
+                .collect();
+            send(&tx, &ctx, Msg::CacheSizes(sizes));
+        });
+    }
+
+    fn clean_caches(&mut self) {
+        if self
+            .projects
+            .iter()
+            .any(|p| matches!(p.state, State::Busy(_)))
+        {
+            self.toast("Дождитесь окончания установок и других задач");
+            return;
+        }
+        let dirs = Self::cache_dirs();
+        self.spawn(move |tx, ctx| {
+            let mut freed = 0u64;
+            for (_, dir) in &dirs {
+                freed += crate::util::dir_size(dir);
+                let _ = std::fs::remove_dir_all(dir);
+                let _ = std::fs::create_dir_all(dir);
+            }
+            send(
+                &tx,
+                &ctx,
+                Msg::Toast(format!(
+                    "Кэши очищены ({}). Зависимости скачаются заново при надобности",
+                    crate::util::human_size(freed)
+                )),
+            );
+            let sizes: Vec<(String, u64)> = dirs.into_iter().map(|(label, _)| (label, 0)).collect();
+            send(&tx, &ctx, Msg::CacheSizes(sizes));
+        });
+    }
+
     fn do_measure_size(&mut self, id: &str) {
         if self.measuring.contains(id) || self.dir_sizes.contains_key(id) {
             return;
@@ -1416,6 +1474,9 @@ impl App {
                 Msg::Commits { id, commits } => {
                     self.commits_loading.remove(&id);
                     self.commits.insert(id, commits);
+                }
+                Msg::CacheSizes(v) => {
+                    self.cache_sizes = v;
                 }
                 Msg::DirSize { id, bytes } => {
                     self.measuring.remove(&id);
@@ -1934,6 +1995,7 @@ impl App {
         if open_settings {
             self.draft = self.cfg.clone();
             self.settings_open = true;
+            self.measure_caches();
         }
         if do_sync {
             self.start_sync();
@@ -2547,6 +2609,7 @@ impl App {
         let mut check_token_click = false;
         let mut check_update_click = false;
         let mut do_update_click = false;
+        let mut clean_caches_click = false;
 
         egui::Window::new("Настройки")
             .open(&mut open)
@@ -2678,6 +2741,21 @@ impl App {
                     .size(11.5)
                     .color(C_DIM),
                 );
+                for (label, bytes) in &self.cache_sizes {
+                    ui.label(
+                        RichText::new(format!("• {label}: {}", crate::util::human_size(*bytes)))
+                            .size(11.5)
+                            .color(C_DIM),
+                    );
+                }
+                if !self.cache_sizes.is_empty()
+                    && ui
+                        .button(RichText::new("Очистить кэши").size(11.5))
+                        .on_hover_text("Удалить скачанные пакеты и кэш превью. Проекты не пострадают (pnpm-ссылки сохранят файлы), при надобности всё скачается заново")
+                        .clicked()
+                {
+                    clean_caches_click = true;
+                }
 
                 ui.add_space(8.0);
                 ui.separator();
@@ -2760,6 +2838,9 @@ impl App {
         }
         if do_update_click {
             self.start_self_update();
+        }
+        if clean_caches_click {
+            self.clean_caches();
         }
         if cancel {
             self.settings_open = false;

@@ -82,7 +82,18 @@ fn apply_env(c: &mut Command, port: Option<u16>) {
         .env("BROWSER", "none")
         .env("PYTHONUNBUFFERED", "1")
         .env("npm_config_cache", shared.join("npm-cache"))
-        .env("PIP_CACHE_DIR", shared.join("pip-cache"));
+        // One shared pnpm store for every process (not just our own
+        // install: scripts inside projects that call pnpm land in the
+        // same content-addressable store → hard-linked, downloaded once).
+        .env("npm_config_store_dir", shared.join("pnpm-store"))
+        .env("PIP_CACHE_DIR", shared.join("pip-cache"))
+        // corepack (the pnpm fallback) must not stop to ask questions.
+        .env("COREPACK_ENABLE_DOWNLOAD_PROMPT", "0");
+    // Shared Rust compiler cache across projects/branches when present
+    // (crate downloads already share ~/.cargo globally by design).
+    if crate::util::exe_exists("sccache") {
+        c.env("RUSTC_WRAPPER", "sccache");
+    }
     if let Some(p) = port {
         c.env("PORT", p.to_string()).env("HOST", "127.0.0.1");
     }

@@ -645,11 +645,20 @@ fn node_plans(root: &Path, cfg: &Config, shared: &Path, port: u16) -> Result<Pla
     }
 
     let pm = pick_pm(root, cfg);
-    let mut run_args: Vec<String> = vec!["run".into(), script.clone()];
+    // "corepack" acts as pnpm via `corepack pnpm ...` (Node's built-in
+    // shim when pnpm itself is not installed).
+    let is_pnpm = pm == "pnpm" || pm == "corepack";
+    let prefix: Vec<String> = if pm == "corepack" {
+        vec!["pnpm".into()]
+    } else {
+        Vec::new()
+    };
+    let mut run_args: Vec<String> = prefix.clone();
+    run_args.extend(["run".into(), script.clone()]);
 
     let is_vite = deps.iter().any(|d| d == "vite") || script_cmd.contains("vite");
     let is_next = deps.iter().any(|d| d == "next") && script_cmd.contains("next");
-    if pm == "npm" || pm == "pnpm" {
+    if pm == "npm" || is_pnpm {
         if is_vite {
             run_args.extend([
                 "--".into(),
@@ -664,8 +673,9 @@ fn node_plans(root: &Path, cfg: &Config, shared: &Path, port: u16) -> Result<Pla
         }
     }
 
-    let mut install_args: Vec<String> = vec!["install".into()];
-    if pm == "pnpm" {
+    let mut install_args: Vec<String> = prefix;
+    install_args.push("install".into());
+    if is_pnpm {
         // One global content-addressable store shared by every project:
         // packages are downloaded once and hard-linked into each project.
         install_args.push("--store-dir".into());
@@ -699,6 +709,10 @@ fn pick_pm(root: &Path, cfg: &Config) -> String {
     // Prefer pnpm: its global store makes dependencies shared across projects.
     if exe_exists("pnpm") {
         return "pnpm".into();
+    }
+    // Node ships corepack, which can run pnpm without a global install.
+    if exe_exists("corepack") {
+        return "corepack".into();
     }
     "npm".into()
 }
@@ -735,25 +749,84 @@ fn python_plans(root: &Path, port: u16) -> Result<Plans, String> {
         args.push("--noreload".into());
     }
 
-    let install = if root.join("requirements.txt").is_file() {
-        Some(CmdSpec::Args(
-            py.into(),
-            vec![
-                "-m".into(),
-                "pip".into(),
-                "install".into(),
-                "-r".into(),
-                "requirements.txt".into(),
-            ],
-        ))
+    // Projects with declared dependencies get an isolated .venv so
+    // versions never clash between projects. Downloads still come from
+    // the shared pip cache — and with `uv` the installed files are
+    // hard-links into its global cache (downloaded AND stored once).
+    let has_reqs = root.join("requirements.txt").is_file();
+    let has_pyproject = root.join("pyproject.toml").is_file();
+    let venv = root.join(".venv");
+    let venv_py = if cfg!(windows) {
+        venv.join("Scripts").join("python.exe")
     } else {
+        venv.join("bin").join("python")
+    };
+    let venv_exists = venv_py.is_file();
+    let use_venv = has_reqs || has_pyproject || venv_exists;
+
+    if !use_venv {
+        return Ok(Plans {
+            install: None,
+            auto: InstallAuto::OncePerSession,
+            server: ServerPlan::Cmd(CmdSpec::Args(py.into(), args)),
+            env: Vec::new(),
+        });
+    }
+
+    let has_uv = exe_exists("uv");
+    let req_arg: Vec<String> = if has_reqs {
+        vec!["-r".into(), "requirements.txt".into()]
+    } else if has_uv {
+        vec!["-r".into(), "pyproject.toml".into()]
+    } else {
+        vec![".".into()]
+    };
+    let install = if !has_reqs && !has_pyproject {
         None
+    } else if venv_exists && !has_uv {
+        Some(CmdSpec::Args(
+            venv_py.to_string_lossy().to_string(),
+            [
+                vec!["-m".into(), "pip".into(), "install".into()],
+                req_arg.clone(),
+            ]
+            .concat(),
+        ))
+    } else if venv_exists {
+        Some(CmdSpec::Args(
+            "uv".into(),
+            [
+                vec![
+                    "pip".into(),
+                    "install".into(),
+                    "--python".into(),
+                    ".venv".into(),
+                ],
+                req_arg.clone(),
+            ]
+            .concat(),
+        ))
+    } else if has_uv {
+        Some(CmdSpec::Shell(format!(
+            "uv venv .venv && uv pip install --python .venv {}",
+            req_arg.join(" ")
+        )))
+    } else {
+        let rel = if cfg!(windows) {
+            ".venv\\Scripts\\python.exe"
+        } else {
+            ".venv/bin/python"
+        };
+        Some(CmdSpec::Shell(format!(
+            "{py} -m venv .venv && {rel} -m pip install {}",
+            req_arg.join(" ")
+        )))
     };
 
     Ok(Plans {
         install,
         auto: InstallAuto::OncePerSession,
-        server: ServerPlan::Cmd(CmdSpec::Args(py.into(), args)),
+        server: ServerPlan::Cmd(CmdSpec::Args(venv_py.to_string_lossy().to_string(), args)),
         env: Vec::new(),
     })
 }
@@ -1271,6 +1344,27 @@ mod tests {
         assert_eq!(names, ["node_modules", "target"]);
         assert!(dir.join("src/main.js").is_file());
         assert!(!dir.join("node_modules").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn python_plans_use_venv_with_requirements() {
+        let (dir, plans) = plans_of(&[("requirements.txt", "flask"), ("app.py", "")]);
+        let (prog, _) = server_args(&plans);
+        assert!(
+            prog.contains(".venv"),
+            "server python should be venv: {prog}"
+        );
+        assert!(plans.install.is_some());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn python_plans_plain_without_deps() {
+        let (dir, plans) = plans_of(&[("main.py", "")]);
+        let (prog, args) = server_args(&plans);
+        assert!(!prog.contains(".venv"), "no venv without deps: {prog}");
+        assert_eq!(args, ["main.py"]);
+        assert!(plans.install.is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
