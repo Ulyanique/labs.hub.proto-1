@@ -104,7 +104,7 @@ enum DiskSort {
 }
 
 /// UI intents collected during rendering, executed afterwards.
-enum Action {
+pub(crate) enum Action {
     CardClicked(String),
     Run(String),
     Stop(String),
