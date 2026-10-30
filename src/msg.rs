@@ -7,6 +7,13 @@ pub enum Msg {
     Scanned(Vec<Project>),
     Repos(Result<Vec<RepoInfo>, String>),
     SyncDone,
+    /// Sync check-pass progress (copies checked so far / total).
+    SyncProgress {
+        done: usize,
+        total: usize,
+    },
+    /// A lazy cloud-preview batch finished; pump the next one.
+    CloudPreviewBatchDone,
     CloneStarted(String),
     Cloned {
         key: String,

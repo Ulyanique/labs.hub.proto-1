@@ -170,6 +170,9 @@ pub struct App {
     measuring: HashSet<String>,
     /// Cloud repos whose README preview fetch was attempted this session.
     cloud_preview_tried: HashSet<String>,
+    /// Cloud cards currently on screen waiting for a README preview.
+    cloud_preview_queue: std::collections::VecDeque<(String, crate::github::RepoInfo)>,
+    cloud_preview_busy: bool,
     /// Measured shared-cache sizes for Settings (label, bytes).
     cache_sizes: Vec<(String, u64)>,
     /// Settings → Диагностика: last environment probe results.
@@ -241,6 +244,8 @@ pub struct App {
     note_edit: Option<(String, String)>,
     /// Gallery triage-status filter (None = any status).
     status_filter: Option<&'static str>,
+    /// (checked, total) of the running sync check pass, if any.
+    sync_progress: Option<(usize, usize)>,
     started: bool,
     /// CI screenshot mode (`--screenshot <path> --frames N`).
     shot: Option<Shot>,
@@ -285,6 +290,8 @@ impl App {
             dir_sizes: HashMap::new(),
             measuring: HashSet::new(),
             cloud_preview_tried: HashSet::new(),
+            cloud_preview_queue: Default::default(),
+            cloud_preview_busy: false,
             cache_sizes: Vec::new(),
             diag: None,
             diag_busy: false,
@@ -332,6 +339,7 @@ impl App {
             kind_filter: None,
             note_edit: None,
             status_filter: None,
+            sync_progress: None,
             started: false,
             shot: None,
         }
@@ -476,6 +484,7 @@ impl App {
         }
         self.syncing = true;
         self.last_sync = Instant::now();
+        self.sync_progress = None;
         let cfg = self.cfg.clone();
         self.spawn(move |tx, ctx| {
             let git = Git::new(&cfg.token);
@@ -546,12 +555,16 @@ impl App {
                     let ctxc = ctx.clone();
                     let force = cfg.force_sync;
                     let auto_update = cfg.auto_update;
+                    let total = checks.len();
+                    let done_counter = std::sync::atomic::AtomicUsize::new(0);
                     par_for_each(&checks, 4, |(id, path)| {
                         let out = if auto_update {
                             git.sync_repo(path, force)
                         } else {
                             git.fetch_state(path)
                         };
+                        let n = done_counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+                        send(&txc, &ctxc, Msg::SyncProgress { done: n, total });
                         send(
                             &txc,
                             &ctxc,
@@ -1003,35 +1016,45 @@ impl App {
     /// Fetch README-based previews for cloud cards (no clone needed).
     /// Results are cached in the previews dir; repos without a usable
     /// image get a ".none" marker so we don't re-ask GitHub for a week.
-    fn start_cloud_previews(&mut self) {
-        if self.cfg.token.is_empty() {
+    /// Queue a README-preview fetch for one cloud project whose
+    /// card is on screen. Lazy on purpose: with hundreds of cloud
+    /// repos, nothing downloads for cards nobody scrolls to.
+    fn ensure_cloud_preview(&mut self, id: &str) {
+        if self.cfg.token.is_empty() || self.cloud_preview_tried.contains(id) {
             return;
         }
-        let dir = crate::config::previews_dir();
+        let Some(p) = self.project(id) else { return };
+        if p.is_local() || p.preview_path.is_some() {
+            return;
+        }
+        let Some(repo) = p.repo.clone() else { return };
+        self.cloud_preview_tried.insert(id.to_string());
+        // A fresh ".none" marker means "no usable image recently".
+        let marker = crate::config::previews_dir().join(format!("{}.none", slug(id)));
         let week_ago = std::time::SystemTime::now()
             .checked_sub(std::time::Duration::from_secs(7 * 86_400))
             .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
-        let mut todo: Vec<(String, crate::github::RepoInfo)> = Vec::new();
-        for p in &self.projects {
-            if p.is_local() || p.preview_path.is_some() || self.cloud_preview_tried.contains(&p.id)
-            {
-                continue;
-            }
-            let Some(repo) = &p.repo else { continue };
-            let marker = dir.join(format!("{}.none", slug(&p.id)));
-            let fresh_marker = std::fs::metadata(&marker)
-                .and_then(|m| m.modified())
-                .map(|m| m > week_ago)
-                .unwrap_or(false);
-            if fresh_marker {
-                continue;
-            }
-            self.cloud_preview_tried.insert(p.id.clone());
-            todo.push((p.id.clone(), repo.clone()));
-        }
-        if todo.is_empty() {
+        let fresh_marker = std::fs::metadata(&marker)
+            .and_then(|m| m.modified())
+            .map(|m| m > week_ago)
+            .unwrap_or(false);
+        if fresh_marker {
             return;
         }
+        self.cloud_preview_queue.push_back((id.to_string(), repo));
+        self.pump_cloud_previews();
+    }
+
+    /// Run the next queued preview batch in the background (one
+    /// batch at a time; Msg::CloudPreviewBatchDone pumps further).
+    fn pump_cloud_previews(&mut self) {
+        if self.cloud_preview_busy || self.cloud_preview_queue.is_empty() {
+            return;
+        }
+        self.cloud_preview_busy = true;
+        let take = self.cloud_preview_queue.len().min(8);
+        let todo: Vec<(String, crate::github::RepoInfo)> =
+            self.cloud_preview_queue.drain(..take).collect();
         let token = self.cfg.token.clone();
         self.spawn(move |tx, ctx| {
             let txc = tx.clone();
@@ -1082,6 +1105,7 @@ impl App {
                     }
                 }
             });
+            send(&tx, &ctx, Msg::CloudPreviewBatchDone);
         });
     }
 
@@ -2146,7 +2170,6 @@ impl App {
                     self.last_sync_private = Some(repos.iter().filter(|r| r.private).count());
                     self.merge_repos(repos);
                     self.maybe_private_hint();
-                    self.start_cloud_previews();
                 }
                 Msg::Repos(Err(e)) => self.toast(e),
                 Msg::UpdateChecked(res) => {
@@ -2225,8 +2248,12 @@ impl App {
                         }
                     }
                 }
+                Msg::SyncProgress { done, total } => {
+                    self.sync_progress = Some((done, total));
+                }
                 Msg::SyncDone => {
                     self.syncing = false;
+                    self.sync_progress = None;
                     self.last_sync_ok_ts = Some(
                         std::time::SystemTime::now()
                             .duration_since(std::time::UNIX_EPOCH)
@@ -2496,6 +2523,10 @@ impl App {
                     if self.compare_pair.as_ref() == Some(&(a, b)) {
                         self.compare_lines = Some(result);
                     }
+                }
+                Msg::CloudPreviewBatchDone => {
+                    self.cloud_preview_busy = false;
+                    self.pump_cloud_previews();
                 }
                 Msg::DiagReady(tools) => {
                     self.diag = Some(tools);
@@ -2986,9 +3017,12 @@ impl App {
                         open_settings = true;
                     }
                     let sync_label = if self.syncing {
-                        "Обновление…"
+                        match self.sync_progress {
+                            Some((d, t)) if t > 1 => format!("Обновление… {d}/{t}"),
+                            _ => "Обновление…".to_string(),
+                        }
                     } else {
-                        "Обновить"
+                        "Обновить".to_string()
                     };
                     let sync_hint = match self.last_sync_ok_ts {
                         Some(ts) => {
@@ -3330,19 +3364,34 @@ impl App {
                     });
                     return;
                 }
-                egui::ScrollArea::vertical()
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        ui.add_space(14.0);
-                        if self.cfg.view_list {
-                            for (base, rep, copies) in &visible {
+                ui.add_space(14.0);
+                // Virtualized in both views (show_rows): only rows
+                // inside the viewport are laid out, so hundreds of
+                // groups stay cheap — and cloud previews fetch only
+                // for cards that actually scroll into view. Row gaps
+                // come from item_spacing, as show_rows expects.
+                if self.cfg.view_list {
+                    ui.spacing_mut().item_spacing.y = 4.0;
+                    egui::ScrollArea::vertical()
+                        .auto_shrink([false, false])
+                        .show_rows(ui, 34.0, visible.len(), |ui, range| {
+                            for r in range {
+                                let (base, rep, copies) = &visible[r];
                                 self.row_ui(ui, *rep, base, *copies, actions);
                             }
-                        } else {
-                            let avail = ui.available_width();
-                            let cols =
-                                (((avail - 28.0) + GAP) / (CARD_W + GAP)).floor().max(1.0) as usize;
-                            for chunk in visible.chunks(cols) {
+                        });
+                } else {
+                    let avail = ui.available_width() - 16.0;
+                    let cols = (((avail - 28.0) + GAP) / (CARD_W + GAP)).floor().max(1.0) as usize;
+                    let rows = visible.len().div_ceil(cols);
+                    ui.spacing_mut().item_spacing.y = GAP;
+                    egui::ScrollArea::vertical()
+                        .auto_shrink([false, false])
+                        .show_rows(ui, CARD_H, rows, |ui, range| {
+                            for r in range {
+                                let start = r * cols;
+                                let end = ((r + 1) * cols).min(visible.len());
+                                let chunk = &visible[start..end];
                                 ui.horizontal(|ui| {
                                     ui.add_space(14.0);
                                     ui.spacing_mut().item_spacing.x = GAP;
@@ -3391,11 +3440,9 @@ impl App {
                                         );
                                     }
                                 });
-                                ui.add_space(GAP);
                             }
-                        }
-                        ui.add_space(8.0);
-                    });
+                        });
+                }
             });
     }
 
@@ -3471,7 +3518,6 @@ impl App {
                 row_paint(ui, p, info, actions);
             });
         });
-        ui.add_space(4.0);
     }
 
     /// Project page: the repository "folder" with one card per branch.
@@ -3932,6 +3978,7 @@ impl App {
     ) {
         let id = self.projects[idx].id.clone();
         self.ensure_preview(ui.ctx(), &id);
+        self.ensure_cloud_preview(&id);
         let tex = self.previews.get(&id).map(|t| (t.id(), t.size_vec2()));
         let running = self.running.contains_key(&id);
         let url = self.running.get(&id).and_then(|r| r.url());
