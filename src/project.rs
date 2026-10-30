@@ -282,8 +282,29 @@ pub fn scan_dir(dir: &Path, git: &Git) -> Vec<Project> {
         paths.push(p);
     }
     paths.sort();
-    for p in paths {
-        out.push(load_local(p, git));
+    // Loading a project runs several git processes; with hundreds of
+    // folders that is the slowest part of startup — fan out.
+    let workers = crate::util::worker_count().min(paths.len().max(1));
+    if workers <= 1 {
+        for p in paths {
+            out.push(load_local(p, git));
+        }
+        return out;
+    }
+    let chunk = paths.len().div_ceil(workers);
+    let parts: Vec<Vec<Project>> = std::thread::scope(|s| {
+        let mut handles = Vec::new();
+        for part in paths.chunks(chunk) {
+            handles.push(s.spawn(move || {
+                part.iter()
+                    .map(|p| load_local(p.clone(), git))
+                    .collect::<Vec<Project>>()
+            }));
+        }
+        handles.into_iter().filter_map(|h| h.join().ok()).collect()
+    });
+    for part in parts {
+        out.extend(part);
     }
     out
 }
@@ -1179,6 +1200,20 @@ mod tests {
             ("icon.svg", "<svg/>"),
         ]);
         assert_eq!(resolve_preview("labshub-unit-none-4", &dir), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn scan_dir_finds_folders_sorted() {
+        let dir = tmp_proj(&[
+            ("b-proj/package.json", "{}"),
+            ("a-proj/Cargo.toml", ""),
+            ("c-proj/index.html", ""),
+            (".hidden/whatever.txt", ""),
+        ]);
+        let git = Git::new("");
+        let got = scan_dir(&dir, &git);
+        let ids: Vec<&str> = got.iter().map(|p| p.id.as_str()).collect();
+        assert_eq!(ids, ["a-proj", "b-proj", "c-proj"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

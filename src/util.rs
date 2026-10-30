@@ -162,6 +162,39 @@ pub fn fuzzy_score(query: &str, text: &str) -> Option<i64> {
     Some(score)
 }
 
+/// Sensible background-worker count for I/O-heavy fan-out work.
+pub fn worker_count() -> usize {
+    std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4)
+        .clamp(1, 8)
+}
+
+/// Run `f` for every item, spread over up to `workers` scoped threads.
+/// Order of execution is unspecified; `f` must be safe to call
+/// concurrently (results are communicated by the caller).
+pub fn par_for_each<T, F>(items: &[T], workers: usize, f: F)
+where
+    T: Sync,
+    F: Fn(&T) + Sync,
+{
+    if items.is_empty() {
+        return;
+    }
+    let workers = workers.clamp(1, items.len());
+    if workers == 1 {
+        items.iter().for_each(&f);
+        return;
+    }
+    let chunk = items.len().div_ceil(workers);
+    std::thread::scope(|s| {
+        for part in items.chunks(chunk) {
+            let f = &f;
+            s.spawn(move || part.iter().for_each(f));
+        }
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -235,5 +268,17 @@ mod tests {
         let at_start = fuzzy_score("hu", "labs.hub").unwrap();
         let in_middle = fuzzy_score("hu", "xhub").unwrap();
         assert!(at_start > in_middle, "{at_start} vs {in_middle}");
+    }
+    #[test]
+    fn par_for_each_covers_all_items_once() {
+        use std::sync::atomic::{AtomicI64, Ordering};
+        let items: Vec<i64> = (0..100).collect();
+        let sum = AtomicI64::new(0);
+        par_for_each(&items, 4, |v| {
+            sum.fetch_add(*v, Ordering::Relaxed);
+        });
+        assert_eq!(sum.load(Ordering::Relaxed), 4950);
+        par_for_each(&items[0..0], 4, |_| panic!("no items expected"));
+        assert!(worker_count() >= 1);
     }
 }

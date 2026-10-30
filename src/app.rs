@@ -10,7 +10,7 @@ use crate::project::{
 use crate::runner::{
     build_command, free_port, new_log_buf, push_log, run_captured, spawn_server, LogBuf, Running,
 };
-use crate::util::{find_exe, slug};
+use crate::util::{find_exe, par_for_each, slug};
 use egui::{
     Align2, Color32, FontId, Pos2, Rect, RichText, Rounding, Sense, Stroke, TextureHandle, Vec2,
 };
@@ -337,47 +337,61 @@ impl App {
                 Ok(repos) => {
                     send(&tx, &ctx, Msg::Repos(Ok(repos.clone())));
                     if cfg.auto_clone {
-                        for repo in &repos {
-                            if !filter_match(&cfg.repo_filter, &repo.name) {
-                                continue;
-                            }
-                            let dest = dir.join(&repo.name);
-                            if dest.exists() {
-                                continue;
-                            }
+                        let todo: Vec<&RepoInfo> = repos
+                            .iter()
+                            .filter(|r| {
+                                filter_match(&cfg.repo_filter, &r.name)
+                                    && !dir.join(&r.name).exists()
+                            })
+                            .collect();
+                        for repo in &todo {
                             send(&tx, &ctx, Msg::CloneStarted(repo.name.clone()));
+                        }
+                        // A first sync over hundreds of repos is mostly
+                        // network wait — clone a few in parallel.
+                        let txc = tx.clone();
+                        let ctxc = ctx.clone();
+                        par_for_each(&todo, 3, |repo| {
+                            let dest = dir.join(&repo.name);
                             let result = git
                                 .clone_repo(&repo.clone_url, &dest)
                                 .map(|_| attach_repo(load_local(dest.clone(), &git), repo));
                             send(
-                                &tx,
-                                &ctx,
+                                &txc,
+                                &ctxc,
                                 Msg::Cloned {
                                     key: repo.name.clone(),
                                     result,
                                 },
                             );
-                        }
+                        });
                     }
                     let locals = scan_dir(&dir, &git);
-                    for lp in locals {
-                        if let Some(path) = &lp.path {
-                            if !Git::is_repo(path) {
-                                continue;
-                            }
-                            let out = git.sync_repo(path);
-                            send(
-                                &tx,
-                                &ctx,
-                                Msg::Checked {
-                                    id: lp.id.clone(),
-                                    updated: out.updated,
-                                    dirty: out.dirty,
-                                    branch: out.branch,
-                                },
-                            );
-                        }
-                    }
+                    let checks: Vec<(String, PathBuf)> = locals
+                        .iter()
+                        .filter_map(|lp| {
+                            lp.path
+                                .clone()
+                                .filter(|p| Git::is_repo(p))
+                                .map(|p| (lp.id.clone(), p))
+                        })
+                        .collect();
+                    // fetch + ff-check every local repo, a few at a time.
+                    let txc = tx.clone();
+                    let ctxc = ctx.clone();
+                    par_for_each(&checks, 4, |(id, path)| {
+                        let out = git.sync_repo(path);
+                        send(
+                            &txc,
+                            &ctxc,
+                            Msg::Checked {
+                                id: id.clone(),
+                                updated: out.updated,
+                                dirty: out.dirty,
+                                branch: out.branch,
+                            },
+                        );
+                    });
                 }
                 Err(e) => send(&tx, &ctx, Msg::Repos(Err(e))),
             }
