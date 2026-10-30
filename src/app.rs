@@ -48,6 +48,7 @@ enum Filter {
     Cloud,
     Dirty,
     Updates,
+    Hidden,
 }
 
 #[derive(PartialEq, Clone, Copy)]
@@ -92,6 +93,8 @@ enum Action {
     AskDelete(String),
     /// Pin/unpin a repository (by base name) to the top of the gallery.
     TogglePin(String),
+    /// Hide/show a repository (by base name) in the gallery.
+    ToggleHide(String),
 }
 
 pub struct App {
@@ -160,6 +163,9 @@ pub struct App {
     update_building: bool,
     log_target: Option<String>,
     confirm_delete: Option<String>,
+    /// «Очистить артефакты везде» in progress: (copies left, bytes
+    /// freed so far) — per-copy toasts are folded into one summary.
+    bulk_clean: Option<(usize, u64)>,
     toasts: Vec<(String, Instant)>,
     last_sync: Instant,
     syncing: bool,
@@ -239,6 +245,7 @@ impl App {
             update_building: false,
             log_target: None,
             confirm_delete: None,
+            bulk_clean: None,
             toasts: Vec::new(),
             last_sync: Instant::now(),
             syncing: false,
@@ -1055,6 +1062,22 @@ impl App {
         }
     }
 
+    fn toggle_hide(&mut self, base: &str) {
+        if let Some(pos) = self.cfg.hidden.iter().position(|h| h == base) {
+            self.cfg.hidden.remove(pos);
+            self.toast(format!("Снова в галерее: {base}"));
+        } else {
+            self.cfg.hidden.push(base.to_string());
+            if self.open_repo.as_deref() == Some(base) {
+                self.open_repo = None;
+            }
+            self.toast(format!(
+                "Скрыто из галереи: {base} (вернуть — фильтр «Скрытые»)"
+            ));
+        }
+        self.cfg.save();
+    }
+
     fn toggle_pin(&mut self, base: &str) {
         if let Some(pos) = self.cfg.pinned.iter().position(|b| b == base) {
             self.cfg.pinned.remove(pos);
@@ -1405,6 +1428,32 @@ impl App {
                 },
             );
         });
+    }
+
+    /// Clean build artifacts in every local copy that is not running
+    /// or busy. Per-copy results are folded into one summary toast.
+    fn do_clean_all_artifacts(&mut self) {
+        if self.bulk_clean.is_some() {
+            return;
+        }
+        let ids: Vec<String> = self
+            .projects
+            .iter()
+            .filter(|p| {
+                p.is_local()
+                    && !self.running.contains_key(&p.id)
+                    && !matches!(p.state, State::Busy(_))
+            })
+            .map(|p| p.id.clone())
+            .collect();
+        if ids.is_empty() {
+            self.toast("Нет локальных копий для очистки");
+            return;
+        }
+        self.bulk_clean = Some((ids.len(), 0));
+        for id in &ids {
+            self.do_clean_artifacts(id);
+        }
     }
 
     /// Branch selection from the card menu. Never mutates this folder's
@@ -1781,6 +1830,7 @@ impl App {
             }
             Action::AskDelete(id) => self.confirm_delete = Some(id),
             Action::TogglePin(base) => self.toggle_pin(&base),
+            Action::ToggleHide(base) => self.toggle_hide(&base),
         }
     }
 
@@ -2006,7 +2056,18 @@ impl App {
                 Msg::ArtifactsCleaned { id, freed, names } => {
                     self.installed_once.remove(&id);
                     self.dir_sizes.remove(&id);
-                    if names.is_empty() {
+                    if let Some((left, total)) = &mut self.bulk_clean {
+                        *total += freed;
+                        *left = left.saturating_sub(1);
+                        if *left == 0 {
+                            let total = *total;
+                            self.bulk_clean = None;
+                            self.toast(format!(
+                                "Артефакты очищены везде: освобождено {}",
+                                crate::util::human_size(total)
+                            ));
+                        }
+                    } else if names.is_empty() {
                         self.toast("Артефактов не найдено");
                     } else {
                         self.toast(format!(
@@ -2357,6 +2418,7 @@ impl App {
                 old.branch = np.branch;
                 old.repo_full_name = np.repo_full_name;
                 old.variant_of = np.variant_of;
+                old.upstream_gone = np.upstream_gone;
                 old.is_git = np.is_git;
                 old.name = np.name;
                 if old.preview_path != np.preview_path {
@@ -2413,6 +2475,7 @@ impl App {
                             branch: repo.default_branch.clone(),
                             dirty: false,
                             behind: 0,
+                            upstream_gone: false,
                             variant_of: None,
                             is_git: false,
                             hub: Default::default(),
@@ -2475,7 +2538,14 @@ impl App {
                     (Filter::Cloud, "Облачные"),
                     (Filter::Dirty, "С изменениями"),
                     (Filter::Updates, "Есть обновления"),
+                    (Filter::Hidden, "Скрытые"),
                 ] {
+                    if f == Filter::Hidden
+                        && self.cfg.hidden.is_empty()
+                        && self.filter != Filter::Hidden
+                    {
+                        continue;
+                    }
                     if ui.selectable_label(self.filter == f, label).clicked() {
                         self.filter = f;
                     }
@@ -2666,7 +2736,10 @@ impl App {
                     .iter()
                     .filter(|p| base_of_project(p) == *base)
                     .collect();
+                let is_hidden = self.cfg.hidden.iter().any(|h| h == base);
                 let f_ok = match self.filter {
+                    Filter::Hidden => is_hidden,
+                    _ if is_hidden => false,
                     Filter::All => true,
                     Filter::Running => members.iter().any(|p| self.running.contains_key(&p.id)),
                     Filter::Local => *copies > 0,
@@ -3301,6 +3374,21 @@ impl App {
         } else {
             None
         };
+        let base_self = base_of_project(&self.projects[idx]);
+        let hidden = self.cfg.hidden.iter().any(|h| h == &base_self);
+        let archived = self
+            .projects
+            .iter()
+            .filter(|q| base_of_project(q) == base_self)
+            .any(|q| q.repo.as_ref().is_some_and(|r| r.archived));
+        let gone = gone
+            || self.projects[idx].upstream_gone
+            || (enter.is_some()
+                && self
+                    .projects
+                    .iter()
+                    .filter(|q| base_of_project(q) == base_self)
+                    .any(|q| q.upstream_gone));
         let time = ui.ctx().input(|i| i.time);
 
         ui.push_id(&id, |ui| {
@@ -3320,6 +3408,8 @@ impl App {
                 behind,
                 behind_dirty,
                 failed_id: failed_id.as_deref(),
+                hidden,
+                archived,
                 time,
             };
             card_paint(ui, p, info, actions);
@@ -3497,6 +3587,7 @@ impl App {
 
         let mut close = false;
         let mut remeasure = false;
+        let mut clean_all = false;
         let mut sort_pick: Option<DiskSort> = None;
         let mut clean_bases: Vec<String> = Vec::new();
         let screen = ctx.screen_rect();
@@ -3545,6 +3636,13 @@ impl App {
                         ui.with_layout(
                             egui::Layout::right_to_left(egui::Align::Center),
                             |ui| {
+                                if ui
+                                    .button(RichText::new("Очистить артефакты везде").size(11.5))
+                                    .on_hover_text("Удалить артефакты сборки (node_modules, target, .venv…) во всех локальных копиях, кроме запущенных. Зависимости переустановятся при следующем запуске")
+                                    .clicked()
+                                {
+                                    clean_all = true;
+                                }
                                 if ui
                                     .button(RichText::new("Перемерить всё").size(11.5))
                                     .on_hover_text("Забыть измеренные размеры и замерить заново в фоне (например, после ручных удалений вне хаба)")
@@ -3643,6 +3741,9 @@ impl App {
         }
         if close {
             self.disk_open = false;
+        }
+        if clean_all {
+            self.do_clean_all_artifacts();
         }
         if remeasure {
             self.dir_sizes.clear();
@@ -4173,6 +4274,10 @@ struct CardInfo<'a> {
     /// the first failed copy of the group): red «ошибка» chip, a
     /// click on it opens that copy's log.
     failed_id: Option<&'a str>,
+    /// Repository hidden from the gallery (menu label flips).
+    hidden: bool,
+    /// Repository archived on GitHub (dimmed, «архив» in the sub-line).
+    archived: bool,
     time: f64,
 }
 
@@ -4327,7 +4432,11 @@ fn card_paint(ui: &mut egui::Ui, p: &Project, info: CardInfo, actions: &mut Vec<
         Align2::LEFT_TOP,
         name.as_str(),
         name_font,
-        if is_cloud { C_DIM } else { C_TEXT },
+        if is_cloud || info.archived {
+            C_DIM
+        } else {
+            C_TEXT
+        },
     );
     if !status_text.is_empty() {
         painter.text(
@@ -4372,6 +4481,9 @@ fn card_paint(ui: &mut egui::Ui, p: &Project, info: CardInfo, actions: &mut Vec<
     }
     if info.gone {
         sub.push_str("  ·  ветка удалена");
+    }
+    if info.archived {
+        sub.push_str("  ·  архив");
     }
     let sub_font = FontId::proportional(11.5);
     let sub = fit(painter, &sub, &sub_font, CARD_W - 42.0);
@@ -4651,6 +4763,15 @@ fn card_paint(ui: &mut egui::Ui, p: &Project, info: CardInfo, actions: &mut Vec<
         };
         if ui.button(pin_label).clicked() {
             actions.push(Action::TogglePin(base_of_project(p)));
+            ui.close_menu();
+        }
+        let hide_label = if info.hidden {
+            "Показать в галерее"
+        } else {
+            "Скрыть из галереи"
+        };
+        if ui.button(hide_label).clicked() {
+            actions.push(Action::ToggleHide(base_of_project(p)));
             ui.close_menu();
         }
 

@@ -62,6 +62,10 @@ pub struct Config {
     /// Repository base names pinned to the top of the gallery.
     #[serde(default)]
     pub pinned: Vec<String>,
+    /// Repository base names hidden from the gallery (see the
+    /// «Скрытые» filter to bring them back).
+    #[serde(default)]
+    pub hidden: Vec<String>,
     /// Run a branch/commit copy immediately after it is installed
     /// (created). Off by default: installing only prepares the copy.
     #[serde(default)]
@@ -104,6 +108,7 @@ impl Default for Config {
             resume_running: true,
             running_ids: Vec::new(),
             pinned: Vec::new(),
+            hidden: Vec::new(),
             run_after_install: false,
             window: None,
             recent_runs: Default::default(),

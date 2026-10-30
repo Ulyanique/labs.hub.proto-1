@@ -7,6 +7,9 @@ pub struct RepoInfo {
     pub full_name: String,
     #[serde(default)]
     pub private: bool,
+    /// Archived on GitHub (read-only) — dimmed in the gallery.
+    #[serde(default)]
+    pub archived: bool,
     pub language: Option<String>,
     pub description: Option<String>,
     pub default_branch: Option<String>,

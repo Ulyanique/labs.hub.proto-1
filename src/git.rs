@@ -220,6 +220,22 @@ impl Git {
         parse_gone_branches(&out)
     }
 
+    /// True when the current branch's upstream ref is gone (the
+    /// branch was deleted on the remote and `fetch --prune` dropped
+    /// its remote-tracking ref). Such copies are cleanup candidates.
+    pub fn upstream_gone(&self, dir: &Path) -> bool {
+        let Some(branch) = self.current_branch(dir) else {
+            return false;
+        };
+        let refname = format!("refs/heads/{branch}");
+        self.run(
+            Some(dir),
+            &["for-each-ref", "--format=%(upstream:track)", &refname],
+        )
+        .map(|s| s.contains("[gone]"))
+        .unwrap_or(false)
+    }
+
     pub fn worktree_add(&self, dir: &Path, dest: &Path, branch: &str) -> Result<(), String> {
         let dest_s = crate::util::git_path_string(dest);
         self.run(Some(dir), &["worktree", "add", &dest_s, branch])
@@ -505,6 +521,11 @@ mod tests {
         // Idempotent afterwards.
         let out = git.sync_repo(&clone, true);
         assert!(!out.updated && !out.discarded && !out.dirty);
+        // Upstream-gone detection: alive now, gone once the
+        // remote-tracking ref disappears (branch deleted remotely).
+        assert!(!git.upstream_gone(&clone));
+        git_in(&clone, &["update-ref", "-d", "refs/remotes/origin/main"]);
+        assert!(git.upstream_gone(&clone));
         let _ = std::fs::remove_dir_all(&base);
     }
 }

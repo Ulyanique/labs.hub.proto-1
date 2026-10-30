@@ -89,6 +89,9 @@ pub struct Project {
     /// Commits the upstream has that this copy lacks ("update
     /// available" badge). Refreshed by every sync/pull check.
     pub behind: usize,
+    /// This copy's branch was deleted on the remote (upstream gone
+    /// after fetch --prune). Computed at scan time.
+    pub upstream_gone: bool,
     /// Some(base folder name) if this folder is a "name@branch" variant.
     pub variant_of: Option<String>,
     pub is_git: bool,
@@ -376,6 +379,7 @@ pub fn load_local(path: PathBuf, git: &Git) -> Project {
     };
     // From the last fetched refs — refreshed properly by the next sync.
     let behind = if is_git { git.behind_count(&path) } else { 0 };
+    let upstream_gone = is_git && git.upstream_gone(&path);
     let repo_full_name = if is_git {
         git.remote_url(&path).and_then(|u| parse_full_name(&u))
     } else {
@@ -396,6 +400,7 @@ pub fn load_local(path: PathBuf, git: &Git) -> Project {
         branch,
         dirty: false,
         behind,
+        upstream_gone,
         variant_of,
         is_git,
         hub,
@@ -1421,6 +1426,7 @@ mod tests {
             branch: None,
             dirty: false,
             behind: 0,
+            upstream_gone: false,
             variant_of: None,
             is_git: false,
             hub,
