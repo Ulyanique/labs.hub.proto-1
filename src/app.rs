@@ -440,7 +440,13 @@ impl App {
     }
 
     fn toast(&mut self, msg: impl Into<String>) {
-        self.toasts.push((msg.into(), Instant::now()));
+        let mut msg = msg.into();
+        // Toasts are a glance channel: cap monster texts (git
+        // errors) so they stay a few readable lines.
+        if msg.chars().count() > 300 {
+            msg = msg.chars().take(300).collect::<String>() + "…";
+        }
+        self.toasts.push((msg, Instant::now()));
         while self.toasts.len() > 5 {
             self.toasts.remove(0);
         }
@@ -6207,16 +6213,20 @@ impl App {
         if self.toasts.is_empty() {
             return;
         }
+        // Explicit column width: without it the auto-sized Area
+        // collapses wrapping labels to their longest word.
+        let w = dialog_w(ctx, 380.0);
         egui::Area::new(egui::Id::new("toasts"))
-            .anchor(Align2::LEFT_BOTTOM, Vec2::new(14.0, -14.0))
+            .anchor(Align2::LEFT_BOTTOM, Vec2::new(14.0, -34.0))
             .order(egui::Order::Foreground)
             .interactable(false)
             .show(ctx, |ui| {
+                ui.set_max_width(w);
                 for (msg, _) in &self.toasts {
                     egui::Frame::none()
-                        .fill(Color32::from_rgb(28, 29, 35))
-                        .rounding(Rounding::same(6.0))
-                        .stroke(Stroke::new(1.0, C_BORDER))
+                        .fill(C_CARD_HOVER)
+                        .rounding(Rounding::same(2.0))
+                        .stroke(Stroke::new(1.0, C_BORDER_HOVER))
                         .inner_margin(egui::Margin::symmetric(10 as _, 6 as _))
                         .show(ui, |ui| {
                             ui.label(RichText::new(msg.as_str()).size(12.5).color(C_TEXT));
