@@ -56,6 +56,9 @@ pub fn find_repo_root_upwards(start: &Path) -> Option<PathBuf> {
 }
 
 /// PowerShell updater: wait for the old process, swap exe, relaunch.
+/// (`test` keeps both script builders compiled everywhere: they are
+/// pure string functions and their tests run on any platform.)
+#[cfg(any(windows, test))]
 pub fn windows_update_script(wait_pid: u32, src: &Path, dst: &Path) -> String {
     let src = src.to_string_lossy().replace('"', "");
     let dst = dst.to_string_lossy().replace('"', "");
@@ -68,6 +71,7 @@ pub fn windows_update_script(wait_pid: u32, src: &Path, dst: &Path) -> String {
 }
 
 /// POSIX updater: same dance with kill -0 + cp.
+#[cfg(any(not(windows), test))]
 pub fn unix_update_script(wait_pid: u32, src: &Path, dst: &Path) -> String {
     let src = src.to_string_lossy();
     let dst = dst.to_string_lossy();
