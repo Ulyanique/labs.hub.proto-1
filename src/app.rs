@@ -96,6 +96,8 @@ pub struct App {
     /// project id → measured folder size in bytes.
     dir_sizes: HashMap<String, u64>,
     measuring: HashSet<String>,
+    /// Cloud repos whose README preview fetch was attempted this session.
+    cloud_preview_tried: HashSet<String>,
     search: String,
     filter: Filter,
     settings_open: bool,
@@ -165,6 +167,7 @@ impl App {
             commits_loading: HashSet::new(),
             dir_sizes: HashMap::new(),
             measuring: HashSet::new(),
+            cloud_preview_tried: HashSet::new(),
             search: String::new(),
             filter: Filter::All,
             settings_open: first_run,
@@ -818,6 +821,91 @@ impl App {
         });
     }
 
+    /// Fetch README-based previews for cloud cards (no clone needed).
+    /// Results are cached in the previews dir; repos without a usable
+    /// image get a ".none" marker so we don't re-ask GitHub for a week.
+    fn start_cloud_previews(&mut self) {
+        if self.cfg.token.is_empty() {
+            return;
+        }
+        let dir = crate::config::previews_dir();
+        let week_ago = std::time::SystemTime::now()
+            .checked_sub(std::time::Duration::from_secs(7 * 86_400))
+            .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+        let mut todo: Vec<(String, crate::github::RepoInfo)> = Vec::new();
+        for p in &self.projects {
+            if p.is_local() || p.preview_path.is_some() || self.cloud_preview_tried.contains(&p.id)
+            {
+                continue;
+            }
+            let Some(repo) = &p.repo else { continue };
+            let marker = dir.join(format!("{}.none", slug(&p.id)));
+            let fresh_marker = std::fs::metadata(&marker)
+                .and_then(|m| m.modified())
+                .map(|m| m > week_ago)
+                .unwrap_or(false);
+            if fresh_marker {
+                continue;
+            }
+            self.cloud_preview_tried.insert(p.id.clone());
+            todo.push((p.id.clone(), repo.clone()));
+        }
+        if todo.is_empty() {
+            return;
+        }
+        let token = self.cfg.token.clone();
+        self.spawn(move |tx, ctx| {
+            let txc = tx.clone();
+            let ctxc = ctx.clone();
+            par_for_each(&todo, 2, |(id, repo)| {
+                let done = (|| -> Option<std::path::PathBuf> {
+                    let text = crate::github::fetch_readme_text(&token, &repo.full_name).ok()?;
+                    let branch = repo.default_branch.as_deref().unwrap_or("main");
+                    for target in crate::project::readme_image_targets(&text)
+                        .into_iter()
+                        .take(4)
+                    {
+                        let low = target.to_lowercase();
+                        let url = if low.starts_with("http://") || low.starts_with("https://") {
+                            target.clone()
+                        } else if low.starts_with("//") || low.starts_with("data:") {
+                            continue;
+                        } else {
+                            format!(
+                                "https://raw.githubusercontent.com/{}/{}/{}",
+                                repo.full_name,
+                                branch,
+                                target.trim_start_matches("./")
+                            )
+                        };
+                        let bytes = crate::github::download_bytes(&token, &url, 6 << 20).ok()?;
+                        let ext = crate::util::image_kind(&bytes)?;
+                        let path =
+                            crate::config::previews_dir().join(format!("{}.{ext}", slug(id)));
+                        std::fs::write(&path, &bytes).ok()?;
+                        return Some(path);
+                    }
+                    None
+                })();
+                match done {
+                    Some(path) => send(
+                        &txc,
+                        &ctxc,
+                        Msg::PreviewReady {
+                            id: id.clone(),
+                            path,
+                        },
+                    ),
+                    None => {
+                        let marker =
+                            crate::config::previews_dir().join(format!("{}.none", slug(id)));
+                        let _ = std::fs::write(&marker, b"");
+                    }
+                }
+            });
+        });
+    }
+
     fn do_measure_size(&mut self, id: &str) {
         if self.measuring.contains(id) || self.dir_sizes.contains_key(id) {
             return;
@@ -1167,6 +1255,7 @@ impl App {
                     self.last_sync_private = Some(repos.iter().filter(|r| r.private).count());
                     self.merge_repos(repos);
                     self.maybe_private_hint();
+                    self.start_cloud_previews();
                 }
                 Msg::Repos(Err(e)) => self.toast(e),
                 Msg::UpdateChecked(res) => {
@@ -1741,7 +1830,7 @@ impl App {
                                 .as_deref()
                                 .and_then(crate::util::parse_github_time),
                             state: State::Idle,
-                            preview_path: None,
+                            preview_path: crate::project::cached_preview(&repo.name),
                             repo: Some(repo),
                         });
                     }

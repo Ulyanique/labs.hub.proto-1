@@ -139,8 +139,8 @@ pub fn has_own_preview(root: &Path) -> bool {
 }
 
 /// Image targets referenced from a README, in order of appearance
-/// (markdown `![..](..)` and HTML `<img src=..>`), local files only.
-fn readme_image_candidates(text: &str) -> Vec<String> {
+/// (markdown `![..](..)` and HTML `<img src=..>`), remote included.
+pub fn readme_image_targets(text: &str) -> Vec<String> {
     let mut found: Vec<(usize, String)> = Vec::new();
     // Markdown images
     let mut from = 0;
@@ -188,18 +188,28 @@ fn readme_image_candidates(text: &str) -> Vec<String> {
         }
     }
     found.sort_by_key(|f| f.0);
-    found
-        .into_iter()
-        .map(|f| f.1)
-        .filter(|s| {
-            let low = s.to_lowercase();
-            !low.starts_with("http://")
-                && !low.starts_with("https://")
-                && !low.starts_with("//")
-                && !low.starts_with("data:")
-                && !s.starts_with('/')
-        })
-        .collect()
+    found.into_iter().map(|f| f.1).collect()
+}
+
+/// True for targets that point at a local file inside the repo.
+fn is_local_target(s: &str) -> bool {
+    let low = s.to_lowercase();
+    !low.starts_with("http://")
+        && !low.starts_with("https://")
+        && !low.starts_with("//")
+        && !low.starts_with("data:")
+        && !s.starts_with('/')
+}
+
+/// Cached auto/cloud preview for a project id, if present on disk.
+pub fn cached_preview(id: &str) -> Option<PathBuf> {
+    for ext in ["png", "jpg"] {
+        let p = previews_dir().join(format!("{}.{ext}", slug(id)));
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    None
 }
 
 /// First existing PNG/JPEG referenced from the project's README.
@@ -223,7 +233,10 @@ fn readme_preview(root: &Path) -> Option<PathBuf> {
         }
     }
     let text = text?;
-    for cand in readme_image_candidates(&text) {
+    for cand in readme_image_targets(&text)
+        .into_iter()
+        .filter(|s| is_local_target(s))
+    {
         let clean = cand
             .split(['#', '?'])
             .next()
@@ -256,11 +269,7 @@ pub fn resolve_preview(id: &str, root: &Path) -> Option<PathBuf> {
     if let Some(p) = readme_preview(root) {
         return Some(p);
     }
-    let cached = previews_dir().join(format!("{}.png", slug(id)));
-    if cached.is_file() {
-        return Some(cached);
-    }
-    None
+    cached_preview(id)
 }
 
 /// Rebuildable heavy folders a project can regenerate on demand.
@@ -1185,19 +1194,15 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
     #[test]
-    fn readme_image_candidates_parse() {
+    fn readme_image_targets_parse() {
         let md = "# Hi\n\n![shot](docs/screen.png)\n\ntext ![a](http://x/y.png) more\n<img src='assets/pic.jpg' width='100'>\n";
         assert_eq!(
-            readme_image_candidates(md),
-            ["docs/screen.png", "assets/pic.jpg"]
+            readme_image_targets(md),
+            ["docs/screen.png", "http://x/y.png", "assets/pic.jpg"]
         );
-        // Title part is stripped; remote-only yields nothing.
-        assert_eq!(
-            readme_image_candidates("![a](one.png \"title\")"),
-            ["one.png"]
-        );
-        assert!(readme_image_candidates("![a](https://img.shields.io/x.svg)").is_empty());
-        assert!(readme_image_candidates("no images at all").is_empty());
+        // Title part is stripped.
+        assert_eq!(readme_image_targets("![a](one.png \"title\")"), ["one.png"]);
+        assert!(readme_image_targets("no images at all").is_empty());
     }
 
     #[test]

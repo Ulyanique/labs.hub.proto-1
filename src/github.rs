@@ -160,6 +160,52 @@ pub fn fetch_latest_commit(
         .ok_or_else(|| "GitHub: в репозитории нет коммитов".to_string())
 }
 
+#[derive(Deserialize)]
+struct ReadmeInfo {
+    content: String,
+}
+
+/// The repo's README as text (for cloud-card preview extraction).
+pub fn fetch_readme_text(token: &str, full_name: &str) -> Result<String, String> {
+    let url = format!("https://api.github.com/repos/{full_name}/readme");
+    let resp = api_get(&url, token)?;
+    let info: ReadmeInfo = resp
+        .into_json()
+        .map_err(|e| format!("GitHub: не удалось прочитать README ({e})"))?;
+    let bytes = crate::util::base64_decode(&info.content)
+        .ok_or_else(|| "GitHub: битый base64 в README".to_string())?;
+    Ok(String::from_utf8_lossy(&bytes).to_string())
+}
+
+/// Download up to `max` bytes. The token is attached ONLY for GitHub
+/// hosts — README images may point anywhere, don't leak credentials.
+pub fn download_bytes(token: &str, url: &str, max: u64) -> Result<Vec<u8>, String> {
+    use std::io::Read;
+    let github_host = url
+        .split("://")
+        .nth(1)
+        .map(|rest| {
+            let host = rest.split('/').next().unwrap_or("");
+            host == "raw.githubusercontent.com"
+                || host == "api.github.com"
+                || host.ends_with(".githubusercontent.com")
+        })
+        .unwrap_or(false);
+    let mut req = ureq::get(url)
+        .set("User-Agent", "labs-hub")
+        .timeout(Duration::from_secs(20));
+    if github_host && !token.is_empty() {
+        req = req.set("Authorization", &format!("Bearer {token}"));
+    }
+    let resp = req.call().map_err(api_err)?;
+    let mut buf = Vec::new();
+    resp.into_reader()
+        .take(max)
+        .read_to_end(&mut buf)
+        .map_err(|e| format!("Загрузка картинки: {e}"))?;
+    Ok(buf)
+}
+
 /// Parse "owner/repo" out of a git remote URL (https or ssh).
 pub fn parse_full_name(remote: &str) -> Option<String> {
     let s = remote.trim().trim_end_matches(".git");
