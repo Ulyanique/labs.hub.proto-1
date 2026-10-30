@@ -1,0 +1,6 @@
+{
+  "name": "Pulse",
+  "description": "Живые метрики · Node.js",
+  "language": "Node.js",
+  "run": "node server.js"
+}

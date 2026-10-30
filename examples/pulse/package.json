@@ -1,0 +1,8 @@
+{
+  "name": "pulse-demo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Живые метрики · Node.js",
+  "scripts": { "dev": "node server.js", "start": "node server.js" },
+  "engines": { "node": ">=18" }
+}

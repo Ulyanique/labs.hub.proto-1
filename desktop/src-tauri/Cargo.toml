@@ -1,0 +1,17 @@
+[package]
+name = "labs-hub-desktop"
+version = "0.2.0"
+description = "Desktop shell for Labs Hub"
+edition = "2021"
+license = "MIT"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-shell = "2"
+
+[features]
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
