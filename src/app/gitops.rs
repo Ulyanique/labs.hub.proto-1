@@ -21,7 +21,7 @@ impl App {
             let result = if dest.exists() {
                 Ok(load_local(dest, &git))
             } else {
-                git.clone_repo(&repo.clone_url, &dest, cfg.partial_clone)
+                git.clone_repo(&repo.clone_url, &dest, want_partial_clone(&cfg, &repo))
                     .map(|_| load_local(dest, &git))
             };
             let result = result.map(|p| attach_repo(p, &repo));

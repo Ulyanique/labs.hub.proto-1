@@ -151,6 +151,9 @@ enum Action {
     SetStatus(String, &'static str),
     /// Run an extra hub.json command by index (build/test/…).
     RunExtra(String, usize),
+    /// Select a not-yet-downloaded branch card (anchor id, branch);
+    /// downloading itself needs the explicit button on the card.
+    SelectGhost(String, String),
 }
 
 pub struct App {
@@ -197,6 +200,10 @@ pub struct App {
     /// Copies whose in-flight install runs on pnpm (a failure gets
     /// one automatic npm retry, remembered per repository).
     install_pnpm: HashSet<String>,
+    /// Selected ghost branch card on the project page:
+    /// (anchor project id, branch). Selection alone downloads
+    /// nothing — the card's button does.
+    ghost_sel: Option<(String, String)>,
     /// Artifact autopilot already ran this session.
     auto_cleaned: bool,
     /// First-run wizard dialog state.
@@ -350,6 +357,7 @@ impl App {
             sizes_saved_at: Instant::now(),
             pending_reclone: None,
             install_pnpm: HashSet::new(),
+            ghost_sel: None,
             auto_cleaned: false,
             welcome_open: false,
             welcome_dir: String::new(),

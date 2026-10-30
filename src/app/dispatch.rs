@@ -110,6 +110,7 @@ impl App {
                 self.cfg.save();
             }
             Action::RunExtra(id, idx) => self.do_run_extra(&id, idx),
+            Action::SelectGhost(anchor, branch) => self.ghost_sel = Some((anchor, branch)),
             Action::EditNote(base) => {
                 let text = self.cfg.notes.get(&base).cloned().unwrap_or_default();
                 self.note_edit = Some((base, text));

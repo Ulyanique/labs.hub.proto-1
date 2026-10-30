@@ -54,14 +54,17 @@ pub(crate) struct CardInfo<'a> {
 }
 
 /// Card for a branch that has no local copy yet (project page).
-/// No preview — just the branch name; a click creates the copy
-/// (worktree) and runs it via the usual OpenBranch flow.
+/// No preview — just the branch name. A click only SELECTS the
+/// branch; downloading happens via the explicit button that
+/// appears on the selected card (nothing loads on a stray click).
 pub(crate) fn ghost_branch_card(
     ui: &mut egui::Ui,
     anchor_id: &str,
     branch: &str,
     cloud: bool,
     run_after: bool,
+    selected: bool,
+    size_hint: Option<&str>,
     actions: &mut Vec<Action>,
 ) {
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(CARD_W, CARD_H), Sense::click());
@@ -76,14 +79,10 @@ pub(crate) fn ghost_branch_card(
     painter.text(
         prev.center(),
         Align2::CENTER_CENTER,
-        if hovered {
-            if cloud {
-                "Скачать ветку"
-            } else if run_after {
-                "Установить и запустить"
-            } else {
-                "Установить копию"
-            }
+        if selected {
+            "выбрана"
+        } else if hovered {
+            "клик — выбрать ветку"
         } else {
             "не установлена"
         },
@@ -109,30 +108,79 @@ pub(crate) fn ghost_branch_card(
         name_font,
         C_DIM,
     );
+    let subline = if cloud {
+        match size_hint {
+            Some(s) => format!("ветка на GitHub · не скачан · размер ≈ {s}"),
+            None => "ветка на GitHub · репозиторий не скачан".to_string(),
+        }
+    } else {
+        "ветка · нет локальной копии".to_string()
+    };
     painter.text(
         Pos2::new(rect.left() + 26.0, prev.bottom() + 34.0),
         Align2::LEFT_TOP,
-        if cloud {
-            "ветка на GitHub · репозиторий не скачан"
-        } else {
-            "ветка · нет локальной копии"
-        },
+        subline.as_str(),
         FontId::proportional(11.5),
         C_DIM,
     );
 
+    // Downloads happen only on the explicit button below: a plain
+    // click merely selects the branch (and keeps the selection).
     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-    if resp.clicked() {
-        if cloud {
-            actions.push(Action::CloneBranch(
-                anchor_id.to_string(),
-                branch.to_string(),
-            ));
+    if resp.clicked() && !selected {
+        actions.push(Action::SelectGhost(
+            anchor_id.to_string(),
+            branch.to_string(),
+        ));
+    }
+    if selected {
+        painter.rect_stroke(rect, Rounding::ZERO, Stroke::new(1.0, C_BLUE));
+        let btn = Rect::from_min_max(
+            Pos2::new(rect.left() + 12.0, rect.bottom() - 41.0),
+            Pos2::new(rect.right() - 12.0, rect.bottom() - 13.0),
+        );
+        let bresp = ui.interact(
+            btn,
+            ui.id().with(("ghost_dl", anchor_id, branch)),
+            Sense::click(),
+        );
+        painter.rect_filled(
+            btn,
+            Rounding::ZERO,
+            if bresp.hovered() {
+                C_CARD_HOVER
+            } else {
+                C_CARD
+            },
+        );
+        painter.rect_stroke(btn, Rounding::ZERO, Stroke::new(1.0, C_BORDER_HOVER));
+        let label = if cloud {
+            "СКАЧАТЬ РЕПОЗИТОРИЙ И ВЕТКУ"
+        } else if run_after {
+            "СКАЧАТЬ КОПИЮ И ЗАПУСТИТЬ"
         } else {
-            actions.push(Action::OpenBranch(
-                anchor_id.to_string(),
-                branch.to_string(),
-            ));
+            "СКАЧАТЬ КОПИЮ ВЕТКИ"
+        };
+        painter.text(
+            btn.center(),
+            Align2::CENTER_CENTER,
+            label,
+            FontId::monospace(11.0),
+            C_TEXT,
+        );
+        let bresp = bresp.on_hover_cursor(egui::CursorIcon::PointingHand);
+        if bresp.clicked() {
+            if cloud {
+                actions.push(Action::CloneBranch(
+                    anchor_id.to_string(),
+                    branch.to_string(),
+                ));
+            } else {
+                actions.push(Action::OpenBranch(
+                    anchor_id.to_string(),
+                    branch.to_string(),
+                ));
+            }
         }
     }
 }

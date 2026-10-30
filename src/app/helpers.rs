@@ -75,3 +75,10 @@ pub(crate) fn send(tx: &Sender<Msg>, ctx: &egui::Context, m: Msg) {
     let _ = tx.send(m);
     ctx.request_repaint();
 }
+
+/// Clone lazily when the user opted into partial clones — or when
+/// the repo is huge (>500 MiB per GitHub), where a full clone is
+/// mostly waiting: blobs then fetch on demand.
+pub(crate) fn want_partial_clone(cfg: &Config, repo: &RepoInfo) -> bool {
+    cfg.partial_clone || repo.size > 500_000
+}

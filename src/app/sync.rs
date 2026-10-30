@@ -92,7 +92,7 @@ impl App {
                         par_for_each(&todo, 3, |repo| {
                             let dest = dir.join(&repo.name);
                             let result = git
-                                .clone_repo(&repo.clone_url, &dest, cfg.partial_clone)
+                                .clone_repo(&repo.clone_url, &dest, want_partial_clone(&cfg, repo))
                                 .map(|_| attach_repo(load_local(dest.clone(), &git), repo));
                             send(
                                 &txc,

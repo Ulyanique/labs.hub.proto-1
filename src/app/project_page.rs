@@ -268,11 +268,11 @@ impl App {
                 ui.horizontal(|ui| {
                     ui.add_space(14.0);
                     let subtitle = if !has_local {
-                        "Проект ещё не скачан: ветки показаны с GitHub. Клик по ветке скачает репозиторий и подготовит эту ветку."
+                        "Проект ещё не скачан: ветки показаны с GitHub. Клик выбирает ветку — скачивание только по кнопке «Скачать»."
                     } else if self.cfg.run_after_install {
-                        "Ветки: свежие сверху. Карточки с превью установлены; пустые — клик создаст копию рядом и запустит её."
+                        "Ветки: свежие сверху. Пустые карточки: клик выбирает ветку, скачивание — по кнопке «Скачать» (копия после установки запустится)."
                     } else {
-                        "Ветки: свежие сверху. Карточки с превью установлены; пустые — клик создаст копию рядом (без запуска)."
+                        "Ветки: свежие сверху. Пустые карточки: клик выбирает ветку, скачивание — по кнопке «Скачать» (без запуска)."
                     };
                     ui.label(RichText::new(subtitle).size(12.0).color(C_DIM));
                 });
@@ -326,15 +326,35 @@ impl App {
                                                     b,
                                                     false,
                                                     self.cfg.run_after_install,
+                                                    self.ghost_sel
+                                                        .as_ref()
+                                                        .is_some_and(|(ga, gb)| {
+                                                            ga == a && gb == b
+                                                        }),
+                                                    None,
                                                     actions,
                                                 );
                                             } else if let Some(cid) = &cloud_id {
+                                                let size_hint = self
+                                                    .project(cid)
+                                                    .and_then(|p| p.repo.as_ref())
+                                                    .map(|r| r.size)
+                                                    .filter(|kb| *kb > 0)
+                                                    .map(|kb| {
+                                                        crate::util::human_size(kb * 1024)
+                                                    });
                                                 ghost_branch_card(
                                                     ui,
                                                     cid,
                                                     b,
                                                     true,
                                                     self.cfg.run_after_install,
+                                                    self.ghost_sel
+                                                        .as_ref()
+                                                        .is_some_and(|(ga, gb)| {
+                                                            ga == cid && gb == b
+                                                        }),
+                                                    size_hint.as_deref(),
                                                     actions,
                                                 );
                                             }

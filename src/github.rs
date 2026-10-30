@@ -18,6 +18,10 @@ pub struct RepoInfo {
     /// ISO-8601 time of the last push (freshness for sorting/cards).
     #[serde(default)]
     pub pushed_at: Option<String>,
+    /// Repository size in KiB as reported by GitHub (0 = unknown):
+    /// shown before downloading and drives smart partial clones.
+    #[serde(default)]
+    pub size: u64,
 }
 
 fn api_err(e: ureq::Error) -> String {
@@ -441,6 +445,7 @@ mod tests {
                 clone_url: "u".into(),
                 html_url: "h".into(),
                 pushed_at: None,
+                size: 0,
             }],
         };
         let s = serde_json::to_string(&cache).unwrap();
