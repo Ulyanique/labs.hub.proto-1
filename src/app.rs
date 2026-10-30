@@ -48,7 +48,32 @@ enum Filter {
     Cloud,
     Dirty,
     Updates,
+    Stale,
     Hidden,
+}
+
+/// Gallery filter buttons in order, with their labels.
+const FILTERS: [(Filter, &str); 8] = [
+    (Filter::All, "Все"),
+    (Filter::Running, "Запущенные"),
+    (Filter::Local, "Локальные"),
+    (Filter::Cloud, "Облачные"),
+    (Filter::Dirty, "С изменениями"),
+    (Filter::Updates, "Есть обновления"),
+    (Filter::Stale, "Давно не трогали"),
+    (Filter::Hidden, "Скрытые"),
+];
+
+/// A repository group counts as stale when its newest known commit
+/// is older than this (and there is a known commit at all).
+const STALE_AFTER_SECS: i64 = 60 * 86_400;
+
+fn is_stale_group(members: &[&Project], now_ts: i64) -> bool {
+    members
+        .iter()
+        .filter_map(|p| p.last_commit_ts)
+        .max()
+        .is_some_and(|ts| now_ts - ts > STALE_AFTER_SECS)
 }
 
 /// One applied update for the «Что нового» digest (session-scoped).
@@ -1232,6 +1257,65 @@ impl App {
             self.cfg.stale_deps.retain(|s| s != id);
             self.cfg.save();
         }
+    }
+
+    /// Per-filter repository-group counts for the filter buttons,
+    /// mirroring the gallery predicate (search/stack excluded).
+    fn filter_counts(&self) -> Vec<usize> {
+        let now_ts = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        let mut counts = vec![0usize; FILTERS.len()];
+        for (base, _rep, copies) in self.repo_groups() {
+            let members: Vec<&Project> = self
+                .projects
+                .iter()
+                .filter(|p| base_of_project(p) == base)
+                .collect();
+            let is_hidden = self.cfg.hidden.iter().any(|h| h == &base);
+            for (i, (f, _)) in FILTERS.iter().enumerate() {
+                let ok = match f {
+                    Filter::Hidden => is_hidden,
+                    _ if is_hidden => false,
+                    Filter::All => true,
+                    Filter::Running => members.iter().any(|p| self.running.contains_key(&p.id)),
+                    Filter::Local => copies > 0,
+                    Filter::Cloud => copies == 0,
+                    Filter::Dirty => members.iter().any(|p| p.dirty),
+                    Filter::Updates => members.iter().any(|p| p.behind > 0),
+                    Filter::Stale => is_stale_group(&members, now_ts),
+                };
+                if ok {
+                    counts[i] += 1;
+                }
+            }
+        }
+        counts
+    }
+
+    /// Hide (or, in the «Скрытые» filter, unhide) every repository
+    /// visible under the current search + filters.
+    fn toggle_hide_visible(&mut self) {
+        let bases = self.visible_bases.clone();
+        if bases.is_empty() {
+            return;
+        }
+        let n = bases.len();
+        if self.filter == Filter::Hidden {
+            self.cfg.hidden.retain(|h| !bases.contains(h));
+            self.toast(format!("Возвращено в галерею репозиториев: {n}"));
+        } else {
+            for b in &bases {
+                if !self.cfg.hidden.contains(b) {
+                    self.cfg.hidden.push(b.clone());
+                }
+            }
+            self.toast(format!(
+                "Скрыто из галереи репозиториев: {n} (вернуть — фильтр «Скрытые»)"
+            ));
+        }
+        self.cfg.save();
     }
 
     fn toggle_hide(&mut self, base: &str) {
@@ -2738,6 +2822,7 @@ impl App {
         let mut open_settings = false;
         let mut flip_sort = false;
         let mut bulk_clone = false;
+        let mut hide_visible = false;
         let mut bulk_pull = false;
         let mut pull_behind = false;
         let mut open_disk = false;
@@ -2760,22 +2845,17 @@ impl App {
                         .desired_width(210.0),
                 );
                 ui.add_space(8.0);
-                for (f, label) in [
-                    (Filter::All, "Все"),
-                    (Filter::Running, "Запущенные"),
-                    (Filter::Local, "Локальные"),
-                    (Filter::Cloud, "Облачные"),
-                    (Filter::Dirty, "С изменениями"),
-                    (Filter::Updates, "Есть обновления"),
-                    (Filter::Hidden, "Скрытые"),
-                ] {
+                let fcounts = self.filter_counts();
+                for (i, (f, label)) in FILTERS.iter().enumerate() {
+                    let f = *f;
                     if f == Filter::Hidden
                         && self.cfg.hidden.is_empty()
                         && self.filter != Filter::Hidden
                     {
                         continue;
                     }
-                    if ui.selectable_label(self.filter == f, label).clicked() {
+                    let text = format!("{label} ({})", fcounts[i]);
+                    if ui.selectable_label(self.filter == f, text).clicked() {
                         self.filter = f;
                     }
                 }
@@ -2878,6 +2958,26 @@ impl App {
                             .clicked()
                         {
                             bulk_pull = true;
+                        }
+                        if !self.visible_bases.is_empty() {
+                            let (label, hint) = if self.filter == Filter::Hidden {
+                                (
+                                    "Вернуть видимые",
+                                    "Снова показать в галерее все видимые сейчас репозитории",
+                                )
+                            } else {
+                                (
+                                    "Скрыть видимые",
+                                    "Скрыть из галереи все видимые сейчас репозитории (по текущему поиску и фильтру). Вернуть — фильтр «Скрытые»",
+                                )
+                            };
+                            if ui
+                                .button(RichText::new(label).size(11.5))
+                                .on_hover_text(hint)
+                                .clicked()
+                            {
+                                hide_visible = true;
+                            }
                         }
                     }
                     if ui
@@ -2989,6 +3089,9 @@ impl App {
         if bulk_clone {
             self.bulk_clone_visible();
         }
+        if hide_visible {
+            self.toggle_hide_visible();
+        }
         if bulk_pull {
             self.bulk_pull_visible();
         }
@@ -3041,6 +3144,10 @@ impl App {
             return;
         }
         let q = self.search.trim().to_lowercase();
+        let now_ts = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
         // One card per repository; branch copies live on its page.
         let groups = self.repo_groups();
         let visible: Vec<(String, usize, usize)> = groups
@@ -3061,6 +3168,7 @@ impl App {
                     Filter::Cloud => *copies == 0,
                     Filter::Dirty => members.iter().any(|p| p.dirty),
                     Filter::Updates => members.iter().any(|p| p.behind > 0),
+                    Filter::Stale => is_stale_group(&members, now_ts),
                 };
                 let k_ok = match self.kind_filter {
                     None => true,
