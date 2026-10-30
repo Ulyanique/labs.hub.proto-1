@@ -338,6 +338,7 @@ impl App {
                 }
                 Msg::Installed { id, result } => match result {
                     Ok(()) => {
+                        self.install_pnpm.remove(&id);
                         self.installed_once.insert(id.clone());
                         self.failed_runs.remove(&id);
                         self.clear_deps_stale(&id);
@@ -350,12 +351,28 @@ impl App {
                         }
                     }
                     Err(e) => {
-                        self.run_after_install.remove(&id);
-                        self.failed_runs.insert(id.clone());
-                        self.set_state(&id, State::Error("Ошибка установки зависимостей".into()));
-                        let logs = self.log_buf(&id);
-                        push_log(&logs, format!("[labshub] Ошибка установки: {e}"));
-                        self.log_target = Some(id);
+                        // Smart fallback: a failed pnpm install gets
+                        // one automatic npm retry (strict pnpm layout
+                        // breaks some projects); the repo is then
+                        // remembered as npm-first in the config.
+                        let pnpm_failed = self.install_pnpm.remove(&id);
+                        if pnpm_failed && self.retry_install_with_npm(&id) {
+                            let logs = self.log_buf(&id);
+                            push_log(
+                                &logs,
+                                format!("[labshub] pnpm не справился ({e}) — пробую npm"),
+                            );
+                        } else {
+                            self.run_after_install.remove(&id);
+                            self.failed_runs.insert(id.clone());
+                            self.set_state(
+                                &id,
+                                State::Error("Ошибка установки зависимостей".into()),
+                            );
+                            let logs = self.log_buf(&id);
+                            push_log(&logs, format!("[labshub] Ошибка установки: {e}"));
+                            self.log_target = Some(id);
+                        }
                     }
                 },
                 Msg::CommandDone { id, label, result } => match result {

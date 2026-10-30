@@ -84,6 +84,19 @@ impl App {
     }
 
     pub(crate) fn start_install(&mut self, id: &str, spec: CmdSpec, path: PathBuf) {
+        // Remember pnpm-family installs: a failure gets one npm retry.
+        let pnpmish = match &spec {
+            CmdSpec::Args(exe, _) => exe == "pnpm" || exe == "corepack",
+            CmdSpec::Shell(s) => {
+                let s = s.trim_start();
+                s.starts_with("pnpm") || s.starts_with("corepack pnpm")
+            }
+        };
+        if pnpmish {
+            self.install_pnpm.insert(id.to_string());
+        } else {
+            self.install_pnpm.remove(id);
+        }
         self.set_state(id, State::Busy("Установка"));
         let logs = self.log_buf(id);
         push_log(&logs, "[labshub] Установка зависимостей…".to_string());
@@ -92,6 +105,45 @@ impl App {
             let result = run_captured(&spec, &path, &logs, &[]);
             send(&tx, &ctx, Msg::Installed { id: id2, result });
         });
+    }
+
+    /// Second attempt for a failed pnpm install: remember this repo
+    /// as npm-first (persisted) and immediately retry with npm.
+    /// Returns false when a retry makes no sense (custom install
+    /// command, not a Node project, already remembered, no spec).
+    pub(crate) fn retry_install_with_npm(&mut self, id: &str) -> bool {
+        let Some(p) = self.project(id) else {
+            return false;
+        };
+        if p.hub.install.is_some() || !matches!(p.kind, Kind::Node) {
+            return false;
+        }
+        let base = base_of_project(p);
+        if self.cfg.npm_fallback.contains(&base) {
+            return false;
+        }
+        let Some(path) = p.path.clone() else {
+            return false;
+        };
+        let mut cfg = self.cfg.clone();
+        cfg.package_manager = "npm".into();
+        cfg.pnpm_for_npm = false;
+        let Ok(plans) = build_plans(
+            p,
+            &cfg,
+            &crate::config::store_root(&self.cfg),
+            self.cfg.base_port,
+        ) else {
+            return false;
+        };
+        let Some(spec) = plans.install else {
+            return false;
+        };
+        self.cfg.npm_fallback.push(base);
+        self.cfg.save();
+        self.toast("pnpm не справился — пробую npm и запомню это для репозитория");
+        self.start_install(id, spec, path);
+        true
     }
 
     /// Run one extra hub.json command (build/test/lint…) with live

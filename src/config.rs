@@ -24,8 +24,10 @@ pub struct Config {
     /// Only show / clone repos whose name contains this substring (empty = all).
     #[serde(default)]
     pub repo_filter: String,
-    /// Clone newly discovered repos automatically.
-    #[serde(default = "yes")]
+    /// Clone newly discovered repos automatically during sync.
+    /// Off (default): downloads happen only on explicit request
+    /// (project-page button, bulk download, menus).
+    #[serde(default)]
     pub auto_clone: bool,
     /// Mirror mode: updates reset local copies to the exact GitHub
     /// state, discarding local tracked changes and local commits.
@@ -41,7 +43,7 @@ pub struct Config {
     pub auto_update: bool,
     /// After the first successful sync of a session, clean build
     /// artifacts from copies not launched in over 90 days.
-    #[serde(default)]
+    #[serde(default = "yes")]
     pub auto_clean_artifacts: bool,
     /// Clone with --filter=blob:none (faster; old blobs fetch lazily).
     #[serde(default)]
@@ -51,12 +53,16 @@ pub struct Config {
     pub welcomed: bool,
     /// Install npm-locked Node projects with pnpm too (hard-linked
     /// shared store instead of a full node_modules copy per project).
-    #[serde(default)]
+    #[serde(default = "yes")]
     pub pnpm_for_npm: bool,
     /// One CARGO_TARGET_DIR per Rust repo family: dependency rlibs
     /// compile once and are reused by every copy/variant.
-    #[serde(default)]
+    #[serde(default = "yes")]
     pub shared_rust_target: bool,
+    /// Repo bases where a pnpm install failed and npm took over
+    /// (learned automatically; npm-first from then on).
+    #[serde(default)]
+    pub npm_fallback: Vec<String>,
     /// Auto-fetch + fast-forward every N minutes (0 = off).
     #[serde(default = "def_interval")]
     pub update_interval_min: u32,
@@ -137,14 +143,15 @@ impl Default for Config {
             token: String::new(),
             projects_dir: default_projects_dir().to_string_lossy().to_string(),
             repo_filter: String::new(),
-            auto_clone: true,
+            auto_clone: false,
             force_sync: true,
             auto_update: true,
-            auto_clean_artifacts: false,
+            auto_clean_artifacts: true,
             partial_clone: false,
             welcomed: false,
-            pnpm_for_npm: false,
-            shared_rust_target: false,
+            pnpm_for_npm: true,
+            shared_rust_target: true,
+            npm_fallback: Vec::new(),
             update_interval_min: def_interval(),
             base_port: def_port(),
             package_manager: def_pm(),
@@ -365,5 +372,22 @@ mod store_tests {
         // A bare relative folder has no usable parent: fall back.
         let rel = std::path::Path::new("LabsHub");
         assert_eq!(store_root_for(rel), shared_dir());
+    }
+
+    #[test]
+    fn smart_defaults_are_on() {
+        let c = Config::default();
+        assert!(c.pnpm_for_npm);
+        assert!(c.shared_rust_target);
+        assert!(c.auto_clean_artifacts);
+        assert!(!c.auto_clone);
+        assert!(c.npm_fallback.is_empty());
+        // Fields missing from an old config.json take the same
+        // defaults (when the struct parses from an empty object).
+        if let Ok(parsed) = serde_json::from_str::<Config>("{}") {
+            assert!(parsed.pnpm_for_npm && parsed.shared_rust_target);
+            assert!(parsed.auto_clean_artifacts);
+            assert!(!parsed.auto_clone);
+        }
     }
 }

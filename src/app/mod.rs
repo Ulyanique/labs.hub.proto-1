@@ -194,6 +194,9 @@ pub struct App {
     /// Copy to re-clone right after its deletion lands (diagnostics
     /// «Скачать заново» repair for broken copies).
     pending_reclone: Option<String>,
+    /// Copies whose in-flight install runs on pnpm (a failure gets
+    /// one automatic npm retry, remembered per repository).
+    install_pnpm: HashSet<String>,
     /// Artifact autopilot already ran this session.
     auto_cleaned: bool,
     /// First-run wizard dialog state.
@@ -346,6 +349,7 @@ impl App {
             sizes_dirty: false,
             sizes_saved_at: Instant::now(),
             pending_reclone: None,
+            install_pnpm: HashSet::new(),
             auto_cleaned: false,
             welcome_open: false,
             welcome_dir: String::new(),

@@ -772,12 +772,7 @@ fn rust_plans(root: &Path, cfg: &Config, shared: &Path) -> Result<Plans, String>
         // the "@variant" suffix): dependency rlibs compile once and
         // are reused by the main copy and every branch/commit
         // variant, instead of each copy carrying its own target/.
-        let folder = root
-            .file_name()
-            .map(|s| s.to_string_lossy().to_string())
-            .unwrap_or_else(|| "repo".into());
-        let base = folder.split('@').next().unwrap_or("repo");
-        let target = shared.join("cargo-target").join(slug(base));
+        let target = shared.join("cargo-target").join(slug(&folder_base(root)));
         env.push((
             "CARGO_TARGET_DIR".into(),
             target.to_string_lossy().to_string(),
@@ -1114,9 +1109,23 @@ fn node_plans(root: &Path, cfg: &Config, shared: &Path, port: u16) -> Result<Pla
     })
 }
 
+/// Repository-group key of a copy folder: the part before the
+/// "@variant" suffix (main copies have no suffix).
+fn folder_base(root: &Path) -> String {
+    let folder = root
+        .file_name()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_else(|| "repo".into());
+    folder.split('@').next().unwrap_or("repo").to_string()
+}
+
 fn pick_pm(root: &Path, cfg: &Config) -> String {
     if cfg.package_manager != "auto" && !cfg.package_manager.is_empty() {
         return cfg.package_manager.clone();
+    }
+    // Learned the hard way: pnpm failed on this repo before.
+    if cfg.npm_fallback.iter().any(|b| *b == folder_base(root)) {
+        return "npm".into();
     }
     if root.join("pnpm-lock.yaml").exists() {
         return "pnpm".into();
@@ -1463,6 +1472,20 @@ mod tests {
 
     /// Create a unique temp dir with the given relative files.
     #[test]
+    fn pick_pm_respects_learned_npm_fallback() {
+        let dir = tmp_proj(&[("pnpm-lock.yaml", ""), ("package.json", "{}")]);
+        let mut cfg = Config::default();
+        assert_eq!(pick_pm(&dir, &cfg), "pnpm");
+        let base = dir.file_name().unwrap().to_string_lossy().to_string();
+        cfg.npm_fallback.push(base);
+        assert_eq!(pick_pm(&dir, &cfg), "npm");
+        // An explicit user choice still wins over the learned fallback.
+        cfg.package_manager = "pnpm".into();
+        assert_eq!(pick_pm(&dir, &cfg), "pnpm");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn pm_for_npm_lock_policy() {
         assert_eq!(pm_for_npm_lock(false, true, true), "npm");
         assert_eq!(pm_for_npm_lock(true, true, false), "pnpm");
@@ -1516,6 +1539,7 @@ mod tests {
         p.kind = Kind::Rust;
         let shared = std::path::Path::new("/s");
         let mut cfg = Config::default();
+        cfg.shared_rust_target = false;
         let plans = build_plans(&p, &cfg, shared, 4000).unwrap();
         assert!(plans.env.iter().all(|(k, _)| k != "CARGO_TARGET_DIR"));
         cfg.shared_rust_target = true;
