@@ -604,42 +604,154 @@ pub fn build_plans(p: &Project, cfg: &Config, shared: &Path, port: u16) -> Resul
     Ok(plans)
 }
 
-/// Rust: plain `cargo run` for a binary crate. For workspaces whose
-/// root has no binary of its own (virtual manifest, lib-only root —
-/// where bare `cargo run` dies with "a bin target must be
-/// available"), find the binary package via `cargo metadata` and
-/// run it with `-p`.
+/// Rust run plan, from most to least conventional layout:
+/// 1. binary in the root crate -> plain `cargo run`;
+/// 2. workspace whose root has no binary -> `cargo run -p <member>`
+///    (found via `cargo metadata`);
+/// 3. binary crate in a first-level subfolder that is NOT a workspace
+///    member (`desktop/`, `app/`, ...) -> `cargo run --manifest-path`;
+/// 4. metadata worked but there is no binary anywhere -> a friendly
+///    error instead of cargo's cryptic one;
+/// 5. metadata unavailable -> plain `cargo run`, cargo explains.
 fn rust_plans(root: &Path) -> Result<Plans, String> {
-    let manifest = std::fs::read_to_string(root.join("Cargo.toml")).unwrap_or_default();
-    let root_has_bin = root.join("src/main.rs").is_file()
-        || manifest.contains("[[bin]]")
-        || std::fs::read_dir(root.join("src/bin"))
-            .map(|mut d| d.next().is_some())
-            .unwrap_or(false);
-    let args: Vec<String> = if root_has_bin {
-        vec!["run".into()]
-    } else {
-        match cargo_bin_packages(root) {
-            Some(bins) if !bins.is_empty() => {
-                vec!["run".into(), "-p".into(), pick_bin_package(&bins, root)]
-            }
-            Some(_) => {
-                return Err(
-                    "В Rust-проекте нет бинарного таргета (только библиотека и/или воркспейс без бинарников). Задайте команду запуска в hub.json: {\"run\": \"...\"}"
-                        .to_string(),
-                )
-            }
-            // cargo/metadata unavailable: let cargo itself explain
-            // in the log panel.
-            None => vec!["run".into()],
-        }
-    };
+    let args = rust_run_args(root)?;
     Ok(Plans {
         install: None,
         auto: InstallAuto::No,
         server: ServerPlan::Cmd(CmdSpec::Args("cargo".into(), args)),
         env: Vec::new(),
     })
+}
+
+fn rust_run_args(root: &Path) -> Result<Vec<String>, String> {
+    if crate_has_bin(root) {
+        return Ok(vec!["run".into()]);
+    }
+    match cargo_bin_packages(root) {
+        Some(bins) if !bins.is_empty() => {
+            Ok(vec!["run".into(), "-p".into(), pick_bin_package(&bins, root)])
+        }
+        Some(_) => match subdir_bin_args(root) {
+            Some(args) => Ok(args),
+            None => Err(
+                "В Rust-проекте нет бинарного таргета (только библиотека и/или воркспейс без бинарников). Задайте команду запуска в hub.json: {\"run\": \"...\"}"
+                    .to_string(),
+            ),
+        },
+        None => Ok(subdir_bin_args(root).unwrap_or_else(|| vec!["run".into()])),
+    }
+}
+
+/// Does the crate in `dir` produce a binary (main.rs / [[bin]] /
+/// src/bin/*)? Cheap filesystem check, no cargo invocation.
+fn crate_has_bin(dir: &Path) -> bool {
+    let manifest = std::fs::read_to_string(dir.join("Cargo.toml")).unwrap_or_default();
+    dir.join("src/main.rs").is_file()
+        || manifest.contains("[[bin]]")
+        || std::fs::read_dir(dir.join("src/bin"))
+            .map(|mut d| d.next().is_some())
+            .unwrap_or(false)
+}
+
+/// `cargo run --manifest-path <sub>/Cargo.toml` for a first-level
+/// subfolder holding a binary crate outside the root workspace.
+fn subdir_bin_args(root: &Path) -> Option<Vec<String>> {
+    let pick = pick_subdir_bin(&find_subdir_bin_crates(root), root)?;
+    Some(vec![
+        "run".into(),
+        "--manifest-path".into(),
+        format!("{pick}/Cargo.toml"),
+    ])
+}
+
+/// First-level subfolders that are binary crates (sorted).
+fn find_subdir_bin_crates(root: &Path) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    if let Ok(rd) = std::fs::read_dir(root) {
+        for e in rd.flatten() {
+            let path = e.path();
+            if !path.is_dir() {
+                continue;
+            }
+            let name = e.file_name().to_string_lossy().to_string();
+            if name.starts_with('.') || name == "target" {
+                continue;
+            }
+            if path.join("Cargo.toml").is_file() && crate_has_bin(&path) {
+                out.push(name);
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+fn pick_subdir_bin(cands: &[String], root: &Path) -> Option<String> {
+    if cands.is_empty() {
+        return None;
+    }
+    if cands.len() == 1 {
+        return Some(cands[0].clone());
+    }
+    // A crate named like the project folder wins.
+    let folder = root
+        .file_name()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let base: String = folder
+        .split('@')
+        .next()
+        .unwrap_or("")
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    for c in cands {
+        let manifest = std::fs::read_to_string(root.join(c).join("Cargo.toml")).unwrap_or_default();
+        if let Some(name) = toml_package_name(&manifest) {
+            if name.replace('-', "_") == base {
+                return Some(c.clone());
+            }
+        }
+    }
+    // Then the conventional "the app lives here" folder names.
+    for pref in [
+        "desktop", "app", "gui", "client", "bin", "cli", "server", "web",
+    ] {
+        if let Some(c) = cands.iter().find(|c| c.eq_ignore_ascii_case(pref)) {
+            return Some(c.clone());
+        }
+    }
+    Some(cands[0].clone())
+}
+
+/// Minimal `[package] name = "..."` extraction (no toml crate).
+fn toml_package_name(manifest: &str) -> Option<String> {
+    let mut in_pkg = false;
+    for line in manifest.lines() {
+        let ln = line.trim();
+        if ln.starts_with('[') {
+            in_pkg = ln == "[package]";
+            continue;
+        }
+        if in_pkg && ln.starts_with("name") {
+            let (_, v) = ln.split_once('=')?;
+            let v = v.trim();
+            let q = v.chars().next().filter(|c| *c == '"' || *c == '\'')?;
+            let end = v[1..].find(q)?;
+            let name = &v[1..1 + end];
+            if !name.is_empty() {
+                return Some(name.to_string());
+            }
+            return None;
+        }
+    }
+    None
 }
 
 /// Workspace packages that produce a binary, per `cargo metadata`.
@@ -1525,5 +1637,62 @@ mod tests {
         ]}"#;
         assert_eq!(parse_bin_packages(json).unwrap(), ["desktop", "tool"]);
         assert!(parse_bin_packages(b"not json").is_none());
+    }
+    #[test]
+    fn rust_subdir_bin_outside_workspace() {
+        if !exe_exists("cargo") {
+            return;
+        }
+        // Root is a lib-only package; the binary lives in desktop/,
+        // which is NOT a workspace member (no [workspace] at all).
+        let (dir, plans) = plans_of(&[
+            (
+                "Cargo.toml",
+                "[package]\nname = \"core-lib\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+            ),
+            ("src/lib.rs", ""),
+            (
+                "desktop/Cargo.toml",
+                "[package]\nname = \"the-app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+            ),
+            ("desktop/src/main.rs", "fn main() {}"),
+        ]);
+        let (prog, args) = server_args(&plans);
+        assert_eq!(prog, "cargo");
+        assert_eq!(args, ["run", "--manifest-path", "desktop/Cargo.toml"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rust_subdir_scan_and_pick() {
+        let dir = tmp_proj(&[
+            ("bbb/Cargo.toml", "[package]\nname = \"b\"\n"),
+            ("bbb/src/main.rs", "fn main() {}"),
+            ("desktop/Cargo.toml", "[package]\nname = \"d\"\n"),
+            ("desktop/src/main.rs", "fn main() {}"),
+            ("core/Cargo.toml", "[package]\nname = \"c\"\n"),
+            ("core/src/lib.rs", ""),
+            ("target/Cargo.toml", "[package]\nname = \"t\"\n"),
+            ("target/src/main.rs", "fn main() {}"),
+            (".hidden/Cargo.toml", "[package]\nname = \"h\"\n"),
+            (".hidden/src/main.rs", "fn main() {}"),
+        ]);
+        let cands = find_subdir_bin_crates(&dir);
+        assert_eq!(cands, ["bbb", "desktop"]);
+        // "desktop" wins over plain alphabetical order.
+        assert_eq!(pick_subdir_bin(&cands, &dir).as_deref(), Some("desktop"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn toml_package_name_parse() {
+        let m = "[workspace]\n[package]\nname = \"portativ\"\nversion = \"0.2.0\"\n[dependencies]\nname = \"nope\"\n";
+        assert_eq!(toml_package_name(m).as_deref(), Some("portativ"));
+        assert_eq!(
+            toml_package_name("[package]\nname='sq'\n").as_deref(),
+            Some("sq")
+        );
+        assert!(toml_package_name("[workspace]\nmembers=[]\n").is_none());
+        assert!(toml_package_name("").is_none());
     }
 }
