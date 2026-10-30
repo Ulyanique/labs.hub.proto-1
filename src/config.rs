@@ -41,6 +41,17 @@ pub struct Config {
     /// ↓N badges; updates are applied manually (badge/counter click).
     #[serde(default = "yes")]
     pub auto_update: bool,
+    /// Rebuild + restart into a new Labs Hub version automatically
+    /// as soon as a newer commit is detected (the build itself
+    /// still waits for a quiet moment). Off: self-updates are
+    /// manual via Settings -> LABS HUB.
+    #[serde(default = "yes")]
+    pub auto_self_update: bool,
+    /// Commit whose self-update build already failed once: never
+    /// auto-retried (a newer commit unblocks; the manual button
+    /// always retries on demand).
+    #[serde(default)]
+    pub skip_update_sha: String,
     /// After the first successful sync of a session, clean build
     /// artifacts from copies not launched in over 90 days.
     #[serde(default = "yes")]
@@ -146,6 +157,8 @@ impl Default for Config {
             auto_clone: false,
             force_sync: true,
             auto_update: true,
+            auto_self_update: true,
+            skip_update_sha: String::new(),
             auto_clean_artifacts: true,
             partial_clone: false,
             welcomed: false,
@@ -380,6 +393,7 @@ mod store_tests {
         assert!(c.pnpm_for_npm);
         assert!(c.shared_rust_target);
         assert!(c.auto_clean_artifacts);
+        assert!(c.auto_self_update);
         assert!(!c.auto_clone);
         assert!(c.npm_fallback.is_empty());
         // Fields missing from an old config.json take the same
@@ -387,6 +401,7 @@ mod store_tests {
         if let Ok(parsed) = serde_json::from_str::<Config>("{}") {
             assert!(parsed.pnpm_for_npm && parsed.shared_rust_target);
             assert!(parsed.auto_clean_artifacts);
+            assert!(parsed.auto_self_update);
             assert!(!parsed.auto_clone);
         }
     }

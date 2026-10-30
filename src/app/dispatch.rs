@@ -169,13 +169,35 @@ impl App {
                     match res {
                         Ok(sha) => {
                             if crate::self_update::update_available(&sha) {
+                                let skipped = self.cfg.skip_update_sha == sha;
                                 self.update_status = Some(format!(
-                                    "Доступно обновление: коммит {} (у вас {})",
+                                    "Доступно обновление: коммит {} (у вас {}){}",
                                     crate::self_update::short(&sha),
-                                    crate::self_update::short(crate::self_update::current_commit())
+                                    crate::self_update::short(crate::self_update::current_commit()),
+                                    if skipped {
+                                        " · авто-сборка этого коммита уже падала — обновитесь вручную по кнопке"
+                                    } else {
+                                        ""
+                                    }
                                 ));
+                                // Automatic self-update: a new commit
+                                // queues the update right away (the
+                                // build still waits for a quiet moment).
+                                // A commit whose build already failed
+                                // once is never auto-retried.
+                                let auto = self.cfg.auto_self_update
+                                    && self.shot.is_none()
+                                    && !skipped
+                                    && !self.update_pending
+                                    && !self.update_building;
                                 self.update_latest = Some(sha);
-                                if !self.update_hint_shown {
+                                if auto {
+                                    self.update_hint_shown = true;
+                                    self.toast(
+                                        "Вышло обновление Labs Hub — обновляюсь автоматически (отключается в настройках)",
+                                    );
+                                    self.start_self_update();
+                                } else if !self.update_hint_shown {
                                     self.update_hint_shown = true;
                                     self.toast(
                                         "Доступно обновление Labs Hub — Настройки → LABS HUB",
@@ -213,11 +235,22 @@ impl App {
                                     .send_viewport_cmd(egui::ViewportCommand::Close);
                             }
                             Err(e) => {
+                                if let Some(sha) = self.update_latest.clone() {
+                                    self.cfg.skip_update_sha = sha;
+                                    self.cfg.save();
+                                }
                                 self.update_status = Some(e.clone());
                                 self.toast(format!("Обновление: {}", first_line(&e)));
                             }
                         },
                         Err(e) => {
+                            // Never auto-retry this commit: a broken
+                            // build would otherwise loop on every sync
+                            // (the manual button ignores the skip).
+                            if let Some(sha) = self.update_latest.clone() {
+                                self.cfg.skip_update_sha = sha;
+                                self.cfg.save();
+                            }
                             self.update_status = Some(format!("Обновление не удалось: {e}"));
                             self.toast("Обновление не удалось — подробности в логах");
                         }
