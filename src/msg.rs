@@ -26,10 +26,6 @@ pub enum Msg {
         id: String,
         branches: Vec<String>,
     },
-    CheckedOut {
-        id: String,
-        result: Result<String, String>,
-    },
     VariantCreated {
         source: String,
         result: Result<Project, String>,

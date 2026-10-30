@@ -4,8 +4,8 @@ use crate::github::RepoInfo;
 use crate::msg::Msg;
 use crate::preview;
 use crate::project::{
-    build_plans, detect, has_own_preview, load_local, resolve_preview, scan_dir, CmdSpec,
-    InstallAuto, Kind, Project, ServerPlan, State,
+    build_plans, has_own_preview, load_local, resolve_preview, scan_dir, CmdSpec, InstallAuto,
+    Kind, Project, ServerPlan, State,
 };
 use crate::runner::{
     build_command, free_port, new_log_buf, push_log, run_captured, spawn_server, LogBuf, Running,
@@ -62,8 +62,7 @@ enum Action {
     Pull(String),
     Install(String),
     LoadBranches(String),
-    Checkout(String, String),
-    Variant(String, String),
+    OpenBranch(String, String),
     RefreshPreview(String),
     ToggleLogs(String),
     AskDelete(String),
@@ -650,28 +649,40 @@ impl App {
         });
     }
 
-    fn do_checkout(&mut self, id: &str, branch: &str) {
-        if self
-            .project(id)
-            .map(|p| p.branch.as_deref() == Some(branch))
-            .unwrap_or(false)
-        {
-            return;
-        }
-        self.do_stop(id);
-        let path = match self.project(id).and_then(|p| p.path.clone()) {
-            Some(p) => p,
+    /// Branch selection from the card menu. Never mutates this folder's
+    /// working tree (no in-place checkout — local changes stay untouched):
+    /// the branch is opened as a sibling variant card that can run side
+    /// by side with this one and be deleted when no longer needed.
+    fn do_open_branch(&mut self, id: &str, branch: &str) {
+        let base_of = |p: &Project| p.variant_of.clone().or_else(|| p.folder_name());
+        // Already the branch of this folder: just run/show this card.
+        let (cur, base) = match self.project(id) {
+            Some(p) => (p.branch.as_deref() == Some(branch), base_of(p)),
             None => return,
         };
-        self.set_state(id, State::Busy("Переключение"));
-        let token = self.cfg.token.clone();
-        let id2 = id.to_string();
-        let br = branch.to_string();
-        self.spawn(move |tx, ctx| {
-            let git = Git::new(&token);
-            let result = git.switch(&path, &br).map(|_| br.clone());
-            send(&tx, &ctx, Msg::CheckedOut { id: id2, result });
+        if cur {
+            self.card_clicked(id);
+            return;
+        }
+        // A sibling card (the main copy or another variant) may already
+        // have this branch checked out: run/show that one instead of
+        // creating a redundant copy.
+        let sibling = base.and_then(|base| {
+            self.projects
+                .iter()
+                .find(|q| {
+                    q.id != id
+                        && q.branch.as_deref() == Some(branch)
+                        && base_of(q).as_deref() == Some(base.as_str())
+                })
+                .map(|q| q.id.clone())
         });
+        if let Some(sid) = sibling {
+            self.card_clicked(&sid);
+            return;
+        }
+        // Otherwise create the variant (it auto-starts when ready).
+        self.do_variant(id, branch);
     }
 
     fn do_variant(&mut self, id: &str, branch: &str) {
@@ -827,8 +838,7 @@ impl App {
             Action::Pull(id) => self.do_pull(&id),
             Action::Install(id) => self.do_install(&id),
             Action::LoadBranches(id) => self.load_branches(&id),
-            Action::Checkout(id, b) => self.do_checkout(&id, &b),
-            Action::Variant(id, b) => self.do_variant(&id, &b),
+            Action::OpenBranch(id, b) => self.do_open_branch(&id, &b),
             Action::RefreshPreview(id) => self.do_refresh_preview(&id),
             Action::ToggleLogs(id) => {
                 if self.log_target.as_deref() == Some(id.as_str()) {
@@ -952,30 +962,6 @@ impl App {
                     self.branches_loading.remove(&id);
                     self.branches.insert(id, branches);
                 }
-                Msg::CheckedOut { id, result } => match result {
-                    Ok(branch) => {
-                        let path = self.project(&id).and_then(|p| p.path.clone());
-                        if let Some(p) = self.project_mut(&id) {
-                            p.branch = Some(branch.clone());
-                            p.state = State::Idle;
-                            p.dirty = false;
-                        }
-                        if let Some(path) = path {
-                            let (k, hub) = detect(&path);
-                            if let Some(p) = self.project_mut(&id) {
-                                p.kind = k;
-                                p.hub = hub;
-                            }
-                        }
-                        self.previews.remove(&id);
-                        self.preview_tried.remove(&id);
-                        self.toast(format!("Ветка: {branch}"));
-                    }
-                    Err(e) => {
-                        self.set_state(&id, State::Idle);
-                        self.toast(format!("Не удалось переключить ветку: {}", first_line(&e)));
-                    }
-                },
                 Msg::VariantCreated { source, result } => {
                     if let Some(p) = self.project_mut(&source) {
                         if matches!(p.state, State::Busy(_)) {
@@ -984,9 +970,15 @@ impl App {
                     }
                     match result {
                         Ok(p) => {
+                            let nid = p.id.clone();
                             let n = p.name.clone();
                             self.upsert(p);
                             self.toast(format!("Создан вариант: {n}"));
+                            // Branch picks mean "get me this version":
+                            // start it right away (the original card
+                            // and its server stay untouched).
+                            let open = self.cfg.open_browser;
+                            self.do_run(&nid, open);
                         }
                         Err(e) => {
                             self.toast(format!("Не удалось создать вариант: {}", first_line(&e)))
@@ -1359,6 +1351,25 @@ impl App {
         let url = self.running.get(&id).and_then(|r| r.url());
         let port = self.running.get(&id).map(|r| r.port);
         let branches = self.branches.get(&id).cloned();
+        // Branches already present as sibling variant cards (same base
+        // folder) — used for the "· есть копия" marker in the branch menu.
+        let sibling_branches: Vec<String> = {
+            let this = &self.projects[idx];
+            let base = this
+                .variant_of
+                .clone()
+                .or_else(|| this.folder_name())
+                .unwrap_or_default();
+            self.projects
+                .iter()
+                .filter(|q| {
+                    q.id != id
+                        && (q.variant_of.as_deref() == Some(base.as_str())
+                            || q.folder_name().as_deref() == Some(base.as_str()))
+                })
+                .filter_map(|q| q.branch.clone())
+                .collect()
+        };
         let time = ui.ctx().input(|i| i.time);
 
         ui.push_id(&id, |ui| {
@@ -1369,6 +1380,7 @@ impl App {
                 url: url.as_deref(),
                 port,
                 branches: branches.as_deref(),
+                sibling_branches: &sibling_branches,
                 time,
             };
             card_paint(ui, p, info, actions);
@@ -1781,6 +1793,8 @@ struct CardInfo<'a> {
     url: Option<&'a str>,
     port: Option<u16>,
     branches: Option<&'a [String]>,
+    /// Branches that already have a sibling variant card on disk.
+    sibling_branches: &'a [String],
     time: f64,
 }
 
@@ -2045,7 +2059,13 @@ fn card_paint(ui: &mut egui::Ui, p: &Project, info: CardInfo, actions: &mut Vec<
             if p.is_git {
                 let cur = p.branch.clone().unwrap_or_else(|| "—".to_string());
                 ui.menu_button(format!("Ветка: {cur}"), |ui| {
-                    ui.set_min_width(190.0);
+                    ui.set_min_width(210.0);
+                    ui.label(
+                        RichText::new("Клик — открыть ветку вариантом рядом")
+                            .size(11.0)
+                            .color(C_DIM),
+                    );
+                    ui.separator();
                     match info.branches {
                         None => {
                             ui.label(RichText::new("Загрузка…").color(C_DIM));
@@ -2054,21 +2074,24 @@ fn card_paint(ui: &mut egui::Ui, p: &Project, info: CardInfo, actions: &mut Vec<
                             ui.label(RichText::new("Веток нет").color(C_DIM));
                         }
                         Some(list) => {
+                            // Newest first. » — checked out in this folder,
+                            // "· есть копия" — a sibling copy already exists.
+                            // Picking a branch never touches this folder's
+                            // files: it runs/creates the variant instead.
                             for b in list {
                                 let is_cur = p.branch.as_deref() == Some(b.as_str());
-                                let title = if is_cur { format!("» {b}") } else { b.clone() };
-                                ui.menu_button(title, |ui| {
-                                    ui.set_min_width(220.0);
-                                    if ui.button("Переключиться сюда").clicked() {
-                                        actions.push(Action::Checkout(id.clone(), b.clone()));
-                                        ui.close_menu();
-                                    }
-                                    if ui.button("Открыть как вариант (сравнить)").clicked()
-                                    {
-                                        actions.push(Action::Variant(id.clone(), b.clone()));
-                                        ui.close_menu();
-                                    }
-                                });
+                                let has_variant = info.sibling_branches.iter().any(|s| s == b);
+                                let title = if is_cur {
+                                    format!("» {b} — эта копия")
+                                } else if has_variant {
+                                    format!("{b} · есть копия")
+                                } else {
+                                    b.clone()
+                                };
+                                if ui.button(title).clicked() {
+                                    actions.push(Action::OpenBranch(id.clone(), b.clone()));
+                                    ui.close_menu();
+                                }
                             }
                         }
                     }

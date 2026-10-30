@@ -146,23 +146,21 @@ impl Git {
         self.run(Some(dir), &["switch", branch]).map(|_| ())
     }
 
-    /// All branches (local + remote), deduplicated, without the origin/ prefix.
+    /// All branches (local + remote), most recently committed first,
+    /// deduplicated, without the origin/ prefix.
     pub fn branches(&self, dir: &Path) -> Vec<String> {
         let out = self
-            .run(Some(dir), &["branch", "-a", "--format=%(refname:short)"])
+            .run(
+                Some(dir),
+                &[
+                    "branch",
+                    "-a",
+                    "--format=%(refname:short)",
+                    "--sort=-committerdate",
+                ],
+            )
             .unwrap_or_default();
-        let mut v: Vec<String> = Vec::new();
-        for line in out.lines() {
-            let s = line.trim();
-            if s.is_empty() || s == "origin/HEAD" || s.ends_with("/HEAD") {
-                continue;
-            }
-            let s = s.strip_prefix("origin/").unwrap_or(s).to_string();
-            if !v.contains(&s) {
-                v.push(s);
-            }
-        }
-        v
+        parse_branches(&out)
     }
 
     pub fn worktree_add(&self, dir: &Path, dest: &Path, branch: &str) -> Result<(), String> {
@@ -196,5 +194,43 @@ impl Git {
             dirty,
             updated,
         }
+    }
+}
+
+/// Parse `git branch -a --format=%(refname:short)` output (already sorted
+/// by recency): strip the remote prefix, drop HEAD pointers, keep the
+/// first (freshest) occurrence of each branch.
+fn parse_branches(out: &str) -> Vec<String> {
+    let mut v: Vec<String> = Vec::new();
+    for line in out.lines() {
+        let s = line.trim();
+        if s.is_empty() || s == "origin/HEAD" || s.ends_with("/HEAD") {
+            continue;
+        }
+        let s = s.strip_prefix("origin/").unwrap_or(s).to_string();
+        if !v.contains(&s) {
+            v.push(s);
+        }
+    }
+    v
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn branches_keep_order_and_dedupe() {
+        // Input is sorted newest-first by git; the remote twin of a local
+        // branch (and vice versa) must not create a duplicate.
+        let out = "feature/new\norigin/main\nmain\norigin/feature/new\nold\n";
+        assert_eq!(parse_branches(out), ["feature/new", "main", "old"]);
+    }
+
+    #[test]
+    fn branches_skip_head_and_blank_lines() {
+        let out = "\norigin/HEAD\nmain\nremotes/origin/HEAD\n";
+        assert_eq!(parse_branches(out), ["main"]);
+        assert!(parse_branches("").is_empty());
     }
 }
