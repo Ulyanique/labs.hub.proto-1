@@ -213,6 +213,12 @@ pub struct App {
     /// «Очистить артефакты везде» in progress: (copies left, bytes
     /// freed so far) — per-copy toasts are folded into one summary.
     bulk_clean: Option<(usize, u64)>,
+    /// Disk window: repo bases selected for bulk copy deletion.
+    disk_selected: HashSet<String>,
+    /// Disk window: bulk delete armed (awaiting confirmation click).
+    disk_delete_armed: bool,
+    /// Bulk copy deletion in progress: (copies left, total).
+    bulk_delete: Option<(usize, usize)>,
     toasts: Vec<(String, Instant)>,
     last_sync: Instant,
     syncing: bool,
@@ -319,6 +325,9 @@ impl App {
             log_target: None,
             confirm_delete: None,
             bulk_clean: None,
+            disk_selected: HashSet::new(),
+            disk_delete_armed: false,
+            bulk_delete: None,
             toasts: Vec::new(),
             last_sync: Instant::now(),
             syncing: false,
@@ -1744,6 +1753,103 @@ impl App {
         }
     }
 
+    /// Fill the Disk selection from a preset (replaces previous):
+    /// triage-dead repos, or copies not launched in 90+ days.
+    fn apply_disk_preset(&mut self, dead: bool) {
+        let now_ts = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        self.disk_selected.clear();
+        let mut bases: Vec<String> = Vec::new();
+        for p in &self.projects {
+            if p.is_local() {
+                let b = base_of_project(p);
+                if !bases.contains(&b) {
+                    bases.push(b);
+                }
+            }
+        }
+        for base in bases {
+            let pick = if dead {
+                self.cfg.statuses.get(&base).map(|v| v.as_str()) == Some("dead")
+            } else {
+                let last_run = self
+                    .projects
+                    .iter()
+                    .filter(|p| base_of_project(p) == base)
+                    .filter_map(|p| self.cfg.recent_runs.get(&p.id).copied())
+                    .max()
+                    .unwrap_or(0);
+                now_ts - last_run > 90 * 86_400
+            };
+            if pick {
+                self.disk_selected.insert(base);
+            }
+        }
+        self.disk_delete_armed = false;
+        if self.disk_selected.is_empty() {
+            self.toast("По этому пресету ничего не нашлось");
+        }
+    }
+
+    /// Delete every local copy of the Disk-selected repositories:
+    /// variants first (worktree removal still finds its parent),
+    /// one sequential worker, one summary toast.
+    fn do_delete_selected(&mut self) {
+        if self.bulk_delete.is_some() {
+            return;
+        }
+        let targets: Vec<(String, PathBuf)> = self
+            .projects
+            .iter()
+            .filter(|p| p.is_local() && self.disk_selected.contains(&base_of_project(p)))
+            .filter_map(|p| p.path.clone().map(|path| (p.id.clone(), path)))
+            .collect();
+        if targets.is_empty() {
+            return;
+        }
+        let mut items: Vec<(String, PathBuf, Option<PathBuf>)> = Vec::new();
+        for (id, path) in targets {
+            self.do_stop(&id);
+            self.set_state(&id, State::Busy("Удаление"));
+            let parent: Option<PathBuf> = if Git::is_worktree(&path) {
+                let folder = path
+                    .file_name()
+                    .map(|s| s.to_string_lossy().to_string())
+                    .unwrap_or_default();
+                let base = folder.split('@').next().unwrap_or("").to_string();
+                let cand = self.cfg.projects_path().join(base);
+                if cand.is_dir() && cand != path {
+                    Some(cand)
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+            items.push((id, path, parent));
+        }
+        items.sort_by_key(|(id, _, _)| !id.contains('@'));
+        self.bulk_delete = Some((items.len(), items.len()));
+        self.disk_selected.clear();
+        let token = self.cfg.token.clone();
+        self.spawn(move |tx, ctx| {
+            let git = Git::new(&token);
+            for (id, path, parent) in items {
+                let mut done = false;
+                if let Some(par) = &parent {
+                    done = git.worktree_remove(par, &path).is_ok();
+                }
+                let result = if done { Ok(()) } else { remove_dir(&path) };
+                if let Some(par) = &parent {
+                    git.worktree_prune(par);
+                }
+                send(&tx, &ctx, Msg::Deleted { id, result });
+            }
+        });
+    }
+
     /// Branch selection from the card menu. Never mutates this folder's
     /// working tree (no in-place checkout — local changes stay untouched):
     /// the branch is opened as a sibling variant card that can run side
@@ -2461,9 +2567,24 @@ impl App {
                         }
                         self.persist_running();
                         self.sort_projects();
-                        self.toast("Локальная копия удалена");
+                        if let Some((left, total)) = &mut self.bulk_delete {
+                            *left = left.saturating_sub(1);
+                            if *left == 0 {
+                                let total = *total;
+                                self.bulk_delete = None;
+                                self.toast(format!("Удалено копий: {total}"));
+                            }
+                        } else {
+                            self.toast("Локальная копия удалена");
+                        }
                     }
                     Err(e) => {
+                        if let Some((left, _)) = &mut self.bulk_delete {
+                            *left = left.saturating_sub(1);
+                            if *left == 0 {
+                                self.bulk_delete = None;
+                            }
+                        }
                         self.set_state(&id, State::Idle);
                         self.toast(format!("Не удалось удалить: {}", first_line(&e)));
                     }
@@ -4776,6 +4897,13 @@ impl App {
         let mut clean_all = false;
         let mut sort_pick: Option<DiskSort> = None;
         let mut clean_bases: Vec<String> = Vec::new();
+        let mut toggle_sel: Vec<String> = Vec::new();
+        let mut preset_dead = false;
+        let mut preset_stale = false;
+        let mut clear_sel = false;
+        let mut arm_delete = false;
+        let mut disarm_delete = false;
+        let mut confirm_delete_sel = false;
         let screen = ctx.screen_rect();
         ctx.layer_painter(egui::LayerId::new(
             egui::Order::Middle,
@@ -4854,6 +4982,28 @@ impl App {
                             sort_pick = Some(DiskSort::Stale);
                         }
                     });
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("Выбрать:").size(11.5).color(C_DIM));
+                        if ui
+                            .button(RichText::new("брошенные").size(11.5))
+                            .on_hover_text("Отметить все проекты со статусом «Брошено», у которых есть локальные копии")
+                            .clicked()
+                        {
+                            preset_dead = true;
+                        }
+                        if ui
+                            .button(RichText::new("не запускались 90+ дн.").size(11.5))
+                            .on_hover_text("Отметить проекты, ни одна копия которых не запускалась из хаба больше 90 дней (или никогда)")
+                            .clicked()
+                        {
+                            preset_stale = true;
+                        }
+                        if !self.disk_selected.is_empty()
+                            && ui.button(RichText::new("снять выбор").size(11.5)).clicked()
+                        {
+                            clear_sel = true;
+                        }
+                    });
                     ui.add_space(4.0);
                     egui::ScrollArea::vertical()
                         .id_salt("disk_body")
@@ -4869,6 +5019,10 @@ impl App {
                             }
                             for r in rows.iter().take(shown) {
                                 ui.horizontal(|ui| {
+                                    let mut sel = self.disk_selected.contains(&r.base);
+                                    if ui.checkbox(&mut sel, "").changed() {
+                                        toggle_sel.push(r.base.clone());
+                                    }
                                     if ui
                                         .button(RichText::new(r.base.as_str()).size(12.5))
                                         .on_hover_text("Открыть страницу проекта")
@@ -4919,6 +5073,52 @@ impl App {
                                 );
                             }
                         });
+                    if !self.disk_selected.is_empty() {
+                        ui.add_space(6.0);
+                        ui.separator();
+                        let (sel_copies, sel_bytes) = rows
+                            .iter()
+                            .filter(|r| self.disk_selected.contains(&r.base))
+                            .fold((0usize, 0u64), |(c, b), r| (c + r.copies, b + r.total));
+                        ui.label(
+                            RichText::new(format!(
+                                "Выбрано проектов: {} · копий: {} · освободится ≈ {}",
+                                self.disk_selected.len(),
+                                sel_copies,
+                                crate::util::human_size(sel_bytes)
+                            ))
+                            .size(12.0)
+                            .color(C_TEXT),
+                        );
+                        ui.horizontal(|ui| {
+                            if self.disk_delete_armed {
+                                if ui
+                                    .button(
+                                        RichText::new("Подтвердить удаление")
+                                            .size(11.5)
+                                            .color(C_RED),
+                                    )
+                                    .clicked()
+                                {
+                                    confirm_delete_sel = true;
+                                }
+                                if ui.button(RichText::new("Отмена").size(11.5)).clicked() {
+                                    disarm_delete = true;
+                                }
+                                ui.label(
+                                    RichText::new("Папки копий удалятся безвозвратно; с GitHub можно скачать заново")
+                                        .size(11.0)
+                                        .color(C_DIM),
+                                );
+                            } else if ui
+                                .button(RichText::new("Удалить выбранные копии").size(11.5))
+                                .on_hover_text("Удалить локальные папки всех копий выбранных проектов, включая варианты веток и откатов. Сами репозитории останутся в галерее как облачные")
+                                .clicked()
+                            {
+                                arm_delete = true;
+                            }
+                        });
+                    }
                 });
             });
 
@@ -4945,6 +5145,32 @@ impl App {
             for id in ids {
                 self.do_clean_artifacts(&id);
             }
+        }
+        for base in toggle_sel {
+            if !self.disk_selected.remove(&base) {
+                self.disk_selected.insert(base);
+            }
+            self.disk_delete_armed = false;
+        }
+        if clear_sel {
+            self.disk_selected.clear();
+            self.disk_delete_armed = false;
+        }
+        if preset_dead {
+            self.apply_disk_preset(true);
+        }
+        if preset_stale {
+            self.apply_disk_preset(false);
+        }
+        if arm_delete {
+            self.disk_delete_armed = true;
+        }
+        if disarm_delete || close {
+            self.disk_delete_armed = false;
+        }
+        if confirm_delete_sel {
+            self.disk_delete_armed = false;
+            self.do_delete_selected();
         }
     }
 
