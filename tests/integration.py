@@ -211,9 +211,9 @@ def main():
                 assert b"color-scheme:dark" in body and b"--bg:#0b0d0f" in body
         app_js = hub.request("/assets/app.js")[1]
         styles = hub.request("/assets/style.css")[1]
-        assert all(marker in app_js for marker in [b"preview-loading", b"preview-fallback", b"data-card-logs", b"pane-retry", b"if (!logs)"])
-        assert b".card-preview iframe.loaded" in styles and b".preview-pane iframe.loaded" in styles
-        passed.append("embedded UI freshness, dark preview loading, project recovery, build identity and cache busting")
+        assert all(marker in app_js for marker in [b"preview-loading", b"preview-fallback", b"data-card-logs", b"pane-retry", b"if (!logs)", b"syncError", b"data-sync-project", b"syncProject"])
+        assert b".card-preview iframe.loaded" in styles and b".preview-pane iframe.loaded" in styles and b".sync-warning" in styles
+        passed.append("embedded UI freshness, preview loading, project/sync recovery, build identity and cache busting")
 
         static = root / "static"
         write(static / "index.html", '<html><head><script src="/app.js"></script></head><body><h1>static works</h1></body></html>')

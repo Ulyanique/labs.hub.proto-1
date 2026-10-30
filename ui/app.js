@@ -132,9 +132,10 @@
       lastLanguageKey = languageKey;
     }
     const isRunning = state.sync.status === 'running';
-    $('#sync-indicator').className = `sync-indicator${isRunning ? ' busy' : state.sync.status === 'error' ? ' error' : ''}`;
-    $('#sync-title').textContent = isRunning ? 'Синхронизация…' : state.tokenSet ? 'GitHub подключён' : 'Локальный режим';
-    $('#sync-subtitle').textContent = isRunning ? state.sync.message : state.tokenSet ? `@${state.githubAccount} · каждые ${state.settings.syncMinutes} мин` : 'Файлы хранятся локально';
+    const syncFailed = state.sync.status === 'error';
+    $('#sync-indicator').className = `sync-indicator${isRunning ? ' busy' : syncFailed ? ' error' : ''}`;
+    $('#sync-title').textContent = isRunning ? 'Синхронизация…' : syncFailed ? 'Ошибка синхронизации' : state.tokenSet ? 'GitHub подключён' : 'Локальный режим';
+    $('#sync-subtitle').textContent = isRunning || syncFailed ? state.sync.message : state.tokenSet ? `@${state.githubAccount} · каждые ${state.settings.syncMinutes} мин` : 'Файлы хранятся локально';
     $('#sync-card').title = state.sync.message || 'Настройки синхронизации';
     $('#sync-button').disabled = isRunning;
     $('#sync-button').classList.toggle('spinning', isRunning);
@@ -201,7 +202,10 @@
     const title = view === 'versions' && !i.primary ? `${p.name} / ${i.name}` : p.name;
     const description = p.description || p.repo || (p.source === 'demo' ? 'Демонстрационный проект' : 'Локальный проект');
     const info = $('.card-info', node);
-    const content = `<div class="card-title-row"><h2>${esc(title)}</h2>${p.source === 'demo' ? '<span class="demo-tag">DEMO</span>' : ''}<button class="icon-button card-menu" data-menu="${esc(p.id)}" title="Действия с проектом" aria-label="Действия с проектом">${I('more', 17)}</button></div><p class="card-description">${esc(description)}</p><div class="card-meta"><span class="branch">${I('branch', 12)}<span>${esc(i.branch)}</span></span><span class="language"><i class="language-dot ${languageClass(p.language)}"></i>${esc(p.language)}</span><span class="updated">${relativeTime(p.lastSync || p.createdAt)}</span></div>`;
+    const syncWarning = p.syncError
+      ? `<button type="button" class="icon-button sync-warning" data-sync-project aria-label="Повторить синхронизацию проекта ${esc(p.name)}" title="Ошибка синхронизации: ${esc(p.syncError)}. Нажмите, чтобы повторить.">${I('refresh', 13)}</button>`
+      : '';
+    const content = `<div class="card-title-row"><h2>${esc(title)}</h2>${p.source === 'demo' ? '<span class="demo-tag">DEMO</span>' : ''}${syncWarning}<button class="icon-button card-menu" data-menu="${esc(p.id)}" title="Действия с проектом" aria-label="Действия с проектом">${I('more', 17)}</button></div><p class="card-description">${esc(description)}</p><div class="card-meta"><span class="branch">${I('branch', 12)}<span>${esc(i.branch)}</span></span><span class="language"><i class="language-dot ${languageClass(p.language)}"></i>${esc(p.language)}</span><span class="updated">${relativeTime(p.lastSync || p.createdAt)}</span></div>`;
     if (info._content !== content) { info.innerHTML = content; info._content = content; }
     const port = r.port ? ` <span class="mono">:${r.port}</span>` : '';
     const status = r.status === 'error'
@@ -275,7 +279,7 @@
       { icon: 'copy', label: 'Создать копию…', action: () => openBranches(id, 'create') },
       { icon: 'compare', label: 'Сравнить версии', action: () => openViewer(id, i.id, true) },
       { separator: true },
-      { icon: 'refresh', label: 'Синхронизировать', action: async () => { await api(`/api/projects/${id}/sync`, { body: {} }); toast('Проверка обновлений запущена'); await refresh(); } },
+      { icon: 'refresh', label: p.syncError ? 'Повторить синхронизацию' : 'Синхронизировать', action: () => syncProject(id) },
       { icon: 'check', label: 'Автообновление', trailing: p.autoSync ? 'Вкл' : 'Выкл', action: async () => { await api(`/api/projects/${id}/settings`, { body: { autoSync: !p.autoSync } }); await refresh(); } },
       { icon: 'folder', label: 'Показать в папке', action: () => api(`/api/instances/${i.id}/reveal`, { body: {} }) },
       { icon: 'terminal', label: 'Журнал сервера', action: () => openViewer(id, i.id, false, true) },
@@ -462,6 +466,11 @@
   async function startInstance(id) { await api(`/api/instances/${id}/start`, { body: {} }); await refresh(); }
   async function stopInstance(id) { await api(`/api/instances/${id}/stop`, { body: {} }); await refresh(); }
   async function restartInstance(id) { await api(`/api/instances/${id}/restart`, { body: {} }); await refresh(); }
+  async function syncProject(id) {
+    await api(`/api/projects/${id}/sync`, { body: {} });
+    await refresh();
+    toast('Проверка обновлений запущена');
+  }
   function openViewer(projectId, instanceId, compare = false, logs = false) {
     const p = project(projectId); if (!p) return;
     closeMenu();
@@ -644,6 +653,7 @@
     const i = instance(card.dataset.instance); if (!i) return;
     if (event.target.closest('.card-menu')) { const rect = event.target.closest('.card-menu').getBoundingClientRect(); projectMenu(i.projectId, rect.right - 220, rect.bottom + 5, i.id); }
     else if (event.target.closest('[data-card-logs]')) { event.preventDefault(); event.stopPropagation(); openViewer(i.projectId, i.id, false, true); }
+    else if (event.target.closest('[data-sync-project]')) { event.preventDefault(); event.stopPropagation(); action(() => syncProject(i.projectId), event.target.closest('[data-sync-project]')); }
     else openViewer(i.projectId, i.id);
   });
   $('#project-grid').addEventListener('contextmenu', event => { const card = event.target.closest('.project-card'); if (!card) return; event.preventDefault(); const i = instance(card.dataset.instance); if (i) projectMenu(i.projectId, event.clientX, event.clientY, i.id); });
