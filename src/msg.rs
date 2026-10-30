@@ -25,6 +25,17 @@ pub enum Msg {
     Branches {
         id: String,
         branches: Vec<String>,
+        /// Local branches whose upstream is gone on the remote.
+        gone: Vec<String>,
+    },
+    DirSize {
+        id: String,
+        bytes: u64,
+    },
+    ArtifactsCleaned {
+        id: String,
+        freed: u64,
+        names: Vec<String>,
     },
     VariantCreated {
         source: String,

@@ -195,6 +195,47 @@ where
     });
 }
 
+/// Total size of a directory tree in bytes (symlinks not followed).
+pub fn dir_size(root: &std::path::Path) -> u64 {
+    let mut total = 0u64;
+    let mut stack: Vec<PathBuf> = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for e in rd.flatten() {
+            let Ok(ft) = e.file_type() else { continue };
+            if ft.is_symlink() {
+                continue;
+            } else if ft.is_dir() {
+                stack.push(e.path());
+            } else if ft.is_file() {
+                if let Ok(m) = e.metadata() {
+                    total += m.len();
+                }
+            }
+        }
+    }
+    total
+}
+
+/// Human-readable size: "812 МБ", "1,2 ГБ".
+pub fn human_size(bytes: u64) -> String {
+    const UNITS: [&str; 5] = ["Б", "КБ", "МБ", "ГБ", "ТБ"];
+    if bytes < 1024 {
+        return format!("{bytes} Б");
+    }
+    let mut v = bytes as f64;
+    let mut unit = 0;
+    while v >= 1024.0 && unit < UNITS.len() - 1 {
+        v /= 1024.0;
+        unit += 1;
+    }
+    let s = format!("{v:.1}").replace('.', ",");
+    let s = s.strip_suffix(",0").unwrap_or(&s);
+    format!("{s} {}", UNITS[unit])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -280,5 +321,25 @@ mod tests {
         assert_eq!(sum.load(Ordering::Relaxed), 4950);
         par_for_each(&items[0..0], 4, |_| panic!("no items expected"));
         assert!(worker_count() >= 1);
+    }
+    #[test]
+    fn human_size_formats() {
+        assert_eq!(human_size(0), "0 Б");
+        assert_eq!(human_size(1023), "1023 Б");
+        assert_eq!(human_size(1024), "1 КБ");
+        assert_eq!(human_size(1536), "1,5 КБ");
+        assert_eq!(human_size(850 * 1024 * 1024), "850 МБ");
+        assert_eq!(human_size(1_610_612_736), "1,5 ГБ");
+    }
+
+    #[test]
+    fn dir_size_sums_recursively() {
+        let dir = std::env::temp_dir().join(format!("labshub-size-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("a/b")).unwrap();
+        std::fs::write(dir.join("a/f1"), [0u8; 100]).unwrap();
+        std::fs::write(dir.join("a/b/f2"), [0u8; 23]).unwrap();
+        assert_eq!(dir_size(&dir), 123);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

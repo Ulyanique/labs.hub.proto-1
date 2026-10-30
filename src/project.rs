@@ -263,6 +263,42 @@ pub fn resolve_preview(id: &str, root: &Path) -> Option<PathBuf> {
     None
 }
 
+/// Rebuildable heavy folders a project can regenerate on demand.
+/// Cleaning them frees disk; the next run reinstalls what's needed.
+pub const ARTIFACT_DIRS: [&str; 7] = [
+    "node_modules",
+    "target",
+    "target-update",
+    ".next",
+    ".turbo",
+    "dist",
+    "build",
+];
+
+pub fn artifact_dirs(root: &Path) -> Vec<PathBuf> {
+    ARTIFACT_DIRS
+        .iter()
+        .map(|d| root.join(d))
+        .filter(|d| d.is_dir())
+        .collect()
+}
+
+/// Delete artifact folders; returns (bytes freed, folder names removed).
+pub fn clean_artifacts(root: &Path) -> (u64, Vec<String>) {
+    let mut freed = 0u64;
+    let mut names = Vec::new();
+    for dir in artifact_dirs(root) {
+        let size = crate::util::dir_size(&dir);
+        if std::fs::remove_dir_all(&dir).is_ok() {
+            freed += size;
+            if let Some(n) = dir.file_name() {
+                names.push(n.to_string_lossy().to_string());
+            }
+        }
+    }
+    (freed, names)
+}
+
 pub fn scan_dir(dir: &Path, git: &Git) -> Vec<Project> {
     let mut out = Vec::new();
     let rd = match std::fs::read_dir(dir) {
@@ -1214,6 +1250,22 @@ mod tests {
         let got = scan_dir(&dir, &git);
         let ids: Vec<&str> = got.iter().map(|p| p.id.as_str()).collect();
         assert_eq!(ids, ["a-proj", "b-proj", "c-proj"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn artifacts_are_found_and_cleaned() {
+        let dir = tmp_proj(&[
+            ("package.json", "{}"),
+            ("node_modules/dep/index.js", "x".repeat(50).as_str()),
+            ("target/debug/app", "y".repeat(30).as_str()),
+            ("src/main.js", "keep me"),
+        ]);
+        assert_eq!(artifact_dirs(&dir).len(), 2);
+        let (freed, names) = clean_artifacts(&dir);
+        assert_eq!(freed, 80);
+        assert_eq!(names, ["node_modules", "target"]);
+        assert!(dir.join("src/main.js").is_file());
+        assert!(!dir.join("node_modules").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -170,6 +170,18 @@ impl Git {
         parse_branches(&out)
     }
 
+    /// Local branches whose upstream was deleted on the remote
+    /// (after `fetch --prune` git reports them as "[gone]").
+    pub fn gone_branches(&self, dir: &Path) -> Vec<String> {
+        let out = self
+            .run(
+                Some(dir),
+                &["branch", "--format=%(refname:short)%09%(upstream:track)"],
+            )
+            .unwrap_or_default();
+        parse_gone_branches(&out)
+    }
+
     pub fn worktree_add(&self, dir: &Path, dest: &Path, branch: &str) -> Result<(), String> {
         let dest_s = crate::util::git_path_string(dest);
         self.run(Some(dir), &["worktree", "add", &dest_s, branch])
@@ -207,6 +219,20 @@ impl Git {
 /// Parse `git branch -a --format=%(refname:short)` output (already sorted
 /// by recency): strip the remote prefix, drop HEAD pointers, keep the
 /// first (freshest) occurrence of each branch.
+/// Lines of `name<TAB>track` where track contains "[gone]".
+fn parse_gone_branches(out: &str) -> Vec<String> {
+    out.lines()
+        .filter_map(|line| {
+            let (name, track) = line.split_once('\t')?;
+            if track.contains("[gone]") {
+                Some(name.trim().to_string())
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
 fn parse_branches(out: &str) -> Vec<String> {
     let mut v: Vec<String> = Vec::new();
     for line in out.lines() {
@@ -239,5 +265,12 @@ mod tests {
         let out = "\norigin/HEAD\nmain\nremotes/origin/HEAD\n";
         assert_eq!(parse_branches(out), ["main"]);
         assert!(parse_branches("").is_empty());
+    }
+    #[test]
+    fn gone_branches_parse() {
+        let out = "main\t\nfeature/x\t[gone]\ndev\t[behind 2]\nold\t[gone]\n";
+        assert_eq!(parse_gone_branches(out), ["feature/x", "old"]);
+        assert!(parse_gone_branches("").is_empty());
+        assert!(parse_gone_branches("main\t\n").is_empty());
     }
 }

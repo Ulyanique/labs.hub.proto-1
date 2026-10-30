@@ -63,6 +63,8 @@ enum Action {
     Install(String),
     LoadBranches(String),
     RefreshBranches(String),
+    MeasureSize(String),
+    CleanArtifacts(String),
     OpenBranch(String, String),
     EnterProject(String),
     RefreshPreview(String),
@@ -84,6 +86,11 @@ pub struct App {
     branches_loading: HashSet<String>,
     /// Base name of the repository whose branch page is open (None = gallery).
     open_repo: Option<String>,
+    /// anchor id → branches deleted on the remote.
+    gone: HashMap<String, Vec<String>>,
+    /// project id → measured folder size in bytes.
+    dir_sizes: HashMap<String, u64>,
+    measuring: HashSet<String>,
     search: String,
     filter: Filter,
     settings_open: bool,
@@ -144,6 +151,9 @@ impl App {
             branches: HashMap::new(),
             branches_loading: HashSet::new(),
             open_repo: None,
+            gone: HashMap::new(),
+            dir_sizes: HashMap::new(),
+            measuring: HashSet::new(),
             search: String::new(),
             filter: Filter::All,
             settings_open: first_run,
@@ -689,7 +699,16 @@ impl App {
             let git = Git::new(&token);
             let _ = git.fetch(&path);
             let branches = git.branches(&path);
-            send(&tx, &ctx, Msg::Branches { id: id2, branches });
+            let gone = git.gone_branches(&path);
+            send(
+                &tx,
+                &ctx,
+                Msg::Branches {
+                    id: id2,
+                    branches,
+                    gone,
+                },
+            );
         });
     }
 
@@ -748,6 +767,43 @@ impl App {
             }
         }
         fallback
+    }
+
+    fn do_measure_size(&mut self, id: &str) {
+        if self.measuring.contains(id) || self.dir_sizes.contains_key(id) {
+            return;
+        }
+        let path = match self.project(id).and_then(|p| p.path.clone()) {
+            Some(p) => p,
+            None => return,
+        };
+        self.measuring.insert(id.to_string());
+        let id2 = id.to_string();
+        self.spawn(move |tx, ctx| {
+            let bytes = crate::util::dir_size(&path);
+            send(&tx, &ctx, Msg::DirSize { id: id2, bytes });
+        });
+    }
+
+    fn do_clean_artifacts(&mut self, id: &str) {
+        self.do_stop(id);
+        let path = match self.project(id).and_then(|p| p.path.clone()) {
+            Some(p) => p,
+            None => return,
+        };
+        let id2 = id.to_string();
+        self.spawn(move |tx, ctx| {
+            let (freed, names) = crate::project::clean_artifacts(&path);
+            send(
+                &tx,
+                &ctx,
+                Msg::ArtifactsCleaned {
+                    id: id2,
+                    freed,
+                    names,
+                },
+            );
+        });
     }
 
     /// Branch selection from the card menu. Never mutates this folder's
@@ -944,6 +1000,8 @@ impl App {
                 self.branches_loading.remove(&id);
                 self.load_branches(&id);
             }
+            Action::MeasureSize(id) => self.do_measure_size(&id),
+            Action::CleanArtifacts(id) => self.do_clean_artifacts(&id),
             Action::OpenBranch(id, b) => self.do_open_branch(&id, &b),
             Action::EnterProject(base) => {
                 self.open_repo = Some(base.clone());
@@ -1125,9 +1183,27 @@ impl App {
                         self.log_target = Some(id);
                     }
                 },
-                Msg::Branches { id, branches } => {
+                Msg::Branches { id, branches, gone } => {
                     self.branches_loading.remove(&id);
-                    self.branches.insert(id, branches);
+                    self.branches.insert(id.clone(), branches);
+                    self.gone.insert(id, gone);
+                }
+                Msg::DirSize { id, bytes } => {
+                    self.measuring.remove(&id);
+                    self.dir_sizes.insert(id, bytes);
+                }
+                Msg::ArtifactsCleaned { id, freed, names } => {
+                    self.installed_once.remove(&id);
+                    self.dir_sizes.remove(&id);
+                    if names.is_empty() {
+                        self.toast("Артефактов не найдено");
+                    } else {
+                        self.toast(format!(
+                            "Очищено {}: {}",
+                            crate::util::human_size(freed),
+                            names.join(", ")
+                        ));
+                    }
                 }
                 Msg::VariantCreated { source, result } => {
                     if let Some(p) = self.project_mut(&source) {
@@ -1156,6 +1232,7 @@ impl App {
                     Ok(()) => {
                         self.running.remove(&id);
                         self.logs.remove(&id);
+                        self.dir_sizes.remove(&id);
                         self.previews.remove(&id);
                         self.preview_tried.remove(&id);
                         if self.project(&id).map(|p| p.repo.is_some()).unwrap_or(false) {
@@ -1691,7 +1768,7 @@ impl App {
                                         .filter_map(|p| p.last_commit_ts)
                                         .max();
                                     self.card_ui(
-                                        ui, *rep, actions, title, enter, *copies, commit_ts,
+                                        ui, *rep, actions, title, enter, *copies, commit_ts, false,
                                     );
                                 }
                             });
@@ -1767,6 +1844,24 @@ impl App {
                 items.push(Item::Installed(i));
             }
         }
+        // Folder sizes: measure local copies lazily, show the total.
+        for &i in &members {
+            if self.projects[i].is_local() {
+                let mid = self.projects[i].id.clone();
+                if !self.dir_sizes.contains_key(&mid) && !self.measuring.contains(&mid) {
+                    actions.push(Action::MeasureSize(mid));
+                }
+            }
+        }
+        let total_size: u64 = members
+            .iter()
+            .filter_map(|&i| self.dir_sizes.get(&self.projects[i].id))
+            .sum();
+        let gone_list: Vec<String> = anchor
+            .as_ref()
+            .and_then(|a| self.gone.get(a))
+            .cloned()
+            .unwrap_or_default();
         let has_local = members.iter().any(|&i| self.projects[i].is_local());
         let repo_full = members
             .iter()
@@ -1786,6 +1881,16 @@ impl App {
                     ui.label(RichText::new(base.as_str()).size(17.0).strong().color(C_TEXT));
                     if let Some(full) = &repo_full {
                         ui.label(RichText::new(full.as_str()).size(12.0).color(C_DIM));
+                    }
+                    if total_size > 0 {
+                        ui.label(
+                            RichText::new(format!(
+                                "· на диске: {}",
+                                crate::util::human_size(total_size)
+                            ))
+                            .size(12.0)
+                            .color(C_DIM),
+                        );
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.add_space(14.0);
@@ -1830,7 +1935,12 @@ impl App {
                                                     Some(self.projects[*i].name.clone())
                                                 });
                                             let ts = self.projects[*i].last_commit_ts;
-                                            self.card_ui(ui, *i, actions, title, None, 1, ts);
+                                            let gone = self.projects[*i]
+                                                .branch
+                                                .as_ref()
+                                                .map(|b| gone_list.contains(b))
+                                                .unwrap_or(false);
+                                            self.card_ui(ui, *i, actions, title, None, 1, ts, gone);
                                         }
                                         Item::Ghost(b) => {
                                             if let Some(a) = &anchor {
@@ -1879,6 +1989,7 @@ impl App {
         enter: Option<String>,
         copies: usize,
         fresh_ts: Option<i64>,
+        gone: bool,
     ) {
         let id = self.projects[idx].id.clone();
         self.ensure_preview(ui.ctx(), &id);
@@ -1904,6 +2015,7 @@ impl App {
                 enter: enter.as_deref(),
                 copies,
                 age: age.as_deref(),
+                gone,
                 time,
             };
             card_paint(ui, p, info, actions);
@@ -2381,6 +2493,8 @@ struct CardInfo<'a> {
     copies: usize,
     /// Preformatted newest-commit age ("3 дн.") when known.
     age: Option<&'a str>,
+    /// This copy's branch was deleted on the remote.
+    gone: bool,
     time: f64,
 }
 
@@ -2542,6 +2656,9 @@ fn card_paint(ui: &mut egui::Ui, p: &Project, info: CardInfo, actions: &mut Vec<
     if let Some(a) = info.age {
         sub.push_str("  ·  ");
         sub.push_str(a);
+    }
+    if info.gone {
+        sub.push_str("  ·  ветка удалена");
     }
     let sub_font = FontId::proportional(11.5);
     let sub = fit(painter, &sub, &sub_font, CARD_W - 42.0);
@@ -2760,6 +2877,13 @@ fn card_paint(ui: &mut egui::Ui, p: &Project, info: CardInfo, actions: &mut Vec<
             }
             if ui.button("Установить зависимости").clicked() {
                 actions.push(Action::Install(id.clone()));
+                ui.close_menu();
+            }
+            if ui
+                .button("Очистить артефакты (node_modules, target…)")
+                .clicked()
+            {
+                actions.push(Action::CleanArtifacts(id.clone()));
                 ui.close_menu();
             }
             ui.separator();
