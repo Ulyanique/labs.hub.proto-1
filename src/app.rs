@@ -2834,6 +2834,7 @@ impl App {
         let mut do_sync = false;
         let mut open_settings = false;
         let mut flip_sort = false;
+        let mut flip_view = false;
         let mut bulk_clone = false;
         let mut hide_visible = false;
         let mut bulk_pull = false;
@@ -2888,6 +2889,19 @@ impl App {
                     .clicked()
                 {
                     flip_sort = true;
+                }
+                ui.add_space(6.0);
+                let view_label = if self.cfg.view_list {
+                    "Вид: список"
+                } else {
+                    "Вид: сетка"
+                };
+                if ui
+                    .button(RichText::new(view_label).size(11.5))
+                    .on_hover_text("Как показывать галерею: плитками с превью или компактными строками (удобно при сотнях проектов)")
+                    .clicked()
+                {
+                    flip_view = true;
                 }
                 ui.add_space(6.0);
                 let kind_text = self
@@ -3111,6 +3125,10 @@ impl App {
             });
             ui.add_space(5.0);
         });
+        if flip_view {
+            self.cfg.view_list = !self.cfg.view_list;
+            self.cfg.save();
+        }
         if flip_sort {
             // Cycle the three gallery orders through the two flags:
             // fresh (true,false) → name (false,false) → size (false,true).
@@ -3316,62 +3334,144 @@ impl App {
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
                         ui.add_space(14.0);
-                        let avail = ui.available_width();
-                        let cols =
-                            (((avail - 28.0) + GAP) / (CARD_W + GAP)).floor().max(1.0) as usize;
-                        for chunk in visible.chunks(cols) {
-                            ui.horizontal(|ui| {
-                                ui.add_space(14.0);
-                                ui.spacing_mut().item_spacing.x = GAP;
-                                for (base, rep, copies) in chunk {
-                                    let is_variant = self.projects[*rep].variant_of.is_some();
-                                    let title = if is_variant { Some(base.clone()) } else { None };
-                                    // Every repo card opens its branch
-                                    // page — downloading happens there,
-                                    // never straight from the gallery.
-                                    let enter = Some(base.clone());
-                                    let commit_ts = self
-                                        .projects
-                                        .iter()
-                                        .filter(|p| base_of_project(p) == *base)
-                                        .filter_map(|p| p.last_commit_ts)
-                                        .max();
-                                    self.card_ui(
-                                        ui,
-                                        *rep,
-                                        actions,
-                                        title,
-                                        enter,
-                                        *copies,
-                                        commit_ts,
-                                        false,
-                                        {
-                                            let mut sum = 0u64;
-                                            let mut any = false;
-                                            for q in self
-                                                .projects
-                                                .iter()
-                                                .filter(|q| base_of_project(q) == *base)
+                        if self.cfg.view_list {
+                            for (base, rep, copies) in &visible {
+                                self.row_ui(ui, *rep, base, *copies, actions);
+                            }
+                        } else {
+                            let avail = ui.available_width();
+                            let cols =
+                                (((avail - 28.0) + GAP) / (CARD_W + GAP)).floor().max(1.0) as usize;
+                            for chunk in visible.chunks(cols) {
+                                ui.horizontal(|ui| {
+                                    ui.add_space(14.0);
+                                    ui.spacing_mut().item_spacing.x = GAP;
+                                    for (base, rep, copies) in chunk {
+                                        let is_variant = self.projects[*rep].variant_of.is_some();
+                                        let title =
+                                            if is_variant { Some(base.clone()) } else { None };
+                                        // Every repo card opens its branch
+                                        // page — downloading happens there,
+                                        // never straight from the gallery.
+                                        let enter = Some(base.clone());
+                                        let commit_ts = self
+                                            .projects
+                                            .iter()
+                                            .filter(|p| base_of_project(p) == *base)
+                                            .filter_map(|p| p.last_commit_ts)
+                                            .max();
+                                        self.card_ui(
+                                            ui,
+                                            *rep,
+                                            actions,
+                                            title,
+                                            enter,
+                                            *copies,
+                                            commit_ts,
+                                            false,
                                             {
-                                                if let Some(b) = self.dir_sizes.get(&q.id) {
-                                                    sum += b;
-                                                    any = true;
+                                                let mut sum = 0u64;
+                                                let mut any = false;
+                                                for q in self
+                                                    .projects
+                                                    .iter()
+                                                    .filter(|q| base_of_project(q) == *base)
+                                                {
+                                                    if let Some(b) = self.dir_sizes.get(&q.id) {
+                                                        sum += b;
+                                                        any = true;
+                                                    }
                                                 }
-                                            }
-                                            if any {
-                                                Some(sum)
-                                            } else {
-                                                None
-                                            }
-                                        },
-                                    );
-                                }
-                            });
-                            ui.add_space(GAP);
+                                                if any {
+                                                    Some(sum)
+                                                } else {
+                                                    None
+                                                }
+                                            },
+                                        );
+                                    }
+                                });
+                                ui.add_space(GAP);
+                            }
                         }
                         ui.add_space(8.0);
                     });
             });
+    }
+
+    /// One compact gallery row (list view): same group aggregates as
+    /// the card, painted as a single line.
+    fn row_ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        idx: usize,
+        base: &str,
+        copies: usize,
+        actions: &mut Vec<Action>,
+    ) {
+        let id = self.projects[idx].id.clone();
+        let running = self.running.contains_key(&id);
+        let url = self.running.get(&id).and_then(|r| r.url());
+        let port = self.running.get(&id).map(|r| r.port);
+        let mut behind = 0usize;
+        let mut behind_dirty = false;
+        let mut failed = false;
+        let mut deps_stale = false;
+        let mut archived = false;
+        let mut size_sum = 0u64;
+        let mut any_size = false;
+        let mut commit_ts: Option<i64> = None;
+        for q in self.projects.iter().filter(|q| base_of_project(q) == base) {
+            behind = behind.max(q.behind);
+            behind_dirty |= q.dirty;
+            failed |= self.failed_runs.contains(&q.id);
+            deps_stale |= q.deps_stale;
+            archived |= q.repo.as_ref().is_some_and(|r| r.archived);
+            if let Some(b) = self.dir_sizes.get(&q.id) {
+                size_sum += b;
+                any_size = true;
+            }
+            commit_ts = commit_ts.max(q.last_commit_ts);
+        }
+        let behind_dirty = behind_dirty && !self.cfg.force_sync;
+        let pinned = self.cfg.pinned.iter().any(|b| b == base);
+        let hidden = self.cfg.hidden.iter().any(|h| h == base);
+        let status: Option<String> = self.cfg.statuses.get(base).cloned();
+        let now_ts = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        let age = commit_ts.map(|ts| crate::util::age_string(ts, now_ts));
+        let size = if any_size {
+            Some(crate::util::human_size(size_sum))
+        } else {
+            None
+        };
+        ui.horizontal(|ui| {
+            ui.add_space(14.0);
+            ui.push_id(&id, |ui| {
+                let p = &self.projects[idx];
+                let info = RowInfo {
+                    base,
+                    running,
+                    url: url.as_deref(),
+                    port,
+                    behind,
+                    behind_dirty,
+                    failed,
+                    deps_stale,
+                    status: status.as_deref(),
+                    pinned,
+                    hidden,
+                    archived,
+                    copies,
+                    age: age.as_deref(),
+                    size: size.as_deref(),
+                };
+                row_paint(ui, p, info, actions);
+            });
+        });
+        ui.add_space(4.0);
     }
 
     /// Project page: the repository "folder" with one card per branch.
@@ -5505,6 +5605,233 @@ fn base_of_project(p: &Project) -> String {
         return v.clone();
     }
     p.folder_name().unwrap_or_else(|| p.id.clone())
+}
+
+/// Pre-computed display data for one compact gallery row.
+struct RowInfo<'a> {
+    base: &'a str,
+    running: bool,
+    url: Option<&'a str>,
+    port: Option<u16>,
+    behind: usize,
+    behind_dirty: bool,
+    failed: bool,
+    deps_stale: bool,
+    status: Option<&'a str>,
+    pinned: bool,
+    hidden: bool,
+    archived: bool,
+    copies: usize,
+    age: Option<&'a str>,
+    size: Option<&'a str>,
+}
+
+fn row_paint(ui: &mut egui::Ui, p: &Project, info: RowInfo, actions: &mut Vec<Action>) {
+    let (rect, resp) = ui.allocate_exact_size(
+        Vec2::new((ui.available_width() - 14.0).max(160.0), 34.0),
+        Sense::click(),
+    );
+    let hovered = resp.hovered();
+    let painter = ui.painter();
+    painter.rect_filled(
+        rect,
+        Rounding::same(6.0),
+        if hovered { C_CARD_HOVER } else { C_CARD },
+    );
+    painter.rect_stroke(
+        rect,
+        Rounding::same(6.0),
+        Stroke::new(1.0, if hovered { C_BORDER_HOVER } else { C_BORDER }),
+    );
+    let mid_y = rect.center().y;
+    // Run/stop quick zone on the right (local copies only).
+    let zone = Rect::from_min_size(
+        Pos2::new(rect.right() - 38.0, rect.top() + 4.0),
+        Vec2::splat(26.0),
+    );
+    let show_zone = info.running || p.is_local();
+    if show_zone {
+        painter.rect_filled(
+            zone,
+            Rounding::same(5.0),
+            Color32::from_rgba_unmultiplied(255, 255, 255, 14),
+        );
+        painter.text(
+            zone.center(),
+            Align2::CENTER_CENTER,
+            if info.running { "■" } else { "▶" },
+            FontId::proportional(11.0),
+            C_TEXT,
+        );
+    }
+    let limit = if show_zone {
+        zone.left() - 8.0
+    } else {
+        rect.right() - 10.0
+    };
+    let mut x = rect.left() + 10.0;
+    if info.pinned {
+        painter.circle_filled(Pos2::new(x + 3.0, mid_y), 3.2, C_AMBER);
+        x += 12.0;
+    }
+    if let Some(key) = info.status {
+        painter.circle_filled(Pos2::new(x + 3.0, mid_y), 3.4, status_color(key));
+        x += 12.0;
+    }
+    let dim_font = FontId::proportional(11.5);
+    let seg = |x: &mut f32, text: &str, color: Color32, font: &FontId| {
+        let g = painter.layout_no_wrap(text.to_string(), font.clone(), color);
+        let w = g.size().x;
+        if *x + w <= limit {
+            let y = mid_y - g.size().y / 2.0;
+            painter.galley(Pos2::new(*x, y), g, color);
+            *x += w + 10.0;
+        }
+    };
+    let name_font = FontId::proportional(13.0);
+    let name_color = if !p.is_local() || info.archived || info.status == Some("dead") {
+        C_DIM
+    } else {
+        C_TEXT
+    };
+    let name = fit(
+        painter,
+        info.base,
+        &name_font,
+        (limit - x - 150.0).max(80.0),
+    );
+    seg(&mut x, &name, name_color, &name_font);
+    seg(&mut x, &p.display_language(), C_DIM, &dim_font);
+    if info.running {
+        let where_ = match (info.url, info.port) {
+            (Some(u), _) => u
+                .trim_start_matches("http://")
+                .trim_start_matches("https://")
+                .to_string(),
+            (_, Some(port)) => format!(":{port}"),
+            _ => "запуск…".to_string(),
+        };
+        seg(&mut x, &where_, C_GREEN, &dim_font);
+    }
+    if info.behind > 0 {
+        let c = if info.behind_dirty { C_AMBER } else { C_BLUE };
+        seg(&mut x, &format!("↓{}", info.behind), c, &dim_font);
+    }
+    if info.failed {
+        seg(&mut x, "ошибка", C_RED, &dim_font);
+    }
+    if info.deps_stale {
+        seg(&mut x, "зависимости", C_AMBER, &dim_font);
+    }
+    if let Some(b) = &p.branch {
+        seg(&mut x, b, C_DIM, &dim_font);
+    }
+    if info.copies > 1 {
+        seg(&mut x, &format!("копий: {}", info.copies), C_DIM, &dim_font);
+    }
+    if let Some(s) = info.size {
+        seg(&mut x, s, C_DIM, &dim_font);
+    }
+    if let Some(a) = info.age {
+        seg(&mut x, a, C_DIM, &dim_font);
+    }
+    if info.archived {
+        seg(&mut x, "архив", C_DIM, &dim_font);
+    }
+    if let Some(key) = info.status {
+        seg(&mut x, status_label(key), status_color(key), &dim_font);
+    }
+
+    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+    if resp.clicked() {
+        let in_zone = show_zone
+            && resp
+                .interact_pointer_pos()
+                .is_some_and(|pt| zone.contains(pt));
+        if in_zone {
+            actions.push(if info.running {
+                Action::Stop(p.id.clone())
+            } else {
+                Action::Run(p.id.clone())
+            });
+        } else {
+            actions.push(Action::EnterProject(info.base.to_string()));
+        }
+    }
+    resp.context_menu(|ui| {
+        ui.set_min_width(200.0);
+        let id = p.id.clone();
+        if ui.button("Открыть проект").clicked() {
+            actions.push(Action::EnterProject(info.base.to_string()));
+            ui.close_menu();
+        }
+        if info.running {
+            if ui.button("Остановить").clicked() {
+                actions.push(Action::Stop(id.clone()));
+                ui.close_menu();
+            }
+            if info.url.is_some() && ui.button("Открыть в браузере").clicked() {
+                actions.push(Action::OpenBrowser(id.clone()));
+                ui.close_menu();
+            }
+        } else if p.is_local() && ui.button("Запустить").clicked() {
+            actions.push(Action::Run(id.clone()));
+            ui.close_menu();
+        }
+        ui.separator();
+        let pin_label = if info.pinned {
+            "Открепить"
+        } else {
+            "Закрепить в начале галереи"
+        };
+        if ui.button(pin_label).clicked() {
+            actions.push(Action::TogglePin(info.base.to_string()));
+            ui.close_menu();
+        }
+        let hide_label = if info.hidden {
+            "Показать в галерее"
+        } else {
+            "Скрыть из галереи"
+        };
+        if ui.button(hide_label).clicked() {
+            actions.push(Action::ToggleHide(info.base.to_string()));
+            ui.close_menu();
+        }
+        if ui.button("Заметка…").clicked() {
+            actions.push(Action::EditNote(info.base.to_string()));
+            ui.close_menu();
+        }
+        ui.menu_button("Статус", |ui| {
+            for (key, label) in [
+                ("work", "В работе"),
+                ("done", "Готово"),
+                ("dead", "Брошено"),
+            ] {
+                if ui
+                    .selectable_label(info.status == Some(key), label)
+                    .clicked()
+                {
+                    actions.push(Action::SetStatus(info.base.to_string(), key));
+                    ui.close_menu();
+                }
+            }
+            ui.separator();
+            if ui
+                .selectable_label(info.status.is_none(), "Без статуса")
+                .clicked()
+            {
+                actions.push(Action::SetStatus(info.base.to_string(), ""));
+                ui.close_menu();
+            }
+        });
+        if p.is_local() {
+            ui.separator();
+            if ui.button("Показать логи").clicked() {
+                actions.push(Action::ToggleLogs(id.clone()));
+                ui.close_menu();
+            }
+        }
+    });
 }
 
 fn card_paint(ui: &mut egui::Ui, p: &Project, info: CardInfo, actions: &mut Vec<Action>) {

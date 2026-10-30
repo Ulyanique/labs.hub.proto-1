@@ -83,6 +83,9 @@ pub struct Config {
     /// "done" (Готово), "dead" (Брошено). Absent = no status.
     #[serde(default)]
     pub statuses: std::collections::BTreeMap<String, String>,
+    /// Gallery rendering: compact list rows instead of the card grid.
+    #[serde(default)]
+    pub view_list: bool,
     /// Run a branch/commit copy immediately after it is installed
     /// (created). Off by default: installing only prepares the copy.
     #[serde(default)]
@@ -130,6 +133,7 @@ impl Default for Config {
             stale_deps: Vec::new(),
             notes: Default::default(),
             statuses: Default::default(),
+            view_list: false,
             run_after_install: false,
             window: None,
             recent_runs: Default::default(),
