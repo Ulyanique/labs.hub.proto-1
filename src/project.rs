@@ -105,13 +105,16 @@ impl Project {
 // Scanning / detection
 // ---------------------------------------------------------------------------
 
-const PREVIEW_FILES: [&str; 6] = [
+const PREVIEW_FILES: &[&str] = &[
     "preview.png",
     "preview.jpg",
     "screenshot.png",
     "screenshot.jpg",
     ".github/preview.png",
     "docs/preview.png",
+    "docs/screenshot.png",
+    "assets/preview.png",
+    "assets/screenshot.png",
 ];
 
 pub fn has_own_preview(root: &Path) -> bool {
