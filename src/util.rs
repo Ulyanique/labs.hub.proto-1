@@ -405,6 +405,127 @@ pub fn detect_tools() -> Vec<ToolInfo> {
     tools
 }
 
+/// How one README line should be rendered by the built-in viewer.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum MdLine {
+    H1,
+    H2,
+    H3,
+    Code,
+    Bullet,
+    Text,
+    Blank,
+}
+
+/// Strip the inline markdown we don't render: links keep their
+/// text, images keep their alt text, emphasis/code marks vanish.
+fn md_inline(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let chars: Vec<char> = s.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        let (open, is_image) = if chars[i] == '!' && i + 1 < chars.len() && chars[i + 1] == '[' {
+            (i + 1, true)
+        } else if chars[i] == '[' {
+            (i, false)
+        } else {
+            (usize::MAX, false)
+        };
+        if open != usize::MAX {
+            let link = (open + 1..chars.len())
+                .find(|&j| chars[j] == ']')
+                .filter(|&close| close + 1 < chars.len() && chars[close + 1] == '(')
+                .and_then(|close| {
+                    (close + 2..chars.len())
+                        .find(|&j| chars[j] == ')')
+                        .map(|end| (close, end))
+                });
+            if let Some((close, end)) = link {
+                let label: String = chars[open + 1..close].iter().collect();
+                if is_image && !label.is_empty() {
+                    out.push_str("[картинка: ");
+                    out.push_str(&label);
+                    out.push(']');
+                } else {
+                    out.push_str(&label);
+                }
+                i = end + 1;
+                continue;
+            }
+        }
+        match chars[i] {
+            '*' => {
+                if i + 1 < chars.len() && chars[i + 1] == '*' {
+                    i += 2;
+                } else {
+                    // Emphasis hugs letters; a lone "*" between
+                    // spaces (or a glob like "*.rs") survives.
+                    let prev_alnum = i > 0 && chars[i - 1].is_alphanumeric();
+                    let next_alnum = i + 1 < chars.len() && chars[i + 1].is_alphanumeric();
+                    if prev_alnum || next_alnum {
+                        i += 1;
+                    } else {
+                        out.push('*');
+                        i += 1;
+                    }
+                }
+            }
+            '`' => i += 1,
+            '_' if i + 1 < chars.len() && chars[i + 1] == '_' => i += 2,
+            c => {
+                out.push(c);
+                i += 1;
+            }
+        }
+    }
+    out.trim().to_string()
+}
+
+fn strip_bullet(t: &str) -> Option<&str> {
+    for pfx in ["- ", "* ", "+ "] {
+        if let Some(rest) = t.strip_prefix(pfx) {
+            return Some(rest);
+        }
+    }
+    let digits = t.chars().take_while(|c| c.is_ascii_digit()).count();
+    if digits > 0 && t[digits..].starts_with(". ") {
+        return Some(&t[digits + 2..]);
+    }
+    None
+}
+
+/// Classify markdown lines for the lightweight README viewer.
+pub fn md_lines(text: &str) -> Vec<(MdLine, String)> {
+    let mut out = Vec::new();
+    let mut in_code = false;
+    for raw in text.lines().take(4000) {
+        let line = raw.trim_end();
+        if line.trim_start().starts_with("```") {
+            in_code = !in_code;
+            continue;
+        }
+        if in_code {
+            out.push((MdLine::Code, line.to_string()));
+            continue;
+        }
+        let t = line.trim();
+        if t.is_empty() || t == "---" || t == "***" {
+            out.push((MdLine::Blank, String::new()));
+        } else if let Some(h) = t.strip_prefix("# ") {
+            out.push((MdLine::H1, md_inline(h)));
+        } else if let Some(h) = t.strip_prefix("## ") {
+            out.push((MdLine::H2, md_inline(h)));
+        } else if t.starts_with("###") {
+            out.push((MdLine::H3, md_inline(t.trim_start_matches('#'))));
+        } else if let Some(b) = strip_bullet(t) {
+            out.push((MdLine::Bullet, md_inline(b)));
+        } else {
+            out.push((MdLine::Text, md_inline(t)));
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -558,5 +679,18 @@ mod tests {
         assert_eq!(format_duration(12 * 60 + 5), "12 мин");
         assert_eq!(format_duration(3600 + 5 * 60), "1 ч 05 мин");
         assert_eq!(format_duration(2 * 86_400 + 3 * 3600), "2 дн. 3 ч");
+    }
+    #[test]
+    fn md_lines_classify_and_strip() {
+        let v = md_lines("# Title\n\nSome **bold** and `code` and [link](http://x).\n- item *one*\n```\nlet x = 1;\n```\n![shot](img.png)\n");
+        assert_eq!(v[0], (MdLine::H1, "Title".to_string()));
+        assert_eq!(v[1].0, MdLine::Blank);
+        assert_eq!(
+            v[2],
+            (MdLine::Text, "Some bold and code and link.".to_string())
+        );
+        assert_eq!(v[3], (MdLine::Bullet, "item one".to_string()));
+        assert_eq!(v[4], (MdLine::Code, "let x = 1;".to_string()));
+        assert_eq!(v[5], (MdLine::Text, "[картинка: shot]".to_string()));
     }
 }

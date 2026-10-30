@@ -359,6 +359,11 @@ impl Git {
         Ok(parse_numstat(&out))
     }
 
+    /// Full unified diff of one file between two revisions.
+    pub fn diff_file(&self, dir: &Path, a: &str, b: &str, path: &str) -> Result<String, String> {
+        self.run(Some(dir), &["diff", "--no-color", a, b, "--", path])
+    }
+
     fn head_sha(&self, dir: &Path) -> Option<String> {
         self.run(Some(dir), &["rev-parse", "HEAD"])
             .ok()
@@ -745,6 +750,10 @@ mod tests {
                 deleted: Some(1),
             }]
         );
+        let dtext = git
+            .diff_file(&clone, "HEAD~1", "HEAD", "f.txt")
+            .expect("diff file");
+        assert!(dtext.contains("-v2") && dtext.contains("+v3"), "{dtext}");
         let _ = std::fs::remove_dir_all(&base);
     }
     #[test]

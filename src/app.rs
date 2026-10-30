@@ -134,6 +134,8 @@ enum Action {
     ComparePick(String),
     /// Open the note editor for a repository (by base name).
     EditNote(String),
+    /// Open the built-in README viewer for a project id.
+    ShowReadme(String),
     /// Set/clear a repository triage status ("" = clear).
     SetStatus(String, &'static str),
 }
@@ -240,6 +242,10 @@ pub struct App {
     compare_pair: Option<(String, String)>,
     compare_lines: Option<Result<Vec<crate::git::NumStat>, String>>,
     compare_open: bool,
+    /// File opened inside the compare window: (path, loaded diff).
+    compare_file: Option<(String, Option<Result<String, String>>)>,
+    /// README viewer state: (project id, title, loaded text).
+    readme: Option<(String, String, Option<Result<String, String>>)>,
     /// Running-servers overview window is open.
     servers_open: bool,
     /// Unix time of the last completed sync cycle (top-bar hint).
@@ -343,6 +349,8 @@ impl App {
             compare_pair: None,
             compare_lines: None,
             compare_open: false,
+            compare_file: None,
+            readme: None,
             servers_open: false,
             last_sync_ok_ts: None,
             kind_filter: None,
@@ -720,6 +728,55 @@ impl App {
         self.spawn(move |tx, ctx| {
             let result = run_captured(&spec, &path, &logs, &[]);
             send(&tx, &ctx, Msg::Installed { id: id2, result });
+        });
+    }
+
+    /// Open the README viewer: local file first, GitHub as fallback.
+    fn do_show_readme(&mut self, id: &str) {
+        let Some(p) = self.project(id) else { return };
+        let name = p.name.clone();
+        let path = p.path.clone();
+        let repo_full = p
+            .repo_full_name
+            .clone()
+            .or_else(|| p.repo.as_ref().map(|r| r.full_name.clone()));
+        self.readme = Some((id.to_string(), name, None));
+        let token = self.cfg.token.clone();
+        let id2 = id.to_string();
+        self.spawn(move |tx, ctx| {
+            let result = (|| -> Result<String, String> {
+                if let Some(dir) = &path {
+                    for cand in [
+                        "README.md",
+                        "readme.md",
+                        "Readme.md",
+                        "README.txt",
+                        "readme.txt",
+                        "README",
+                    ] {
+                        if let Ok(txt) = std::fs::read_to_string(dir.join(cand)) {
+                            return Ok(txt);
+                        }
+                    }
+                }
+                match &repo_full {
+                    Some(full) => crate::github::fetch_readme_text(&token, full),
+                    None => Err("README не найден ни локально, ни на GitHub".to_string()),
+                }
+            })();
+            // Cap so a giant README can't stall rendering.
+            let result = result.map(|txt| {
+                if txt.len() > 200_000 {
+                    let mut end = 200_000;
+                    while end > 0 && !txt.is_char_boundary(end) {
+                        end -= 1;
+                    }
+                    format!("{}\n\n[…обрезано…]", &txt[..end])
+                } else {
+                    txt
+                }
+            });
+            send(&tx, &ctx, Msg::ReadmeReady { id: id2, result });
         });
     }
 
@@ -1224,6 +1281,7 @@ impl App {
         };
         self.compare_pair = Some((a.to_string(), b.to_string()));
         self.compare_lines = None;
+        self.compare_file = None;
         self.compare_open = true;
         let a2 = a.to_string();
         let b2 = b.to_string();
@@ -1244,6 +1302,40 @@ impl App {
                 Msg::DiffReady {
                     a: a2,
                     b: b2,
+                    result,
+                },
+            );
+        });
+    }
+
+    fn spawn_diff_text(&mut self, a: &str, b: &str, file: String) {
+        let (Some(path_a), Some(path_b)) = (
+            self.project(a).and_then(|p| p.path.clone()),
+            self.project(b).and_then(|p| p.path.clone()),
+        ) else {
+            return;
+        };
+        self.compare_file = Some((file.clone(), None));
+        let a2 = a.to_string();
+        let b2 = b.to_string();
+        self.spawn(move |tx, ctx| {
+            let git = Git::new("");
+            let result = (|| {
+                let sha_a = git
+                    .rev_parse(&path_a, "HEAD")
+                    .ok_or_else(|| "У первой копии нет HEAD".to_string())?;
+                let sha_b = git
+                    .rev_parse(&path_b, "HEAD")
+                    .ok_or_else(|| "У второй копии нет HEAD".to_string())?;
+                git.diff_file(&path_a, &sha_a, &sha_b, &file)
+            })();
+            send(
+                &tx,
+                &ctx,
+                Msg::DiffTextReady {
+                    a: a2,
+                    b: b2,
+                    path: file,
                     result,
                 },
             );
@@ -2226,6 +2318,7 @@ impl App {
             Action::TogglePin(base) => self.toggle_pin(&base),
             Action::ToggleHide(base) => self.toggle_hide(&base),
             Action::ComparePick(id) => self.compare_pick(&id),
+            Action::ShowReadme(id) => self.do_show_readme(&id),
             Action::SetStatus(base, key) => {
                 if key.is_empty() {
                     self.cfg.statuses.remove(&base);
@@ -2638,6 +2731,22 @@ impl App {
                             self.log_target = Some(id.clone());
                         }
                         self.sort_projects();
+                    }
+                }
+                Msg::ReadmeReady { id, result } => {
+                    if let Some((cur, _, state)) = &mut self.readme {
+                        if *cur == id {
+                            *state = Some(result);
+                        }
+                    }
+                }
+                Msg::DiffTextReady { a, b, path, result } => {
+                    if self.compare_pair.as_ref() == Some(&(a, b)) {
+                        if let Some((cur, state)) = &mut self.compare_file {
+                            if *cur == path {
+                                *state = Some(result);
+                            }
+                        }
                     }
                 }
                 Msg::DiffReady { a, b, result } => {
@@ -3862,6 +3971,16 @@ impl App {
                             }
                         }
                     }
+                    ui.add_space(6.0);
+                    if ui
+                        .button(RichText::new("README").size(11.5))
+                        .on_hover_text("Посмотреть README проекта, не открывая браузер")
+                        .clicked()
+                    {
+                        actions.push(Action::ShowReadme(
+                            anchor.clone().unwrap_or_else(|| base.clone()),
+                        ));
+                    }
                 });
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
@@ -4317,6 +4436,134 @@ impl App {
         }
     }
 
+    /// Built-in README viewer (lightweight markdown rendering).
+    fn readme_window(&mut self, ctx: &egui::Context) {
+        let Some((_, title, state)) = self.readme.clone() else {
+            return;
+        };
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.readme = None;
+            return;
+        }
+        let mut close = false;
+        let screen = ctx.screen_rect();
+        ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Middle,
+            egui::Id::new("readme_dim"),
+        ))
+        .rect_filled(
+            screen,
+            Rounding::same(0.0),
+            Color32::from_rgba_unmultiplied(0, 0, 0, 130),
+        );
+        egui::Area::new(egui::Id::new("readme"))
+            .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+            .order(egui::Order::Foreground)
+            .show(ctx, |ui| {
+                egui::Frame::window(&ctx.style()).show(ui, |ui| {
+                    ui.set_min_width(dialog_w(ctx, 620.0));
+                    ui.set_max_width(dialog_w(ctx, 620.0));
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new(format!("README — {title}"))
+                                .size(14.0)
+                                .strong()
+                                .color(C_TEXT),
+                        );
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.button("×").clicked() {
+                                close = true;
+                            }
+                        });
+                    });
+                    ui.add_space(6.0);
+                    match &state {
+                        None => {
+                            ui.label(RichText::new("Загружаю…").size(12.0).color(C_DIM));
+                        }
+                        Some(Err(e)) => {
+                            ui.label(RichText::new(e.as_str()).size(12.0).color(C_RED));
+                        }
+                        Some(Ok(text)) => {
+                            egui::ScrollArea::vertical()
+                                .max_height(dialog_scroll_h(ctx, 520.0))
+                                .show(ui, |ui| {
+                                    ui.set_min_width((dialog_w(ctx, 620.0) - 16.0).max(200.0));
+                                    let mut prev_blank = true;
+                                    for (kind, line) in crate::util::md_lines(text) {
+                                        use crate::util::MdLine::*;
+                                        match kind {
+                                            Blank => {
+                                                if !prev_blank {
+                                                    ui.add_space(5.0);
+                                                }
+                                                prev_blank = true;
+                                            }
+                                            H1 => {
+                                                ui.add_space(6.0);
+                                                ui.label(
+                                                    RichText::new(line)
+                                                        .size(17.0)
+                                                        .strong()
+                                                        .color(C_TEXT),
+                                                );
+                                                prev_blank = false;
+                                            }
+                                            H2 => {
+                                                ui.add_space(5.0);
+                                                ui.label(
+                                                    RichText::new(line)
+                                                        .size(14.5)
+                                                        .strong()
+                                                        .color(C_TEXT),
+                                                );
+                                                prev_blank = false;
+                                            }
+                                            H3 => {
+                                                ui.add_space(4.0);
+                                                ui.label(
+                                                    RichText::new(line)
+                                                        .size(13.0)
+                                                        .strong()
+                                                        .color(C_TEXT),
+                                                );
+                                                prev_blank = false;
+                                            }
+                                            Code => {
+                                                ui.label(
+                                                    RichText::new(line)
+                                                        .monospace()
+                                                        .size(11.0)
+                                                        .color(Color32::from_rgb(190, 195, 205)),
+                                                );
+                                                prev_blank = false;
+                                            }
+                                            Bullet => {
+                                                ui.label(
+                                                    RichText::new(format!("• {line}"))
+                                                        .size(12.0)
+                                                        .color(C_TEXT),
+                                                );
+                                                prev_blank = false;
+                                            }
+                                            Text => {
+                                                ui.label(
+                                                    RichText::new(line).size(12.0).color(C_TEXT),
+                                                );
+                                                prev_blank = false;
+                                            }
+                                        }
+                                    }
+                                });
+                        }
+                    }
+                });
+            });
+        if close {
+            self.readme = None;
+        }
+    }
+
     /// Note editor for one repository (empty note = removed).
     fn note_window(&mut self, ctx: &egui::Context) {
         let Some((base, _)) = self.note_edit.clone() else {
@@ -4694,6 +4941,8 @@ impl App {
         };
         let (a_label, b_label) = (label_of(&a_id), label_of(&b_id));
         let mut close = false;
+        let mut back = false;
+        let mut open_file: Option<String> = None;
         let screen = ctx.screen_rect();
         ctx.layer_painter(egui::LayerId::new(
             egui::Order::Middle,
@@ -4736,6 +4985,80 @@ impl App {
                         .color(C_DIM),
                     );
                     ui.add_space(6.0);
+                    if let Some((fpath, fstate)) = &self.compare_file {
+                        ui.horizontal(|ui| {
+                            if ui.button("← К списку файлов").clicked() {
+                                back = true;
+                            }
+                            ui.label(
+                                RichText::new(fpath.as_str())
+                                    .monospace()
+                                    .size(12.0)
+                                    .color(C_TEXT),
+                            );
+                        });
+                        ui.add_space(4.0);
+                        match fstate {
+                            None => {
+                                ui.label(
+                                    RichText::new("Загружаю diff…")
+                                        .size(12.0)
+                                        .color(C_DIM),
+                                );
+                            }
+                            Some(Err(e)) => {
+                                ui.label(
+                                    RichText::new(format!("Не удалось получить diff: {e}"))
+                                        .size(12.0)
+                                        .color(C_RED),
+                                );
+                            }
+                            Some(Ok(text)) if text.trim().is_empty() => {
+                                ui.label(
+                                    RichText::new("Нет текстовых изменений (возможно, файл переименован).")
+                                        .size(12.0)
+                                        .color(C_DIM),
+                                );
+                            }
+                            Some(Ok(text)) => {
+                                egui::ScrollArea::both()
+                                    .max_height(dialog_scroll_h(ctx, 430.0))
+                                    .show(ui, |ui| {
+                                        for line in text.lines().take(1200) {
+                                            let color = if line.starts_with("+++")
+                                                || line.starts_with("---")
+                                            {
+                                                C_DIM
+                                            } else if line.starts_with('+') {
+                                                Color32::from_rgb(140, 200, 150)
+                                            } else if line.starts_with('-') {
+                                                Color32::from_rgb(220, 140, 130)
+                                            } else if line.starts_with("@@") {
+                                                C_BLUE
+                                            } else {
+                                                Color32::from_rgb(175, 180, 190)
+                                            };
+                                            ui.add(
+                                                egui::Label::new(
+                                                    RichText::new(line)
+                                                        .monospace()
+                                                        .size(11.0)
+                                                        .color(color),
+                                                )
+                                                .wrap_mode(egui::TextWrapMode::Extend),
+                                            );
+                                        }
+                                        if text.lines().count() > 1200 {
+                                            ui.label(
+                                                RichText::new("…diff обрезан…")
+                                                    .size(11.0)
+                                                    .color(C_DIM),
+                                            );
+                                        }
+                                    });
+                            }
+                        }
+                    } else {
                     match &self.compare_lines {
                         None => {
                             ui.label(
@@ -4776,12 +5099,29 @@ impl App {
                                     ui.set_min_width((dialog_w(ctx, 560.0) - 16.0).max(200.0));
                                     for l in lines.iter().take(300) {
                                         ui.horizontal(|ui| {
-                                            ui.label(
-                                                RichText::new(l.path.as_str())
-                                                    .monospace()
-                                                    .size(11.5)
-                                                    .color(C_TEXT),
-                                            );
+                                            let textual =
+                                                l.added.is_some() && l.deleted.is_some();
+                                            if textual {
+                                                if ui
+                                                    .button(
+                                                        RichText::new(l.path.as_str())
+                                                            .monospace()
+                                                            .size(11.5)
+                                                            .color(C_TEXT),
+                                                    )
+                                                    .on_hover_text("Показать diff этого файла")
+                                                    .clicked()
+                                                {
+                                                    open_file = Some(l.path.clone());
+                                                }
+                                            } else {
+                                                ui.label(
+                                                    RichText::new(l.path.as_str())
+                                                        .monospace()
+                                                        .size(11.5)
+                                                        .color(C_TEXT),
+                                                );
+                                            }
                                             match (l.added, l.deleted) {
                                                 (Some(a), Some(d)) => {
                                                     ui.label(
@@ -4818,10 +5158,17 @@ impl App {
                                 });
                         }
                     }
+                    }
                 });
             });
         if close {
             self.compare_open = false;
+        }
+        if back {
+            self.compare_file = None;
+        }
+        if let Some(f) = open_file {
+            self.spawn_diff_text(&a_id, &b_id, f);
         }
     }
 
@@ -5739,6 +6086,7 @@ impl eframe::App for App {
         self.compare_window(ctx);
         self.servers_window(ctx, &mut actions);
         self.note_window(ctx);
+        self.readme_window(ctx);
         self.draw_toasts(ctx);
         for a in actions {
             self.execute(a);
@@ -6088,6 +6436,10 @@ fn row_paint(ui: &mut egui::Ui, p: &Project, info: RowInfo, actions: &mut Vec<Ac
         }
         if ui.button("Заметка…").clicked() {
             actions.push(Action::EditNote(info.base.to_string()));
+            ui.close_menu();
+        }
+        if ui.button("README").clicked() {
+            actions.push(Action::ShowReadme(id.clone()));
             ui.close_menu();
         }
         ui.menu_button("Статус", |ui| {
@@ -6557,6 +6909,10 @@ fn card_paint(ui: &mut egui::Ui, p: &Project, info: CardInfo, actions: &mut Vec<
         }
         if ui.button("Заметка…").clicked() {
             actions.push(Action::EditNote(base_of_project(p)));
+            ui.close_menu();
+        }
+        if ui.button("README").clicked() {
+            actions.push(Action::ShowReadme(id.clone()));
             ui.close_menu();
         }
         ui.menu_button("Статус", |ui| {

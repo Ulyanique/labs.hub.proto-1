@@ -99,6 +99,18 @@ pub enum Msg {
     UpdateBuilt(Result<PathBuf, String>),
     /// Result of a token diagnostics request (sync or «Проверить»).
     TokenChecked(Result<crate::github::TokenInfo, String>),
+    /// README text loaded for the built-in viewer.
+    ReadmeReady {
+        id: String,
+        result: Result<String, String>,
+    },
+    /// Unified diff text of one file between two copies.
+    DiffTextReady {
+        a: String,
+        b: String,
+        path: String,
+        result: Result<String, String>,
+    },
     /// diff --numstat between two copies (ids a → b).
     DiffReady {
         a: String,
