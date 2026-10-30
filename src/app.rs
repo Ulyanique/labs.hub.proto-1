@@ -1907,8 +1907,13 @@ impl App {
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
+            // Always hug the content: without auto_sized egui remembers
+            // whatever rect the window once had (e.g. after a viewport
+            // resize) and the dialog stays stretched full-height.
+            .auto_sized()
             .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
-            .default_width(580.0)
+            .min_width(580.0)
+            .max_width(580.0)
             .show(ctx, |ui| {
                 ui.add_space(4.0);
                 ui.label(RichText::new("GITHUB").size(11.0).strong().color(C_DIM));
@@ -2148,7 +2153,10 @@ impl App {
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
+            .auto_sized()
             .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+            .min_width(340.0)
+            .max_width(340.0)
             .show(ctx, |ui| {
                 ui.add_space(4.0);
                 ui.label(format!("Папка «{name}» будет удалена с диска."));
