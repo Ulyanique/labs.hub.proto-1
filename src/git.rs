@@ -53,6 +53,51 @@ pub struct SyncOutcome {
     /// Local tracked changes and/or local commits were thrown away
     /// by a forced reset to the upstream (GitHub) state.
     pub discarded: bool,
+    /// The sync changed a dependency manifest/lockfile — installed
+    /// dependencies may be stale and should be reinstalled.
+    pub deps_changed: bool,
+}
+
+/// Dependency manifests/lockfiles whose change means locally
+/// installed dependencies may no longer match the code.
+const DEP_FILES: &[&str] = &[
+    "package.json",
+    "package-lock.json",
+    "yarn.lock",
+    "pnpm-lock.yaml",
+    "Cargo.toml",
+    "Cargo.lock",
+    "requirements.txt",
+    "pyproject.toml",
+    "Pipfile.lock",
+    "poetry.lock",
+    "go.mod",
+    "go.sum",
+];
+
+fn deps_touched(names: &[String]) -> bool {
+    names.iter().any(|n| {
+        let base = n.rsplit('/').next().unwrap_or(n);
+        DEP_FILES.contains(&base)
+    })
+}
+
+/// File names from `git status --porcelain` output (tracked only is
+/// the caller's choice of flags). Renames keep the new name.
+fn parse_porcelain_names(out: &str) -> Vec<String> {
+    out.lines()
+        .filter_map(|l| {
+            let rest = l.get(3..)?;
+            Some(
+                rest.rsplit(" -> ")
+                    .next()
+                    .unwrap_or(rest)
+                    .trim()
+                    .to_string(),
+            )
+        })
+        .filter(|s| !s.is_empty())
+        .collect()
 }
 
 impl Git {
@@ -289,6 +334,16 @@ impl Git {
             .is_ok()
     }
 
+    /// Tracked files with uncommitted changes.
+    fn changed_files(&self, dir: &Path) -> Vec<String> {
+        self.run(
+            Some(dir),
+            &["status", "--porcelain", "--untracked-files=no"],
+        )
+        .map(|out| parse_porcelain_names(&out))
+        .unwrap_or_default()
+    }
+
     /// fetch + bring this copy up to date with its upstream.
     ///
     /// Cautious mode (force=false): fast-forward only, and only when
@@ -305,6 +360,13 @@ impl Git {
         let _ = self.fetch(dir);
         let head_before = self.head_sha(dir);
         let was_dirty = !self.is_clean(dir);
+        // Remember what a reset would throw away: if a lockfile is
+        // among the discarded files, dependencies go stale too.
+        let dirty_names = if was_dirty {
+            self.changed_files(dir)
+        } else {
+            Vec::new()
+        };
         let mut updated = false;
         let mut discarded = false;
         if force {
@@ -329,12 +391,29 @@ impl Git {
         } else if !was_dirty && self.behind_count(dir) > 0 {
             updated = self.pull_ff(dir).is_ok();
         }
+        // Did this sync move a dependency manifest/lockfile? Diff
+        // the commit range that moved (FF or reset) and count the
+        // discarded working-tree files too.
+        let deps_changed = if updated || discarded {
+            let mut names = dirty_names;
+            if let (Some(a), Some(b)) = (&head_before, &self.head_sha(dir)) {
+                if a != b {
+                    if let Ok(out) = self.run(Some(dir), &["diff", "--name-only", a, b]) {
+                        names.extend(out.lines().map(|s| s.trim().to_string()));
+                    }
+                }
+            }
+            deps_touched(&names)
+        } else {
+            false
+        };
         SyncOutcome {
             branch,
             dirty: !self.is_clean(dir),
             updated,
             behind: self.behind_count(dir),
             discarded,
+            deps_changed,
         }
     }
 }
@@ -521,11 +600,46 @@ mod tests {
         // Idempotent afterwards.
         let out = git.sync_repo(&clone, true);
         assert!(!out.updated && !out.discarded && !out.dirty);
+        // Lockfile moved upstream → deps flagged stale; a docs-only
+        // commit does not flag.
+        std::fs::write(origin.join("package-lock.json"), "{}").unwrap();
+        git_in(&origin, &["add", "."]);
+        git_in(&origin, &["commit", "-m", "lock"]);
+        let out = git.sync_repo(&clone, true);
+        assert!(out.updated && out.deps_changed);
+        std::fs::write(origin.join("f.txt"), "v3").unwrap();
+        git_in(&origin, &["commit", "-am", "code only"]);
+        let out = git.sync_repo(&clone, true);
+        assert!(out.updated && !out.deps_changed);
         // Upstream-gone detection: alive now, gone once the
         // remote-tracking ref disappears (branch deleted remotely).
         assert!(!git.upstream_gone(&clone));
         git_in(&clone, &["update-ref", "-d", "refs/remotes/origin/main"]);
         assert!(git.upstream_gone(&clone));
         let _ = std::fs::remove_dir_all(&base);
+    }
+    #[test]
+    fn deps_touched_matches_basenames() {
+        assert!(deps_touched(&["package-lock.json".to_string()]));
+        assert!(deps_touched(&["desktop/Cargo.lock".to_string()]));
+        assert!(deps_touched(&[
+            "src/main.rs".into(),
+            "requirements.txt".into()
+        ]));
+        assert!(!deps_touched(&[
+            "README.md".to_string(),
+            "src/lib.rs".into()
+        ]));
+        assert!(!deps_touched(&[]));
+    }
+
+    #[test]
+    fn porcelain_names_parse() {
+        let out = " M src/main.rs\nM  package.json\nR  old.txt -> new.txt\n";
+        assert_eq!(
+            parse_porcelain_names(out),
+            ["src/main.rs", "package.json", "new.txt"]
+        );
+        assert!(parse_porcelain_names("").is_empty());
     }
 }

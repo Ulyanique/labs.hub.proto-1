@@ -66,6 +66,10 @@ pub struct Config {
     /// «Скрытые» filter to bring them back).
     #[serde(default)]
     pub hidden: Vec<String>,
+    /// Project ids whose dependencies are stale (a sync changed a
+    /// lockfile/manifest); the next run reinstalls them first.
+    #[serde(default)]
+    pub stale_deps: Vec<String>,
     /// Run a branch/commit copy immediately after it is installed
     /// (created). Off by default: installing only prepares the copy.
     #[serde(default)]
@@ -109,6 +113,7 @@ impl Default for Config {
             running_ids: Vec::new(),
             pinned: Vec::new(),
             hidden: Vec::new(),
+            stale_deps: Vec::new(),
             run_after_install: false,
             window: None,
             recent_runs: Default::default(),

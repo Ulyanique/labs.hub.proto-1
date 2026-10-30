@@ -22,6 +22,8 @@ pub enum Msg {
         /// Local tracked changes/commits were discarded by a forced
         /// reset to the GitHub state.
         discarded: bool,
+        /// The sync changed a dependency manifest/lockfile.
+        deps_changed: bool,
     },
     Installed {
         id: String,

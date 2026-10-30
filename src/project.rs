@@ -92,6 +92,9 @@ pub struct Project {
     /// This copy's branch was deleted on the remote (upstream gone
     /// after fetch --prune). Computed at scan time.
     pub upstream_gone: bool,
+    /// A sync changed a dependency manifest/lockfile after the last
+    /// install — the next run reinstalls dependencies first.
+    pub deps_stale: bool,
     /// Some(base folder name) if this folder is a "name@branch" variant.
     pub variant_of: Option<String>,
     pub is_git: bool,
@@ -401,6 +404,7 @@ pub fn load_local(path: PathBuf, git: &Git) -> Project {
         dirty: false,
         behind,
         upstream_gone,
+        deps_stale: false,
         variant_of,
         is_git,
         hub,
@@ -1427,6 +1431,7 @@ mod tests {
             dirty: false,
             behind: 0,
             upstream_gone: false,
+            deps_stale: false,
             variant_of: None,
             is_git: false,
             hub,

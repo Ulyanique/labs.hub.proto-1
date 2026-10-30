@@ -484,6 +484,7 @@ impl App {
                                 branch: out.branch,
                                 behind: out.behind,
                                 discarded: out.discarded,
+                                deps_changed: out.deps_changed,
                             },
                         );
                     });
@@ -590,6 +591,15 @@ impl App {
             (Some(_), InstallAuto::OncePerSession) => !self.installed_once.contains(id),
             _ => false,
         };
+        // A sync moved a lockfile/manifest: installed dependencies no
+        // longer match the code — reinstall before this run. Without
+        // an install step (cargo/go rebuild on their own) the run
+        // itself consumes the flag.
+        let stale = self.project(id).is_some_and(|p| p.deps_stale);
+        let need_install = need_install || (stale && plans.install.is_some());
+        if stale && plans.install.is_none() {
+            self.clear_deps_stale(id);
+        }
         if need_install {
             if let Some(spec) = plans.install.clone() {
                 self.run_after_install.insert(id.to_string());
@@ -778,6 +788,7 @@ impl App {
                     branch: out.branch,
                     behind: out.behind,
                     discarded: out.discarded,
+                    deps_changed: out.deps_changed,
                 },
             );
         });
@@ -1067,6 +1078,26 @@ impl App {
         }
     }
 
+    fn mark_deps_stale(&mut self, id: &str) {
+        if let Some(p) = self.project_mut(id) {
+            p.deps_stale = true;
+        }
+        if !self.cfg.stale_deps.iter().any(|s| s == id) {
+            self.cfg.stale_deps.push(id.to_string());
+            self.cfg.save();
+        }
+    }
+
+    fn clear_deps_stale(&mut self, id: &str) {
+        if let Some(p) = self.project_mut(id) {
+            p.deps_stale = false;
+        }
+        if self.cfg.stale_deps.iter().any(|s| s == id) {
+            self.cfg.stale_deps.retain(|s| s != id);
+            self.cfg.save();
+        }
+    }
+
     fn toggle_hide(&mut self, base: &str) {
         if let Some(pos) = self.cfg.hidden.iter().position(|h| h == base) {
             self.cfg.hidden.remove(pos);
@@ -1225,6 +1256,7 @@ impl App {
                         branch: out.branch,
                         behind: out.behind,
                         discarded: out.discarded,
+                        deps_changed: out.deps_changed,
                     },
                 );
             });
@@ -1846,6 +1878,21 @@ impl App {
             match m {
                 Msg::Scanned(list) => {
                     self.merge_scanned(list);
+                    // Re-apply persisted stale-deps flags (scans rebuild
+                    // Project values) and forget ids that are gone.
+                    let stale = self.cfg.stale_deps.clone();
+                    for pr in &mut self.projects {
+                        if stale.contains(&pr.id) {
+                            pr.deps_stale = true;
+                        }
+                    }
+                    let before = self.cfg.stale_deps.len();
+                    let alive: HashSet<String> =
+                        self.projects.iter().map(|pr| pr.id.clone()).collect();
+                    self.cfg.stale_deps.retain(|id| alive.contains(id));
+                    if self.cfg.stale_deps.len() != before {
+                        self.cfg.save();
+                    }
                     self.measure_missing_sizes();
                     if !self.resume_done {
                         self.resume_done = true;
@@ -1981,7 +2028,11 @@ impl App {
                     branch,
                     behind,
                     discarded,
+                    deps_changed,
                 } => {
+                    if deps_changed {
+                        self.mark_deps_stale(&id);
+                    }
                     let mut changed_path: Option<PathBuf> = None;
                     let mut name = String::new();
                     if let Some(p) = self.project_mut(&id) {
@@ -2017,6 +2068,7 @@ impl App {
                     Ok(()) => {
                         self.installed_once.insert(id.clone());
                         self.failed_runs.remove(&id);
+                        self.clear_deps_stale(&id);
                         self.set_state(&id, State::Idle);
                         let logs = self.log_buf(&id);
                         push_log(&logs, "[labshub] Зависимости установлены".to_string());
@@ -2485,6 +2537,7 @@ impl App {
                             dirty: false,
                             behind: 0,
                             upstream_gone: false,
+                            deps_stale: false,
                             variant_of: None,
                             is_git: false,
                             hub: Default::default(),
@@ -3390,6 +3443,11 @@ impl App {
             .iter()
             .filter(|q| base_of_project(q) == base_self)
             .any(|q| q.repo.as_ref().is_some_and(|r| r.archived));
+        let deps_stale = self
+            .projects
+            .iter()
+            .filter(|q| base_of_project(q) == base_self)
+            .any(|q| q.deps_stale);
         let gone = gone
             || self.projects[idx].upstream_gone
             || (enter.is_some()
@@ -3419,6 +3477,7 @@ impl App {
                 failed_id: failed_id.as_deref(),
                 hidden,
                 archived,
+                deps_stale,
                 time,
             };
             card_paint(ui, p, info, actions);
@@ -4375,6 +4434,9 @@ struct CardInfo<'a> {
     hidden: bool,
     /// Repository archived on GitHub (dimmed, «архив» in the sub-line).
     archived: bool,
+    /// Dependencies stale after a lockfile moved («зависимости» pill;
+    /// the next run reinstalls first).
+    deps_stale: bool,
     time: f64,
 }
 
@@ -4769,6 +4831,23 @@ fn card_paint(ui: &mut egui::Ui, p: &Project, info: CardInfo, actions: &mut Vec<
     } else {
         None
     };
+
+    // "Dependencies stale" pill under the update badge: a sync moved
+    // a lockfile/manifest; the next run reinstalls automatically.
+    if info.deps_stale {
+        let galley = painter.layout_no_wrap(
+            "зависимости".to_string(),
+            FontId::proportional(11.0),
+            Color32::from_rgb(22, 17, 3),
+        );
+        let pad = Vec2::new(7.0, 3.0);
+        let y = badge_rect
+            .map(|r| r.bottom() + 4.0)
+            .unwrap_or(prev.top() + 8.0);
+        let pill = Rect::from_min_size(Pos2::new(prev.left() + 8.0, y), galley.size() + pad * 2.0);
+        painter.rect_filled(pill, Rounding::same(8.0), C_AMBER);
+        painter.galley(pill.min + pad, galley, Color32::from_rgb(22, 17, 3));
+    }
 
     // Interaction
     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
