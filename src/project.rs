@@ -110,6 +110,22 @@ impl Project {
         self.path.is_some()
     }
 
+    /// Gallery stack filter: detected kind for local projects; for
+    /// cloud ones (nothing detected yet) fall back to the GitHub
+    /// language for the unambiguous stacks.
+    pub fn matches_kind(&self, k: Kind) -> bool {
+        if self.kind != Kind::Unknown {
+            return self.kind == k;
+        }
+        matches!(
+            (k, self.language.as_deref()),
+            (Kind::Rust, Some("Rust"))
+                | (Kind::Python, Some("Python"))
+                | (Kind::Go, Some("Go"))
+                | (Kind::Node, Some("JavaScript" | "TypeScript"))
+        )
+    }
+
     pub fn display_language(&self) -> String {
         if self.kind != Kind::Unknown {
             return self.kind.label().to_string();
@@ -1842,5 +1858,19 @@ mod tests {
         let dir = tmp_proj(&[("README.md", "x")]);
         assert!(start_script_spec(&dir).is_none());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn matches_kind_uses_language_for_cloud() {
+        let dir = tmp_proj(&[]);
+        let mut p = proj_at(&dir);
+        p.kind = Kind::Node;
+        assert!(p.matches_kind(Kind::Node));
+        assert!(!p.matches_kind(Kind::Rust));
+        p.kind = Kind::Unknown;
+        p.language = Some("Rust".into());
+        assert!(p.matches_kind(Kind::Rust));
+        assert!(!p.matches_kind(Kind::Node));
+        p.language = Some("TypeScript".into());
+        assert!(p.matches_kind(Kind::Node));
     }
 }

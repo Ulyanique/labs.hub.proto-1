@@ -75,6 +75,10 @@ pub struct Config {
     /// lockfile/manifest); the next run reinstalls them first.
     #[serde(default)]
     pub stale_deps: Vec<String>,
+    /// Free-form user notes per repository base name ("what is this
+    /// prototype and what state is it in"), shown on the project page.
+    #[serde(default)]
+    pub notes: std::collections::BTreeMap<String, String>,
     /// Run a branch/commit copy immediately after it is installed
     /// (created). Off by default: installing only prepares the copy.
     #[serde(default)]
@@ -120,6 +124,7 @@ impl Default for Config {
             pinned: Vec::new(),
             hidden: Vec::new(),
             stale_deps: Vec::new(),
+            notes: Default::default(),
             run_after_install: false,
             window: None,
             recent_runs: Default::default(),

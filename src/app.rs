@@ -107,6 +107,8 @@ enum Action {
     ToggleHide(String),
     /// Pick a copy for diff comparison (first pick arms, second runs).
     ComparePick(String),
+    /// Open the note editor for a repository (by base name).
+    EditNote(String),
 }
 
 pub struct App {
@@ -206,6 +208,10 @@ pub struct App {
     servers_open: bool,
     /// Unix time of the last completed sync cycle (top-bar hint).
     last_sync_ok_ts: Option<i64>,
+    /// Gallery stack filter (None = all stacks).
+    kind_filter: Option<Kind>,
+    /// Note editor state: (repo base, draft text).
+    note_edit: Option<(String, String)>,
     started: bool,
     /// CI screenshot mode (`--screenshot <path> --frames N`).
     shot: Option<Shot>,
@@ -294,6 +300,8 @@ impl App {
             compare_open: false,
             servers_open: false,
             last_sync_ok_ts: None,
+            kind_filter: None,
+            note_edit: None,
             started: false,
             shot: None,
         }
@@ -1999,6 +2007,10 @@ impl App {
             Action::TogglePin(base) => self.toggle_pin(&base),
             Action::ToggleHide(base) => self.toggle_hide(&base),
             Action::ComparePick(id) => self.compare_pick(&id),
+            Action::EditNote(base) => {
+                let text = self.cfg.notes.get(&base).cloned().unwrap_or_default();
+                self.note_edit = Some((base, text));
+            }
         }
     }
 
@@ -2784,6 +2796,46 @@ impl App {
                 {
                     flip_sort = true;
                 }
+                ui.add_space(6.0);
+                let kind_text = self
+                    .kind_filter
+                    .map(|k| k.label())
+                    .unwrap_or("Стек: все");
+                egui::ComboBox::from_id_salt("kind_filter")
+                    .selected_text(kind_text)
+                    .show_ui(ui, |ui| {
+                        if ui
+                            .selectable_label(self.kind_filter.is_none(), "Все стеки")
+                            .clicked()
+                        {
+                            self.kind_filter = None;
+                        }
+                        for k in [
+                            Kind::Node,
+                            Kind::Static,
+                            Kind::Python,
+                            Kind::Rust,
+                            Kind::Go,
+                            Kind::Deno,
+                            Kind::Bun,
+                            Kind::Php,
+                            Kind::Ruby,
+                            Kind::DotNet,
+                            Kind::Custom,
+                        ] {
+                            if self.kind_filter != Some(k)
+                                && !self.projects.iter().any(|p| p.matches_kind(k))
+                            {
+                                continue;
+                            }
+                            if ui
+                                .selectable_label(self.kind_filter == Some(k), k.label())
+                                .clicked()
+                            {
+                                self.kind_filter = Some(k);
+                            }
+                        }
+                    });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let settings_label = if self.update_latest.is_some() {
                         "Настройки •"
@@ -3010,6 +3062,10 @@ impl App {
                     Filter::Dirty => members.iter().any(|p| p.dirty),
                     Filter::Updates => members.iter().any(|p| p.behind > 0),
                 };
+                let k_ok = match self.kind_filter {
+                    None => true,
+                    Some(k) => members.iter().any(|p| p.matches_kind(k)),
+                };
                 let q_ok = q.is_empty()
                     || crate::util::fuzzy_score(&q, base).is_some()
                     || members.iter().any(|p| {
@@ -3021,7 +3077,7 @@ impl App {
                                 .contains(&q)
                     });
                 let _ = rep;
-                f_ok && q_ok
+                f_ok && k_ok && q_ok
             })
             .collect();
         // Order: search → best fuzzy score; otherwise freshest group
@@ -3350,6 +3406,31 @@ impl App {
                             }
                         }
                     });
+                });
+                // User note for this repository.
+                ui.horizontal(|ui| {
+                    ui.add_space(14.0);
+                    match self.cfg.notes.get(&base) {
+                        Some(note) if !note.trim().is_empty() => {
+                            ui.label(RichText::new(note.as_str()).size(12.0).color(C_DIM));
+                            if ui
+                                .button(RichText::new("✎").size(11.5))
+                                .on_hover_text("Изменить заметку")
+                                .clicked()
+                            {
+                                actions.push(Action::EditNote(base.clone()));
+                            }
+                        }
+                        _ => {
+                            if ui
+                                .button(RichText::new("+ Заметка").size(11.5))
+                                .on_hover_text("Коротко: что это за прототип и в каком он состоянии. Будет видна здесь же")
+                                .clicked()
+                            {
+                                actions.push(Action::EditNote(base.clone()));
+                            }
+                        }
+                    }
                 });
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
@@ -3799,6 +3880,93 @@ impl App {
                     Err(e) => self.toast(format!("Не удалось сохранить лог: {e}")),
                 }
             }
+        }
+    }
+
+    /// Note editor for one repository (empty note = removed).
+    fn note_window(&mut self, ctx: &egui::Context) {
+        let Some((base, _)) = self.note_edit.clone() else {
+            return;
+        };
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.note_edit = None;
+            return;
+        }
+        let mut save = false;
+        let mut cancel = false;
+        let screen = ctx.screen_rect();
+        ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Middle,
+            egui::Id::new("note_dim"),
+        ))
+        .rect_filled(
+            screen,
+            Rounding::same(0.0),
+            Color32::from_rgba_unmultiplied(0, 0, 0, 130),
+        );
+        egui::Area::new(egui::Id::new("note_edit"))
+            .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+            .order(egui::Order::Foreground)
+            .show(ctx, |ui| {
+                egui::Frame::window(&ctx.style()).show(ui, |ui| {
+                    ui.set_min_width(420.0);
+                    ui.set_max_width(420.0);
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new(format!("Заметка — {base}"))
+                                .size(14.0)
+                                .strong()
+                                .color(C_TEXT),
+                        );
+                        ui.with_layout(
+                            egui::Layout::right_to_left(egui::Align::Center),
+                            |ui| {
+                                if ui.button("×").clicked() {
+                                    cancel = true;
+                                }
+                            },
+                        );
+                    });
+                    ui.add_space(4.0);
+                    ui.label(
+                        RichText::new("Что это за прототип и в каком он состоянии. Видна на странице проекта; пустая заметка удаляется.")
+                            .size(11.5)
+                            .color(C_DIM),
+                    );
+                    ui.add_space(6.0);
+                    if let Some((_, text)) = &mut self.note_edit {
+                        ui.add(
+                            egui::TextEdit::multiline(text)
+                                .desired_rows(4)
+                                .desired_width(f32::INFINITY),
+                        );
+                    }
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        if ui.button("Сохранить").clicked() {
+                            save = true;
+                        }
+                        if ui.button("Отмена").clicked() {
+                            cancel = true;
+                        }
+                    });
+                });
+            });
+        if save {
+            if let Some((base, text)) = self.note_edit.take() {
+                let text = text.trim().to_string();
+                if text.is_empty() {
+                    self.cfg.notes.remove(&base);
+                    self.toast("Заметка удалена");
+                } else {
+                    self.cfg.notes.insert(base, text);
+                    self.toast("Заметка сохранена");
+                }
+                self.cfg.save();
+            }
+        }
+        if cancel {
+            self.note_edit = None;
         }
     }
 
@@ -5021,6 +5189,7 @@ impl eframe::App for App {
         self.whatsnew_window(ctx, &mut actions);
         self.compare_window(ctx);
         self.servers_window(ctx, &mut actions);
+        self.note_window(ctx);
         self.draw_toasts(ctx);
         for a in actions {
             self.execute(a);
@@ -5591,6 +5760,10 @@ fn card_paint(ui: &mut egui::Ui, p: &Project, info: CardInfo, actions: &mut Vec<
         };
         if ui.button(hide_label).clicked() {
             actions.push(Action::ToggleHide(base_of_project(p)));
+            ui.close_menu();
+        }
+        if ui.button("Заметка…").clicked() {
+            actions.push(Action::EditNote(base_of_project(p)));
             ui.close_menu();
         }
 
