@@ -92,5 +92,11 @@ pub enum Msg {
     UpdateBuilt(Result<PathBuf, String>),
     /// Result of a token diagnostics request (sync or «Проверить»).
     TokenChecked(Result<crate::github::TokenInfo, String>),
+    /// diff --numstat between two copies (ids a → b).
+    DiffReady {
+        a: String,
+        b: String,
+        result: Result<Vec<crate::git::NumStat>, String>,
+    },
     Toast(String),
 }

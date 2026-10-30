@@ -63,6 +63,33 @@ pub struct SyncOutcome {
     pub new_count: usize,
 }
 
+/// One line of `git diff --numstat` (None counts = binary file).
+#[derive(Clone, Debug, PartialEq)]
+pub struct NumStat {
+    pub path: String,
+    pub added: Option<usize>,
+    pub deleted: Option<usize>,
+}
+
+fn parse_numstat(out: &str) -> Vec<NumStat> {
+    out.lines()
+        .filter_map(|l| {
+            let mut it = l.splitn(3, '\t');
+            let added = it.next()?.trim();
+            let deleted = it.next()?.trim();
+            let path = it.next()?.trim().to_string();
+            if path.is_empty() {
+                return None;
+            }
+            Some(NumStat {
+                path,
+                added: added.parse().ok(),
+                deleted: deleted.parse().ok(),
+            })
+        })
+        .collect()
+}
+
 /// Dependency manifests/lockfiles whose change means locally
 /// installed dependencies may no longer match the code.
 const DEP_FILES: &[&str] = &[
@@ -314,6 +341,22 @@ impl Git {
 
     pub fn worktree_prune(&self, dir: &Path) {
         let _ = self.run(Some(dir), &["worktree", "prune"]);
+    }
+
+    /// Resolve a revision to a full commit sha.
+    pub fn rev_parse(&self, dir: &Path, rev: &str) -> Option<String> {
+        self.run(Some(dir), &["rev-parse", rev])
+            .ok()
+            .filter(|s| !s.is_empty())
+    }
+
+    /// Per-file added/deleted line counts between two revisions
+    /// (how copy B differs from copy A; both must be reachable from
+    /// this repo's object store — true for a clone and its
+    /// worktree variants).
+    pub fn diff_numstat(&self, dir: &Path, a: &str, b: &str) -> Result<Vec<NumStat>, String> {
+        let out = self.run(Some(dir), &["diff", "--numstat", a, b])?;
+        Ok(parse_numstat(&out))
     }
 
     fn head_sha(&self, dir: &Path) -> Option<String> {
@@ -692,6 +735,16 @@ mod tests {
         assert!(!git.upstream_gone(&clone));
         git_in(&clone, &["update-ref", "-d", "refs/remotes/origin/main"]);
         assert!(git.upstream_gone(&clone));
+        // Diff between the last two commits: f.txt v2 -> v3.
+        let diff = git.diff_numstat(&clone, "HEAD~1", "HEAD").expect("diff");
+        assert_eq!(
+            diff,
+            [NumStat {
+                path: "f.txt".to_string(),
+                added: Some(1),
+                deleted: Some(1),
+            }]
+        );
         let _ = std::fs::remove_dir_all(&base);
     }
     #[test]
@@ -717,5 +770,16 @@ mod tests {
             ["src/main.rs", "package.json", "new.txt"]
         );
         assert!(parse_porcelain_names("").is_empty());
+    }
+    #[test]
+    fn numstat_parse() {
+        let out = "12\t3\tsrc/main.rs\n-\t-\timg/logo.png\n0\t7\told.txt\n";
+        let v = parse_numstat(out);
+        assert_eq!(v.len(), 3);
+        assert_eq!(v[0].added, Some(12));
+        assert_eq!(v[0].deleted, Some(3));
+        assert_eq!(v[1].added, None);
+        assert_eq!(v[2].path, "old.txt");
+        assert!(parse_numstat("").is_empty());
     }
 }
