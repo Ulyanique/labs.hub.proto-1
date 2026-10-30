@@ -24,6 +24,10 @@ pub enum Msg {
         discarded: bool,
         /// The sync changed a dependency manifest/lockfile.
         deps_changed: bool,
+        /// Subjects of commits the sync brought in (digest).
+        new_commits: Vec<String>,
+        /// Total commits brought in.
+        new_count: usize,
     },
     Installed {
         id: String,

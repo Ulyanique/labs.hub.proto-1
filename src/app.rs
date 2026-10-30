@@ -51,6 +51,16 @@ enum Filter {
     Hidden,
 }
 
+/// One applied update for the «Что нового» digest (session-scoped).
+struct WhatsNewEntry {
+    id: String,
+    name: String,
+    base: String,
+    subjects: Vec<String>,
+    total: usize,
+    at: i64,
+}
+
 #[derive(PartialEq, Clone, Copy)]
 enum DiskSort {
     /// Biggest repo groups first.
@@ -180,6 +190,10 @@ pub struct App {
     /// «ошибка» chip on the card; click opens the log). Tracked
     /// separately because State::Error gets wiped by state changes.
     failed_runs: HashSet<String>,
+    /// «Что нового»: applied updates this session, newest first.
+    whatsnew: Vec<WhatsNewEntry>,
+    whatsnew_unseen: usize,
+    whatsnew_open: bool,
     started: bool,
     /// CI screenshot mode (`--screenshot <path> --frames N`).
     shot: Option<Shot>,
@@ -259,6 +273,9 @@ impl App {
             run_after_install: HashSet::new(),
             installed_once: HashSet::new(),
             failed_runs: HashSet::new(),
+            whatsnew: Vec::new(),
+            whatsnew_unseen: 0,
+            whatsnew_open: false,
             started: false,
             shot: None,
         }
@@ -490,6 +507,8 @@ impl App {
                                 behind: out.behind,
                                 discarded: out.discarded,
                                 deps_changed: out.deps_changed,
+                                new_commits: out.new_commits,
+                                new_count: out.new_count,
                             },
                         );
                     });
@@ -794,6 +813,8 @@ impl App {
                     behind: out.behind,
                     discarded: out.discarded,
                     deps_changed: out.deps_changed,
+                    new_commits: out.new_commits,
+                    new_count: out.new_count,
                 },
             );
         });
@@ -1083,6 +1104,35 @@ impl App {
         }
     }
 
+    /// Remember an applied update for the «Что нового» digest
+    /// (newest first, one entry per copy).
+    fn record_whatsnew(&mut self, id: &str, subjects: Vec<String>, count: usize) {
+        let (name, base) = match self.project(id) {
+            Some(p) => (p.name.clone(), base_of_project(p)),
+            None => (id.to_string(), id.to_string()),
+        };
+        let at = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        self.whatsnew.retain(|e| e.id != id);
+        self.whatsnew.insert(
+            0,
+            WhatsNewEntry {
+                id: id.to_string(),
+                name,
+                base,
+                subjects,
+                total: count,
+                at,
+            },
+        );
+        self.whatsnew.truncate(60);
+        if !self.whatsnew_open {
+            self.whatsnew_unseen = self.whatsnew_unseen.saturating_add(1);
+        }
+    }
+
     fn mark_deps_stale(&mut self, id: &str) {
         if let Some(p) = self.project_mut(id) {
             p.deps_stale = true;
@@ -1262,6 +1312,8 @@ impl App {
                         behind: out.behind,
                         discarded: out.discarded,
                         deps_changed: out.deps_changed,
+                        new_commits: out.new_commits,
+                        new_count: out.new_count,
                     },
                 );
             });
@@ -2034,9 +2086,14 @@ impl App {
                     behind,
                     discarded,
                     deps_changed,
+                    new_commits,
+                    new_count,
                 } => {
                     if deps_changed {
                         self.mark_deps_stale(&id);
+                    }
+                    if updated && new_count > 0 {
+                        self.record_whatsnew(&id, new_commits, new_count);
                     }
                     let mut changed_path: Option<PathBuf> = None;
                     let mut name = String::new();
@@ -2585,6 +2642,7 @@ impl App {
         let mut bulk_pull = false;
         let mut pull_behind = false;
         let mut open_disk = false;
+        let mut open_whatsnew = false;
         let mut stop_all = false;
         egui::TopBottomPanel::top("top").show(ctx, |ui| {
             ui.add_space(7.0);
@@ -2706,6 +2764,20 @@ impl App {
                     {
                         pull_behind = true;
                     }
+                    if !self.whatsnew.is_empty() {
+                        let label = if self.whatsnew_unseen > 0 {
+                            format!("Что нового ({})", self.whatsnew_unseen)
+                        } else {
+                            "Что нового".to_string()
+                        };
+                        if ui
+                            .button(RichText::new(label).size(11.5))
+                            .on_hover_text("Какие репозитории обновились в этой сессии и какие коммиты приехали")
+                            .clicked()
+                        {
+                            open_whatsnew = true;
+                        }
+                    }
                     if !self.running.is_empty()
                         && ui
                             .button(
@@ -2753,6 +2825,10 @@ impl App {
         }
         if pull_behind {
             self.pull_all_behind();
+        }
+        if open_whatsnew {
+            self.whatsnew_open = true;
+            self.whatsnew_unseen = 0;
         }
         if open_disk {
             self.disk_open = true;
@@ -3591,6 +3667,132 @@ impl App {
         }
     }
 
+    /// «Что нового» digest: updates applied this session (newest
+    /// first) with the commit subjects that arrived.
+    fn whatsnew_window(&mut self, ctx: &egui::Context, actions: &mut Vec<Action>) {
+        if !self.whatsnew_open {
+            return;
+        }
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.whatsnew_open = false;
+            return;
+        }
+        let now_ts = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        let mut close = false;
+        let mut enter: Option<String> = None;
+        let screen = ctx.screen_rect();
+        ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Middle,
+            egui::Id::new("whatsnew_dim"),
+        ))
+        .rect_filled(
+            screen,
+            Rounding::same(0.0),
+            Color32::from_rgba_unmultiplied(0, 0, 0, 130),
+        );
+        egui::Area::new(egui::Id::new("whatsnew"))
+            .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+            .order(egui::Order::Foreground)
+            .show(ctx, |ui| {
+                egui::Frame::window(&ctx.style()).show(ui, |ui| {
+                    ui.set_min_width(520.0);
+                    ui.set_max_width(520.0);
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new("Что нового")
+                                .size(14.0)
+                                .strong()
+                                .color(C_TEXT),
+                        );
+                        ui.with_layout(
+                            egui::Layout::right_to_left(egui::Align::Center),
+                            |ui| {
+                                if ui.button("×").clicked() {
+                                    close = true;
+                                }
+                            },
+                        );
+                    });
+                    ui.add_space(4.0);
+                    ui.label(
+                        RichText::new("Обновления, применённые в этой сессии (клик по названию — открыть проект).")
+                            .size(11.5)
+                            .color(C_DIM),
+                    );
+                    ui.add_space(6.0);
+                    if self.whatsnew.is_empty() {
+                        ui.label(
+                            RichText::new("Пока ничего не обновлялось.")
+                                .size(12.0)
+                                .color(C_DIM),
+                        );
+                    }
+                    egui::ScrollArea::vertical()
+                        .max_height(430.0)
+                        .show(ui, |ui| {
+                            ui.set_min_width(504.0);
+                            for e in &self.whatsnew {
+                                ui.horizontal(|ui| {
+                                    if ui
+                                        .button(
+                                            RichText::new(e.name.as_str())
+                                                .size(12.5)
+                                                .strong()
+                                                .color(C_TEXT),
+                                        )
+                                        .clicked()
+                                    {
+                                        enter = Some(e.base.clone());
+                                    }
+                                    let age = crate::util::age_string(e.at, now_ts);
+                                    ui.label(
+                                        RichText::new(format!(
+                                            "коммитов: {} · {}",
+                                            e.total,
+                                            if age == "только что" {
+                                                age
+                                            } else {
+                                                format!("{age} назад")
+                                            }
+                                        ))
+                                        .size(11.0)
+                                        .color(C_DIM),
+                                    );
+                                });
+                                for s in &e.subjects {
+                                    ui.label(
+                                        RichText::new(format!("• {s}"))
+                                            .size(11.5)
+                                            .color(C_DIM),
+                                    );
+                                }
+                                if e.total > e.subjects.len() {
+                                    ui.label(
+                                        RichText::new(format!(
+                                            "…и ещё {}",
+                                            e.total - e.subjects.len()
+                                        ))
+                                        .size(11.5)
+                                        .color(C_DIM),
+                                    );
+                                }
+                                ui.separator();
+                            }
+                        });
+                });
+            });
+        if close {
+            self.whatsnew_open = false;
+        }
+        if let Some(base) = enter {
+            self.whatsnew_open = false;
+            actions.push(Action::EnterProject(base));
+        }
+    }
+
     /// Disk usage overview: repo groups by total local size (or by
     /// staleness), with one-click open / clean-artifacts per row.
     fn disk_window(&mut self, ctx: &egui::Context, actions: &mut Vec<Action>) {
@@ -4396,6 +4598,7 @@ impl eframe::App for App {
         self.settings_window(ctx);
         self.delete_window(ctx);
         self.disk_window(ctx, &mut actions);
+        self.whatsnew_window(ctx, &mut actions);
         self.draw_toasts(ctx);
         for a in actions {
             self.execute(a);

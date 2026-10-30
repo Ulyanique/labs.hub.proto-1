@@ -56,6 +56,11 @@ pub struct SyncOutcome {
     /// The sync changed a dependency manifest/lockfile — installed
     /// dependencies may be stale and should be reinstalled.
     pub deps_changed: bool,
+    /// Subjects of the commits this sync brought in (newest first,
+    /// capped) — feeds the «Что нового» digest.
+    pub new_commits: Vec<String>,
+    /// Total commits brought in (may exceed new_commits.len()).
+    pub new_count: usize,
 }
 
 /// Dependency manifests/lockfiles whose change means locally
@@ -334,6 +339,37 @@ impl Git {
             .is_ok()
     }
 
+    /// Subjects of commits in `from..to`, newest first.
+    fn subjects_between(&self, dir: &Path, from: &str, to: &str, limit: usize) -> Vec<String> {
+        let range = format!("{from}..{to}");
+        self.run(
+            Some(dir),
+            &[
+                "log",
+                "--format=%s",
+                "-n",
+                &limit.to_string(),
+                "--end-of-options",
+                &range,
+            ],
+        )
+        .map(|o| {
+            o.lines()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect()
+        })
+        .unwrap_or_default()
+    }
+
+    fn count_between(&self, dir: &Path, from: &str, to: &str) -> usize {
+        let range = format!("{from}..{to}");
+        self.run(Some(dir), &["rev-list", "--count", &range])
+            .ok()
+            .and_then(|s| s.trim().parse().ok())
+            .unwrap_or(0)
+    }
+
     /// Tracked files with uncommitted changes.
     fn changed_files(&self, dir: &Path) -> Vec<String> {
         self.run(
@@ -356,6 +392,8 @@ impl Git {
             behind: self.behind_count(dir),
             discarded: false,
             deps_changed: false,
+            new_commits: Vec::new(),
+            new_count: 0,
         }
     }
 
@@ -409,9 +447,21 @@ impl Git {
         // Did this sync move a dependency manifest/lockfile? Diff
         // the commit range that moved (FF or reset) and count the
         // discarded working-tree files too.
+        let head_after = self.head_sha(dir);
+        let (new_commits, new_count) = if updated {
+            match (&head_before, &head_after) {
+                (Some(a), Some(b)) if a != b => (
+                    self.subjects_between(dir, a, b, 15),
+                    self.count_between(dir, a, b),
+                ),
+                _ => (Vec::new(), 0),
+            }
+        } else {
+            (Vec::new(), 0)
+        };
         let deps_changed = if updated || discarded {
             let mut names = dirty_names;
-            if let (Some(a), Some(b)) = (&head_before, &self.head_sha(dir)) {
+            if let (Some(a), Some(b)) = (&head_before, &head_after) {
                 if a != b {
                     if let Ok(out) = self.run(Some(dir), &["diff", "--name-only", a, b]) {
                         names.extend(out.lines().map(|s| s.trim().to_string()));
@@ -429,6 +479,8 @@ impl Git {
             behind: self.behind_count(dir),
             discarded,
             deps_changed,
+            new_commits,
+            new_count,
         }
     }
 }
@@ -629,6 +681,8 @@ mod tests {
         git_in(&origin, &["commit", "-m", "lock"]);
         let out = git.sync_repo(&clone, true);
         assert!(out.updated && out.deps_changed);
+        assert_eq!(out.new_commits, ["lock"]);
+        assert_eq!(out.new_count, 1);
         std::fs::write(origin.join("f.txt"), "v3").unwrap();
         git_in(&origin, &["commit", "-am", "code only"]);
         let out = git.sync_repo(&clone, true);
