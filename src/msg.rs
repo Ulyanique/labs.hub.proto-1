@@ -30,6 +30,8 @@ pub enum Msg {
     },
     Commits {
         id: String,
+        /// Branch this history belongs to (histories are per-branch).
+        branch: String,
         commits: Vec<crate::git::CommitInfo>,
     },
     /// Branch list of a not-yet-cloned repo, fetched from GitHub.

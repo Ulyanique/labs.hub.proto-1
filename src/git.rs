@@ -173,7 +173,7 @@ impl Git {
                 &[
                     "branch",
                     "-a",
-                    "--format=%(refname:short)",
+                    "--format=%(refname)",
                     "--sort=-committerdate",
                 ],
             )
@@ -182,13 +182,21 @@ impl Git {
     }
 
     /// Newest `limit` commits reachable from HEAD (current copy's history).
-    pub fn recent_commits(&self, dir: &Path, limit: usize) -> Vec<CommitInfo> {
+    /// Recent commits reachable from `rev` (a branch name). Histories
+    /// are per-branch: a branch that exists only on the remote still
+    /// works via its remote-tracking ref.
+    pub fn recent_commits(&self, dir: &Path, rev: &str, limit: usize) -> Vec<CommitInfo> {
         let n = limit.to_string();
+        let fmt = "--format=%H%x09%h%x09%ct%x09%s%x09%D";
         let out = self
-            .run(
-                Some(dir),
-                &["log", "--format=%H%x09%h%x09%ct%x09%s%x09%D", "-n", &n],
-            )
+            .run(Some(dir), &["log", fmt, "-n", &n, "--end-of-options", rev])
+            .or_else(|_| {
+                let remote = format!("origin/{rev}");
+                self.run(
+                    Some(dir),
+                    &["log", fmt, "-n", &n, "--end-of-options", &remote],
+                )
+            })
             .unwrap_or_default();
         parse_commits(&out)
     }
@@ -253,9 +261,10 @@ impl Git {
     }
 }
 
-/// Parse `git branch -a --format=%(refname:short)` output (already sorted
-/// by recency): strip the remote prefix, drop HEAD pointers, keep the
-/// first (freshest) occurrence of each branch.
+/// Parse `git branch -a --format=%(refname)` output (already sorted by
+/// recency): map full refs to plain branch names, drop HEAD pointers,
+/// keep the first (freshest) occurrence of each branch. Short-form
+/// lines are tolerated for robustness.
 /// Parse `git log --format=%H%x09%h%x09%ct%x09%s%x09%D` lines.
 /// Split into at most 5 fields so decorations stay in the last one.
 fn parse_commits(out: &str) -> Vec<CommitInfo> {
@@ -304,12 +313,23 @@ fn parse_branches(out: &str) -> Vec<String> {
     let mut v: Vec<String> = Vec::new();
     for line in out.lines() {
         let s = line.trim();
-        if s.is_empty() || s == "origin/HEAD" || s.ends_with("/HEAD") {
+        let name: &str = if let Some(rest) = s.strip_prefix("refs/heads/") {
+            rest
+        } else if let Some(rest) = s.strip_prefix("refs/remotes/") {
+            // "<remote>/<branch>"; drop the remote's HEAD pointer.
+            match rest.split_once('/') {
+                Some((_, b)) if b != "HEAD" => b,
+                _ => continue,
+            }
+        } else if s.is_empty() || s == "HEAD" || s == "origin" || s.ends_with("/HEAD") {
+            // Short form: `%(refname:short)` of refs/remotes/origin/HEAD
+            // is the bare remote name ("origin") — not a branch.
             continue;
-        }
-        let s = s.strip_prefix("origin/").unwrap_or(s).to_string();
-        if !v.contains(&s) {
-            v.push(s);
+        } else {
+            s.strip_prefix("origin/").unwrap_or(s)
+        };
+        if !name.is_empty() && !v.iter().any(|x| x == name) {
+            v.push(name.to_string());
         }
     }
     v
@@ -333,6 +353,18 @@ mod tests {
         assert_eq!(parse_branches(out), ["main"]);
         assert!(parse_branches("").is_empty());
     }
+    #[test]
+    fn branches_full_refnames() {
+        // %(refname) output: local + remote twins dedupe, the remote
+        // HEAD pointer is dropped, non-origin remotes are stripped.
+        let out = "refs/heads/feature/new\nrefs/remotes/origin/main\nrefs/heads/main\nrefs/remotes/origin/HEAD\nrefs/remotes/upstream/dev\nrefs/heads/old\n";
+        assert_eq!(parse_branches(out), ["feature/new", "main", "dev", "old"]);
+        // Short form (older git output shapes): bare "origin" is the
+        // shortened origin/HEAD, never a branch.
+        assert_eq!(parse_branches("origin\nmain\n"), ["main"]);
+        assert_eq!(parse_branches("HEAD\nmain\n"), ["main"]);
+    }
+
     #[test]
     fn gone_branches_parse() {
         let out = "main\t\nfeature/x\t[gone]\ndev\t[behind 2]\nold\t[gone]\n";

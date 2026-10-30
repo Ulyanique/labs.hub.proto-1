@@ -64,7 +64,8 @@ enum Action {
     Install(String),
     LoadBranches(String),
     RefreshBranches(String),
-    LoadCommits(String),
+    LoadCommits(String, String),
+    SelectHistoryBranch(String, String),
     LoadCloudBranches(String),
     /// Download a cloud repo and prepare this branch (no auto-run).
     CloneBranch(String, String),
@@ -96,9 +97,11 @@ pub struct App {
     open_repo: Option<String>,
     /// anchor id → branches deleted on the remote.
     gone: HashMap<String, Vec<String>>,
-    /// anchor id → recent commits (rollback list).
-    commits: HashMap<String, Vec<crate::git::CommitInfo>>,
-    commits_loading: HashSet<String>,
+    /// (anchor id, branch) → recent commits of that branch.
+    commits: HashMap<(String, String), Vec<crate::git::CommitInfo>>,
+    commits_loading: HashSet<(String, String)>,
+    /// Branch chosen in the history section: (repo base, branch).
+    history_sel: Option<(String, String)>,
     /// base name → branches of a not-yet-cloned repo (GitHub API).
     cloud_branches: HashMap<String, Result<Vec<String>, String>>,
     cloud_branches_loading: HashSet<String>,
@@ -186,6 +189,7 @@ impl App {
             gone: HashMap::new(),
             commits: HashMap::new(),
             commits_loading: HashSet::new(),
+            history_sel: None,
             cloud_branches: HashMap::new(),
             cloud_branches_loading: HashSet::new(),
             branch_after_clone: HashMap::new(),
@@ -1373,8 +1377,9 @@ impl App {
         self.do_clone(id, false);
     }
 
-    fn load_commits(&mut self, id: &str) {
-        if self.commits_loading.contains(id) || self.commits.contains_key(id) {
+    fn load_commits(&mut self, id: &str, branch: &str) {
+        let key = (id.to_string(), branch.to_string());
+        if self.commits_loading.contains(&key) || self.commits.contains_key(&key) {
             return;
         }
         let path = match self.project(id).and_then(|p| p.path.clone()) {
@@ -1384,13 +1389,22 @@ impl App {
         if !Git::is_repo(&path) {
             return;
         }
-        self.commits_loading.insert(id.to_string());
+        self.commits_loading.insert(key);
         let token = self.cfg.token.clone();
         let id2 = id.to_string();
+        let branch2 = branch.to_string();
         self.spawn(move |tx, ctx| {
             let git = Git::new(&token);
-            let commits = git.recent_commits(&path, 30);
-            send(&tx, &ctx, Msg::Commits { id: id2, commits });
+            let commits = git.recent_commits(&path, &branch2, 30);
+            send(
+                &tx,
+                &ctx,
+                Msg::Commits {
+                    id: id2,
+                    branch: branch2,
+                    commits,
+                },
+            );
         });
     }
 
@@ -1604,12 +1618,20 @@ impl App {
             Action::RefreshBranches(id) => {
                 self.branches.remove(&id);
                 self.branches_loading.remove(&id);
-                self.commits.remove(&id);
-                self.commits_loading.remove(&id);
+                self.commits.retain(|(a, _), _| a != &id);
+                self.commits_loading.retain(|(a, _)| a != &id);
                 self.load_branches(&id);
-                self.load_commits(&id);
+                if let Some(br) = self.project(&id).and_then(|p| p.branch.clone()) {
+                    self.load_commits(&id, &br);
+                }
             }
-            Action::LoadCommits(id) => self.load_commits(&id),
+            Action::LoadCommits(id, branch) => self.load_commits(&id, &branch),
+            Action::SelectHistoryBranch(base, branch) => {
+                self.history_sel = Some((base.clone(), branch.clone()));
+                if let Some(anchor) = self.branch_anchor(&base) {
+                    self.load_commits(&anchor, &branch);
+                }
+            }
             Action::LoadCloudBranches(base) => self.load_cloud_branches(&base),
             Action::CloneBranch(id, b) => self.do_clone_branch(&id, &b),
             Action::OpenCommit(id, c) => self.do_commit_variant(&id, &c),
@@ -1620,7 +1642,9 @@ impl App {
                 self.open_repo = Some(base.clone());
                 if let Some(anchor) = self.branch_anchor(&base) {
                     self.load_branches(&anchor);
-                    self.load_commits(&anchor);
+                    if let Some(br) = self.project(&anchor).and_then(|p| p.branch.clone()) {
+                        self.load_commits(&anchor, &br);
+                    }
                 } else {
                     self.load_cloud_branches(&base);
                 }
@@ -1829,9 +1853,13 @@ impl App {
                     self.branches.insert(id.clone(), branches);
                     self.gone.insert(id, gone);
                 }
-                Msg::Commits { id, commits } => {
-                    self.commits_loading.remove(&id);
-                    self.commits.insert(id, commits);
+                Msg::Commits {
+                    id,
+                    branch,
+                    commits,
+                } => {
+                    self.commits_loading.remove(&(id.clone(), branch.clone()));
+                    self.commits.insert((id, branch), commits);
                 }
                 Msg::CloudBranches { base, result } => {
                     self.cloud_branches_loading.remove(&base);
@@ -2615,14 +2643,27 @@ impl App {
                 }
             }
         }
-        let commits_loaded = anchor
+        // History is per-branch. The shown branch is the user's pick
+        // for this repo, else the anchor copy's current branch, else
+        // the freshest branch in the list.
+        let anchor_branch = anchor
             .as_ref()
-            .map(|a| self.commits.get(a).cloned())
-            .unwrap_or(None);
+            .and_then(|a| self.project(a))
+            .and_then(|p| p.branch.clone());
+        let history_branch: Option<String> = match &self.history_sel {
+            Some((b, br)) if *b == base => Some(br.clone()),
+            _ => anchor_branch
+                .clone()
+                .or_else(|| branches_loaded.as_ref().and_then(|l| l.first().cloned())),
+        };
+        let commits_loaded = match (&anchor, &history_branch) {
+            (Some(a), Some(br)) => self.commits.get(&(a.clone(), br.clone())).cloned(),
+            _ => None,
+        };
         if anchor_is_git && commits_loaded.is_none() {
-            if let Some(a) = &anchor {
-                if !self.commits_loading.contains(a) {
-                    actions.push(Action::LoadCommits(a.clone()));
+            if let (Some(a), Some(br)) = (&anchor, &history_branch) {
+                if !self.commits_loading.contains(&(a.clone(), br.clone())) {
+                    actions.push(Action::LoadCommits(a.clone(), br.clone()));
                 }
             }
         }
@@ -2882,6 +2923,28 @@ impl App {
                                 );
                             });
                             ui.add_space(6.0);
+                            if let Some(list) = &branches_loaded {
+                                if list.len() > 1 {
+                                    ui.horizontal_wrapped(|ui| {
+                                        ui.add_space(14.0);
+                                        ui.label(
+                                            RichText::new("Ветка:").size(11.5).color(C_DIM),
+                                        );
+                                        for b in list {
+                                            let selected =
+                                                history_branch.as_deref() == Some(b.as_str());
+                                            if ui.selectable_label(selected, b.as_str()).clicked()
+                                            {
+                                                actions.push(Action::SelectHistoryBranch(
+                                                    base.clone(),
+                                                    b.clone(),
+                                                ));
+                                            }
+                                        }
+                                    });
+                                    ui.add_space(4.0);
+                                }
+                            }
                             match &commits_loaded {
                                 None => {
                                     ui.horizontal(|ui| {
