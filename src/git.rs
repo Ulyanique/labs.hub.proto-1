@@ -31,6 +31,17 @@ pub struct Git {
     token: String,
 }
 
+/// One history entry for the "rollback to a commit" list.
+#[derive(Clone)]
+pub struct CommitInfo {
+    pub sha: String,
+    pub short: String,
+    pub subject: String,
+    pub ts: i64,
+    /// First branch/tag decoration, if any (e.g. "main" from HEAD -> main).
+    pub label: Option<String>,
+}
+
 pub struct SyncOutcome {
     pub branch: Option<String>,
     pub dirty: bool,
@@ -170,6 +181,18 @@ impl Git {
         parse_branches(&out)
     }
 
+    /// Newest `limit` commits reachable from HEAD (current copy's history).
+    pub fn recent_commits(&self, dir: &Path, limit: usize) -> Vec<CommitInfo> {
+        let n = limit.to_string();
+        let out = self
+            .run(
+                Some(dir),
+                &["log", "--format=%H%x09%h%x09%ct%x09%s%x09%D", "-n", &n],
+            )
+            .unwrap_or_default();
+        parse_commits(&out)
+    }
+
     /// Local branches whose upstream was deleted on the remote
     /// (after `fetch --prune` git reports them as "[gone]").
     pub fn gone_branches(&self, dir: &Path) -> Vec<String> {
@@ -185,6 +208,20 @@ impl Git {
     pub fn worktree_add(&self, dir: &Path, dest: &Path, branch: &str) -> Result<(), String> {
         let dest_s = crate::util::git_path_string(dest);
         self.run(Some(dir), &["worktree", "add", &dest_s, branch])
+            .map(|_| ())
+    }
+
+    /// Detached worktree at an exact commit ("rollback" without touching
+    /// any branch or the source working tree).
+    pub fn worktree_add_detached(&self, dir: &Path, dest: &Path, sha: &str) -> Result<(), String> {
+        let dest_s = crate::util::git_path_string(dest);
+        self.run(Some(dir), &["worktree", "add", "--detach", &dest_s, sha])
+            .map(|_| ())
+    }
+
+    /// Exact-commit checkout inside `dir` (fallback inside fresh clones).
+    pub fn checkout_detached(&self, dir: &Path, sha: &str) -> Result<(), String> {
+        self.run(Some(dir), &["checkout", "--detach", sha])
             .map(|_| ())
     }
 
@@ -219,6 +256,36 @@ impl Git {
 /// Parse `git branch -a --format=%(refname:short)` output (already sorted
 /// by recency): strip the remote prefix, drop HEAD pointers, keep the
 /// first (freshest) occurrence of each branch.
+/// Parse `git log --format=%H%x09%h%x09%ct%x09%s%x09%D` lines.
+/// Split into at most 5 fields so decorations stay in the last one.
+fn parse_commits(out: &str) -> Vec<CommitInfo> {
+    let mut v = Vec::new();
+    for line in out.lines() {
+        let mut parts = line.splitn(5, '\t');
+        let (Some(sha), Some(short), Some(ts)) = (parts.next(), parts.next(), parts.next()) else {
+            continue;
+        };
+        let Ok(ts) = ts.trim().parse::<i64>() else {
+            continue;
+        };
+        let subject = parts.next().unwrap_or("").to_string();
+        let label = parts.next().and_then(|d| {
+            d.split(',')
+                .map(|x| x.trim())
+                .find(|x| !x.is_empty() && !x.starts_with("HEAD") && !x.contains("->"))
+                .map(|x| x.strip_prefix("tag: ").unwrap_or(x).to_string())
+        });
+        v.push(CommitInfo {
+            sha: sha.trim().to_string(),
+            short: short.trim().to_string(),
+            subject,
+            ts,
+            label,
+        });
+    }
+    v
+}
+
 /// Lines of `name<TAB>track` where track contains "[gone]".
 fn parse_gone_branches(out: &str) -> Vec<String> {
     out.lines()
@@ -272,5 +339,18 @@ mod tests {
         assert_eq!(parse_gone_branches(out), ["feature/x", "old"]);
         assert!(parse_gone_branches("").is_empty());
         assert!(parse_gone_branches("main\t\n").is_empty());
+    }
+    #[test]
+    fn commits_parse() {
+        let out = "abc123\tabc123\t1700000000\tFix the thing\tHEAD -> main, origin/main\n                   def456\tdef456\t1699900000\tOlder\ttag: v1.0\n                   aaa111\taaa111\t1699700000\tThird\tfeature/x\n                   broken line\n";
+        let v = parse_commits(out);
+        assert_eq!(v.len(), 3);
+        assert_eq!(v[0].sha, "abc123");
+        assert_eq!(v[0].ts, 1700000000);
+        assert_eq!(v[0].label.as_deref(), Some("origin/main"));
+        assert_eq!(v[1].label.as_deref(), Some("v1.0"));
+        assert_eq!(v[2].subject, "Third");
+        assert_eq!(v[2].label.as_deref(), Some("feature/x"));
+        assert!(parse_commits("").is_empty());
     }
 }

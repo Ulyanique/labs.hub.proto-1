@@ -28,6 +28,10 @@ pub enum Msg {
         /// Local branches whose upstream is gone on the remote.
         gone: Vec<String>,
     },
+    Commits {
+        id: String,
+        commits: Vec<crate::git::CommitInfo>,
+    },
     DirSize {
         id: String,
         bytes: u64,

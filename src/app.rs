@@ -63,6 +63,8 @@ enum Action {
     Install(String),
     LoadBranches(String),
     RefreshBranches(String),
+    LoadCommits(String),
+    OpenCommit(String, crate::git::CommitInfo),
     MeasureSize(String),
     CleanArtifacts(String),
     OpenBranch(String, String),
@@ -88,6 +90,9 @@ pub struct App {
     open_repo: Option<String>,
     /// anchor id → branches deleted on the remote.
     gone: HashMap<String, Vec<String>>,
+    /// anchor id → recent commits (rollback list).
+    commits: HashMap<String, Vec<crate::git::CommitInfo>>,
+    commits_loading: HashSet<String>,
     /// project id → measured folder size in bytes.
     dir_sizes: HashMap<String, u64>,
     measuring: HashSet<String>,
@@ -152,6 +157,8 @@ impl App {
             branches_loading: HashSet::new(),
             open_repo: None,
             gone: HashMap::new(),
+            commits: HashMap::new(),
+            commits_loading: HashSet::new(),
             dir_sizes: HashMap::new(),
             measuring: HashSet::new(),
             search: String::new(),
@@ -842,6 +849,81 @@ impl App {
         self.do_variant(id, branch);
     }
 
+    fn load_commits(&mut self, id: &str) {
+        if self.commits_loading.contains(id) || self.commits.contains_key(id) {
+            return;
+        }
+        let path = match self.project(id).and_then(|p| p.path.clone()) {
+            Some(p) => p,
+            None => return,
+        };
+        if !Git::is_repo(&path) {
+            return;
+        }
+        self.commits_loading.insert(id.to_string());
+        let token = self.cfg.token.clone();
+        let id2 = id.to_string();
+        self.spawn(move |tx, ctx| {
+            let git = Git::new(&token);
+            let commits = git.recent_commits(&path, 30);
+            send(&tx, &ctx, Msg::Commits { id: id2, commits });
+        });
+    }
+
+    /// "Roll back" to a commit — as a detached copy next to the
+    /// existing ones (base@<short>). Like branch variants, the
+    /// current folder is never modified.
+    fn do_commit_variant(&mut self, id: &str, c: &crate::git::CommitInfo) {
+        let path = match self.project(id).and_then(|p| p.path.clone()) {
+            Some(p) => p,
+            None => return,
+        };
+        let folder = path
+            .file_name()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_default();
+        let base = folder.split('@').next().unwrap_or("project").to_string();
+        let dest = self
+            .cfg
+            .projects_path()
+            .join(format!("{}@{}", base, c.short));
+        if dest.exists() {
+            let vid = format!("{}@{}", base, c.short);
+            if self.project(&vid).is_some() {
+                self.card_clicked(&vid);
+            } else {
+                self.toast("Такая копия уже существует");
+            }
+            return;
+        }
+        self.set_state(id, State::Busy("Вариант"));
+        let token = self.cfg.token.clone();
+        let source = id.to_string();
+        let sha = c.sha.clone();
+        let short = c.short.clone();
+        self.spawn(move |tx, ctx| {
+            let git = Git::new(&token);
+            let _ = git.fetch(&path);
+            let made =
+                git.worktree_add_detached(&path, &dest, &sha)
+                    .or_else(|_| -> Result<(), String> {
+                        // Fallback: local clone pinned at the commit.
+                        let src = path.to_string_lossy().to_string();
+                        git.clone_repo(&src, &dest)?;
+                        if let Some(url) = git.remote_url(&path) {
+                            let _ = git.set_remote(&dest, &url);
+                        }
+                        git.checkout_detached(&dest, &sha)
+                    });
+            let result = made.map(|_| {
+                let mut p = load_local(dest.clone(), &git);
+                p.branch = Some(format!("@{short}"));
+                p
+            });
+            send(&tx, &ctx, Msg::VariantCreated { source, result });
+        });
+    }
+
     fn do_variant(&mut self, id: &str, branch: &str) {
         let path = match self.project(id).and_then(|p| p.path.clone()) {
             Some(p) => p,
@@ -998,8 +1080,13 @@ impl App {
             Action::RefreshBranches(id) => {
                 self.branches.remove(&id);
                 self.branches_loading.remove(&id);
+                self.commits.remove(&id);
+                self.commits_loading.remove(&id);
                 self.load_branches(&id);
+                self.load_commits(&id);
             }
+            Action::LoadCommits(id) => self.load_commits(&id),
+            Action::OpenCommit(id, c) => self.do_commit_variant(&id, &c),
             Action::MeasureSize(id) => self.do_measure_size(&id),
             Action::CleanArtifacts(id) => self.do_clean_artifacts(&id),
             Action::OpenBranch(id, b) => self.do_open_branch(&id, &b),
@@ -1007,6 +1094,7 @@ impl App {
                 self.open_repo = Some(base.clone());
                 if let Some(anchor) = self.branch_anchor(&base) {
                     self.load_branches(&anchor);
+                    self.load_commits(&anchor);
                 }
             }
             Action::RefreshPreview(id) => self.do_refresh_preview(&id),
@@ -1187,6 +1275,10 @@ impl App {
                     self.branches_loading.remove(&id);
                     self.branches.insert(id.clone(), branches);
                     self.gone.insert(id, gone);
+                }
+                Msg::Commits { id, commits } => {
+                    self.commits_loading.remove(&id);
+                    self.commits.insert(id, commits);
                 }
                 Msg::DirSize { id, bytes } => {
                     self.measuring.remove(&id);
@@ -1815,6 +1907,17 @@ impl App {
                 }
             }
         }
+        let commits_loaded = anchor
+            .as_ref()
+            .map(|a| self.commits.get(a).cloned())
+            .unwrap_or(None);
+        if anchor_is_git && commits_loaded.is_none() {
+            if let Some(a) = &anchor {
+                if !self.commits_loading.contains(a) {
+                    actions.push(Action::LoadCommits(a.clone()));
+                }
+            }
+        }
 
         // Branch items: freshest first (list order), installed copies
         // wherever their branch sits in that order, ghosts otherwise.
@@ -1970,6 +2073,71 @@ impl App {
                                 ui.add_space(14.0);
                                 ui.label(RichText::new("Загрузка веток…").size(12.5).color(C_DIM));
                             });
+                        }
+                        if anchor_is_git {
+                            // History: clicking a commit sets up a detached
+                            // copy at it (like a branch variant) — rollback
+                            // without touching the current folder.
+                            ui.add_space(18.0);
+                            ui.horizontal(|ui| {
+                                ui.add_space(14.0);
+                                ui.label(
+                                    RichText::new("ИСТОРИЯ — клик по коммиту создаёт копию в этом состоянии")
+                                        .size(11.0)
+                                        .strong()
+                                        .color(C_DIM),
+                                );
+                            });
+                            ui.add_space(6.0);
+                            match &commits_loaded {
+                                None => {
+                                    ui.horizontal(|ui| {
+                                        ui.add_space(14.0);
+                                        ui.label(RichText::new("Загрузка истории…").size(12.5).color(C_DIM));
+                                    });
+                                }
+                                Some(list) if list.is_empty() => {
+                                    ui.horizontal(|ui| {
+                                        ui.add_space(14.0);
+                                        ui.label(RichText::new("Коммитов нет").size(12.5).color(C_DIM));
+                                    });
+                                }
+                                Some(list) => {
+                                    let now_ts = std::time::SystemTime::now()
+                                        .duration_since(std::time::UNIX_EPOCH)
+                                        .map(|d| d.as_secs() as i64)
+                                        .unwrap_or(0);
+                                    for c in list {
+                                        ui.horizontal(|ui| {
+                                            ui.add_space(14.0);
+                                            let vid = format!("{}@{}", base, c.short);
+                                            let exists = self.project(&vid).is_some();
+                                            let subj: String = c.subject.chars().take(88).collect();
+                                            let mut meta = crate::util::age_string(c.ts, now_ts);
+                                            if let Some(l) = &c.label {
+                                                meta.push_str(&format!(" · {l}"));
+                                            }
+                                            if exists {
+                                                meta.push_str(" · есть копия");
+                                            }
+                                            let title = format!("{}  {}", c.short, subj);
+                                            if ui
+                                                .button(RichText::new(title.as_str()).size(12.5))
+                                                .on_hover_text("Создать копию на этом коммите и запустить её")
+                                                .clicked()
+                                            {
+                                                if let Some(a) = &anchor {
+                                                    actions.push(Action::OpenCommit(
+                                                        a.clone(),
+                                                        c.clone(),
+                                                    ));
+                                                }
+                                            }
+                                            ui.label(RichText::new(meta).size(11.5).color(C_DIM));
+                                        });
+                                    }
+                                }
+                            }
                         }
                         ui.add_space(8.0);
                     });
