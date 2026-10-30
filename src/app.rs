@@ -167,6 +167,10 @@ pub struct App {
     run_after_clone: HashSet<String>,
     run_after_install: HashSet<String>,
     installed_once: HashSet<String>,
+    /// Projects whose last run/install failed this session (red
+    /// «ошибка» chip on the card; click opens the log). Tracked
+    /// separately because State::Error gets wiped by state changes.
+    failed_runs: HashSet<String>,
     started: bool,
     /// CI screenshot mode (`--screenshot <path> --frames N`).
     shot: Option<Shot>,
@@ -242,6 +246,7 @@ impl App {
             run_after_clone: HashSet::new(),
             run_after_install: HashSet::new(),
             installed_once: HashSet::new(),
+            failed_runs: HashSet::new(),
             started: false,
             shot: None,
         }
@@ -557,6 +562,12 @@ impl App {
             Some(Ok(pl)) => pl,
             Some(Err(e)) => {
                 self.toast(format!("{name}: {e}"));
+                let logs = self.log_buf(id);
+                push_log(
+                    &logs,
+                    format!("[labshub] Не удалось подготовить запуск: {e}"),
+                );
+                self.failed_runs.insert(id.to_string());
                 self.set_state(id, State::Error(e));
                 return;
             }
@@ -635,6 +646,7 @@ impl App {
             Ok(r) => {
                 let url_now = r.url();
                 self.running.insert(id.to_string(), r);
+                self.failed_runs.remove(id);
                 self.persist_running();
                 self.set_state(id, State::Idle);
                 self.sort_projects();
@@ -644,6 +656,9 @@ impl App {
             }
             Err(e) => {
                 self.toast(e.clone());
+                let logs = self.log_buf(id);
+                push_log(&logs, format!("[labshub] {e}"));
+                self.failed_runs.insert(id.to_string());
                 self.set_state(id, State::Error(e));
             }
         }
@@ -1946,6 +1961,7 @@ impl App {
                 Msg::Installed { id, result } => match result {
                     Ok(()) => {
                         self.installed_once.insert(id.clone());
+                        self.failed_runs.remove(&id);
                         self.set_state(&id, State::Idle);
                         let logs = self.log_buf(&id);
                         push_log(&logs, "[labshub] Зависимости установлены".to_string());
@@ -1956,6 +1972,7 @@ impl App {
                     }
                     Err(e) => {
                         self.run_after_install.remove(&id);
+                        self.failed_runs.insert(id.clone());
                         self.set_state(&id, State::Error("Ошибка установки зависимостей".into()));
                         let logs = self.log_buf(&id);
                         push_log(&logs, format!("[labshub] Ошибка установки: {e}"));
@@ -2077,8 +2094,10 @@ impl App {
                     self.open_when_ready.remove(&id);
                     if was_tracked {
                         if requested || code == Some(0) {
+                            self.failed_runs.remove(&id);
                             self.set_state(&id, State::Idle);
                         } else {
+                            self.failed_runs.insert(id.clone());
                             self.set_state(
                                 &id,
                                 State::Error("Процесс завершился с ошибкой".into()),
@@ -3270,6 +3289,18 @@ impl App {
         // In mirror mode a dirty straggler is reset by the next sync,
         // so it is not "stuck" — no amber warning needed.
         let behind_dirty = behind_dirty && !self.cfg.force_sync;
+        let failed_id: Option<String> = if enter.is_some() {
+            let base = base_of_project(&self.projects[idx]);
+            self.projects
+                .iter()
+                .filter(|q| base_of_project(q) == base)
+                .find(|q| self.failed_runs.contains(&q.id))
+                .map(|q| q.id.clone())
+        } else if self.failed_runs.contains(&id) {
+            Some(id.clone())
+        } else {
+            None
+        };
         let time = ui.ctx().input(|i| i.time);
 
         ui.push_id(&id, |ui| {
@@ -3288,6 +3319,7 @@ impl App {
                 pinned,
                 behind,
                 behind_dirty,
+                failed_id: failed_id.as_deref(),
                 time,
             };
             card_paint(ui, p, info, actions);
@@ -3315,6 +3347,8 @@ impl App {
 
         let mut close = false;
         let mut clear = false;
+        let mut copy = false;
+        let mut save = false;
         egui::TopBottomPanel::bottom("logs")
             .resizable(true)
             .default_height(230.0)
@@ -3339,6 +3373,12 @@ impl App {
                         }
                         if ui.button("Очистить").clicked() {
                             clear = true;
+                        }
+                        if ui.button("Копировать").clicked() {
+                            copy = true;
+                        }
+                        if ui.button("Сохранить…").clicked() {
+                            save = true;
                         }
                         if is_running {
                             if ui.button("Остановить").clicked() {
@@ -3370,6 +3410,19 @@ impl App {
             if let Some(b) = self.logs.get(&id) {
                 if let Ok(mut g) = b.lock() {
                     g.clear();
+                }
+            }
+        }
+        if copy {
+            ctx.copy_text(logs_text.clone());
+            self.toast("Лог скопирован в буфер обмена");
+        }
+        if save {
+            let file_name = format!("{}.log.txt", id.replace(['/', '\\'], "_"));
+            if let Some(path) = rfd::FileDialog::new().set_file_name(&file_name).save_file() {
+                match std::fs::write(&path, &logs_text) {
+                    Ok(()) => self.toast(format!("Лог сохранён: {}", path.display())),
+                    Err(e) => self.toast(format!("Не удалось сохранить лог: {e}")),
                 }
             }
         }
@@ -4116,6 +4169,10 @@ struct CardInfo<'a> {
     behind: usize,
     /// Behind AND dirty: auto-update cannot fix it by itself.
     behind_dirty: bool,
+    /// Id of the copy whose last run/install failed (this copy, or
+    /// the first failed copy of the group): red «ошибка» chip, a
+    /// click on it opens that copy's log.
+    failed_id: Option<&'a str>,
     time: f64,
 }
 
@@ -4483,6 +4540,27 @@ fn card_paint(ui: &mut egui::Ui, p: &Project, info: CardInfo, actions: &mut Vec<
         None
     };
 
+    // "Last run failed" chip over the preview's bottom-right corner.
+    // Clickable: opens that copy's log panel.
+    let fail_rect: Option<Rect> = if info.failed_id.is_some() && !info.running {
+        let galley = painter.layout_no_wrap(
+            "ошибка".to_string(),
+            FontId::proportional(11.0),
+            Color32::WHITE,
+        );
+        let pad = Vec2::new(7.0, 3.0);
+        let size = galley.size() + pad * 2.0;
+        let chip = Rect::from_min_size(
+            Pos2::new(prev.right() - size.x - 8.0, prev.bottom() - size.y - 8.0),
+            size,
+        );
+        painter.rect_filled(chip, Rounding::same(8.0), C_RED);
+        painter.galley(chip.min + pad, galley, Color32::WHITE);
+        Some(chip)
+    } else {
+        None
+    };
+
     // Interaction
     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
     let resp = match &p.description {
@@ -4510,7 +4588,14 @@ fn card_paint(ui: &mut egui::Ui, p: &Project, info: CardInfo, actions: &mut Vec<
                     && (info.enter.is_some() || !info.running)
             })
             .unwrap_or(false);
-        if in_badge {
+        let in_fail = pos
+            .map(|pos| fail_rect.is_some_and(|r| r.contains(pos)))
+            .unwrap_or(false);
+        if in_fail {
+            if let Some(fid) = info.failed_id {
+                actions.push(Action::ToggleLogs(fid.to_string()));
+            }
+        } else if in_badge {
             if let Some(base) = info.enter {
                 actions.push(Action::PullGroup(base.to_string()));
             } else {
@@ -4634,6 +4719,9 @@ fn status_of(p: &Project, info: &CardInfo) -> (Color32, String, Color32) {
             (Some(_), Some(port)) => (C_GREEN, format!(":{port}"), C_GREEN),
             _ => (C_AMBER, "ЗАПУСК".to_string(), C_AMBER),
         };
+    }
+    if info.failed_id.is_some() && !matches!(p.state, State::Busy(_)) {
+        return (C_RED, "ОШИБКА".to_string(), C_RED);
     }
     match &p.state {
         State::Busy(label) => (C_AMBER, label.to_uppercase(), C_AMBER),
