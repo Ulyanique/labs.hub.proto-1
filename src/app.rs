@@ -3714,6 +3714,7 @@ impl App {
                                                     None
                                                 }
                                             },
+                                            cell_w,
                                         );
                                     }
                                 });
@@ -4853,7 +4854,6 @@ impl App {
                                             .size(12.5)
                                             .strong()
                                             .color(C_TEXT),
-                                        cell_w,
                                     );
                                     match url {
                                         Some(u) => {
@@ -7007,7 +7007,7 @@ fn card_paint(ui: &mut egui::Ui, p: &Project, info: CardInfo, actions: &mut Vec<
     // Chips row: updates / failure / stale deps / triage status.
     let cy = rect.top() + 104.0;
     let mut cx = left;
-    let mut chip = |cx: &mut f32, text: &str, color: Color32| -> Option<Rect> {
+    let chip = |cx: &mut f32, text: &str, color: Color32| -> Option<Rect> {
         let g = painter.layout_no_wrap(text.to_string(), FontId::monospace(9.5), color);
         let size = Vec2::new(g.size().x + 12.0, 17.0);
         if *cx + size.x > right {
