@@ -82,6 +82,8 @@ fn main() {
             };
             let (mut rx, child) = match sidecar
                 .args(["--no-browser", "--port", "4780", "--preview-port", "4781"])
+                .set_process_group(true)
+                .kill_on_drop(true)
                 .spawn()
             {
                 Ok(child) => child,
