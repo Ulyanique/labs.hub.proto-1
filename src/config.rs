@@ -46,6 +46,9 @@ pub struct Config {
     /// Clone with --filter=blob:none (faster; old blobs fetch lazily).
     #[serde(default)]
     pub partial_clone: bool,
+    /// First-run wizard completed or skipped.
+    #[serde(default)]
+    pub welcomed: bool,
     /// Auto-fetch + fast-forward every N minutes (0 = off).
     #[serde(default = "def_interval")]
     pub update_interval_min: u32,
@@ -131,6 +134,7 @@ impl Default for Config {
             auto_update: true,
             auto_clean_artifacts: false,
             partial_clone: false,
+            welcomed: false,
             update_interval_min: def_interval(),
             base_port: def_port(),
             package_manager: def_pm(),

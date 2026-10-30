@@ -190,6 +190,10 @@ pub struct App {
     pending_reclone: Option<String>,
     /// Artifact autopilot already ran this session.
     auto_cleaned: bool,
+    /// First-run wizard dialog state.
+    welcome_open: bool,
+    welcome_dir: String,
+    welcome_token: String,
     /// GitHub API quota (remaining, limit) from the last repo fetch.
     api_rate: Option<(u32, u32)>,
     measuring: HashSet<String>,
@@ -337,6 +341,9 @@ impl App {
             sizes_saved_at: Instant::now(),
             pending_reclone: None,
             auto_cleaned: false,
+            welcome_open: false,
+            welcome_dir: String::new(),
+            welcome_token: String::new(),
             api_rate: None,
             measuring: HashSet::new(),
             cloud_preview_tried: HashSet::new(),
@@ -5035,6 +5042,151 @@ impl App {
     }
 
     /// Note editor for one repository (empty note = removed).
+    /// First-run wizard: projects folder + GitHub token in one
+    /// small dialog, shown once until completed or skipped.
+    fn welcome_window(&mut self, ctx: &egui::Context) {
+        if !self.welcome_open {
+            return;
+        }
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.finish_welcome(false);
+            return;
+        }
+        let mut apply = false;
+        let mut skip = false;
+        let mut browse = false;
+        let mut create_token = false;
+        let screen = ctx.screen_rect();
+        ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Middle,
+            egui::Id::new("welcome_dim"),
+        ))
+        .rect_filled(
+            screen,
+            Rounding::same(0.0),
+            Color32::from_rgba_unmultiplied(0, 0, 0, 130),
+        );
+        egui::Area::new(egui::Id::new("welcome"))
+            .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+            .order(egui::Order::Foreground)
+            .show(ctx, |ui| {
+                egui::Frame::window(&ctx.style()).show(ui, |ui| {
+                    ui.set_min_width(dialog_w(ctx, 520.0));
+                    ui.set_max_width(dialog_w(ctx, 520.0));
+                    ui.label(
+                        RichText::new("Добро пожаловать в Labs Hub")
+                            .size(16.0)
+                            .strong()
+                            .color(C_TEXT),
+                    );
+                    ui.add_space(4.0);
+                    ui.label(
+                        RichText::new("Пара настроек — и хаб подтянет ваши репозитории с GitHub, будет держать локальные копии актуальными и запускать прототипы в один клик. Всё это потом меняется в «Настройках».")
+                            .size(12.0)
+                            .color(C_DIM),
+                    );
+                    ui.add_space(10.0);
+                    ui.label(
+                        RichText::new("Папка проектов")
+                            .size(11.0)
+                            .strong()
+                            .color(C_DIM),
+                    );
+                    ui.horizontal(|ui| {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.welcome_dir)
+                                .desired_width(340.0),
+                        );
+                        if ui.button("Обзор…").clicked() {
+                            browse = true;
+                        }
+                    });
+                    ui.label(
+                        RichText::new("Сюда хаб скачивает копии репозиториев для просмотра и запуска. Свои папки тоже можно просто класть сюда вручную.")
+                            .size(11.5)
+                            .color(C_DIM),
+                    );
+                    ui.add_space(10.0);
+                    ui.label(
+                        RichText::new("GitHub-токен")
+                            .size(11.0)
+                            .strong()
+                            .color(C_DIM),
+                    );
+                    ui.horizontal(|ui| {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.welcome_token)
+                                .password(true)
+                                .hint_text("ghp_… или github_pat_…")
+                                .desired_width(340.0),
+                        );
+                        if ui.button("Создать токен").clicked() {
+                            create_token = true;
+                        }
+                    });
+                    ui.label(
+                        RichText::new("Нужен для приватных репозиториев: классический токен со scope repo или fine-grained с доступом к вашим репозиториям. Без токена хаб работает с локальными папками и публичными репозиториями.")
+                            .size(11.5)
+                            .color(C_DIM),
+                    );
+                    ui.add_space(12.0);
+                    ui.horizontal(|ui| {
+                        if ui.button(RichText::new("Начать").strong()).clicked() {
+                            apply = true;
+                        }
+                        if ui.button("Пропустить").clicked() {
+                            skip = true;
+                        }
+                    });
+                });
+            });
+        if browse {
+            let start = if self.welcome_dir.trim().is_empty() {
+                Config::default().projects_dir
+            } else {
+                self.welcome_dir.clone()
+            };
+            if let Some(picked) = rfd::FileDialog::new()
+                .set_title("Папка проектов")
+                .set_directory(Path::new(&start))
+                .pick_folder()
+            {
+                self.welcome_dir = picked.to_string_lossy().to_string();
+            }
+        }
+        if create_token {
+            let _ = open::that(
+                "https://github.com/settings/tokens/new?scopes=repo&description=LabsHub",
+            );
+        }
+        if apply {
+            self.finish_welcome(true);
+        } else if skip {
+            self.finish_welcome(false);
+        }
+    }
+
+    fn finish_welcome(&mut self, apply: bool) {
+        self.welcome_open = false;
+        self.cfg.welcomed = true;
+        if apply {
+            let dir = self.welcome_dir.trim().to_string();
+            if !dir.is_empty() {
+                self.cfg.projects_dir = dir;
+            }
+            self.cfg.token = self.welcome_token.trim().to_string();
+        }
+        self.cfg.save();
+        // (Re)kick discovery with the chosen settings.
+        self.start_scan();
+        if !self.cfg.token.is_empty() {
+            self.start_sync();
+        }
+        if apply {
+            self.toast("Настройка завершена — синхронизируюсь");
+        }
+    }
+
     fn note_window(&mut self, ctx: &egui::Context) {
         let Some((base, _)) = self.note_edit.clone() else {
             return;
@@ -6756,6 +6908,17 @@ impl eframe::App for App {
                 self.merge_repos(cache.repos);
             }
             self.start_scan();
+            if !self.cfg.welcomed {
+                if self.cfg.token.is_empty() {
+                    self.welcome_open = true;
+                    self.welcome_dir = self.cfg.projects_dir.clone();
+                    self.welcome_token = self.cfg.token.clone();
+                } else {
+                    // A working setup from before the wizard existed.
+                    self.cfg.welcomed = true;
+                    self.cfg.save();
+                }
+            }
         }
         self.handle_msgs(ctx);
         self.frame_no += 1;
@@ -6825,6 +6988,7 @@ impl eframe::App for App {
         self.servers_window(ctx, &mut actions);
         self.note_window(ctx);
         self.readme_window(ctx);
+        self.welcome_window(ctx);
         self.draw_toasts(ctx);
         for a in actions {
             self.execute(a);
