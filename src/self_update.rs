@@ -1,0 +1,149 @@
+//! Self-update from the app's own GitHub repository.
+//!
+//! The binary knows the commit/branch it was built from (see build.rs).
+//! It compares that with the branch head on GitHub; on demand it pulls
+//! the sources into the hub's own project clone, rebuilds with
+//! `cargo build --release` into a side target dir (the running exe may
+//! live in target/release), then a tiny detached script waits for this
+//! process to exit, replaces the exe and relaunches it.
+use std::path::{Path, PathBuf};
+
+/// The repository this app updates itself from.
+pub const SELF_REPO: &str = "Ulyanique/labs.hub.proto-1";
+
+/// Commit this binary was built from ("unknown" for source-tarball builds).
+pub fn current_commit() -> &'static str {
+    option_env!("LABSHUB_COMMIT").unwrap_or("unknown")
+}
+
+/// Branch this binary was built from — the branch update checks track.
+/// None for detached/unknown builds (checks then use the default branch).
+pub fn current_branch() -> Option<&'static str> {
+    match option_env!("LABSHUB_BRANCH") {
+        Some(b) if !b.is_empty() && b != "unknown" && b != "HEAD" => Some(b),
+        _ => None,
+    }
+}
+
+/// First 7 chars of a commit sha for display.
+pub fn short(sha: &str) -> &str {
+    if sha.chars().count() > 7 {
+        &sha[..sha
+            .char_indices()
+            .nth(7)
+            .map(|(i, _)| i)
+            .unwrap_or(sha.len())]
+    } else {
+        sha
+    }
+}
+
+/// True when a remote head differs from this build (and both are known).
+pub fn update_available(latest_sha: &str) -> bool {
+    let cur = current_commit();
+    cur != "unknown" && !cur.is_empty() && !latest_sha.is_empty() && latest_sha != cur
+}
+
+/// PowerShell updater: wait for the old process, swap exe, relaunch.
+pub fn windows_update_script(wait_pid: u32, src: &Path, dst: &Path) -> String {
+    let src = src.to_string_lossy().replace('"', "");
+    let dst = dst.to_string_lossy().replace('"', "");
+    format!(
+        "Wait-Process -Id {wait_pid} -ErrorAction SilentlyContinue\n\
+         Start-Sleep -Milliseconds 300\n\
+         Copy-Item -LiteralPath \"{src}\" -Destination \"{dst}\" -Force\n\
+         Start-Process -FilePath \"{dst}\"\n"
+    )
+}
+
+/// POSIX updater: same dance with kill -0 + cp.
+pub fn unix_update_script(wait_pid: u32, src: &Path, dst: &Path) -> String {
+    let src = src.to_string_lossy();
+    let dst = dst.to_string_lossy();
+    format!(
+        "#!/bin/sh\n\
+         while kill -0 {wait_pid} 2>/dev/null; do sleep 1; done\n\
+         cp -f '{src}' '{dst}'\n\
+         chmod +x '{dst}'\n\
+         nohup '{dst}' >/dev/null 2>&1 &\n"
+    )
+}
+
+/// Write the updater script to the temp dir and launch it detached.
+/// The caller should exit the app right after this returns Ok.
+pub fn launch_updater(built_exe: &Path) -> Result<(), String> {
+    let dst = std::env::current_exe().map_err(|e| format!("Не найден текущий exe: {e}"))?;
+    let pid = std::process::id();
+    let tmp = std::env::temp_dir();
+
+    #[cfg(windows)]
+    {
+        let script_path: PathBuf = tmp.join("labshub-update.ps1");
+        let script = windows_update_script(pid, built_exe, &dst);
+        std::fs::write(&script_path, script).map_err(|e| e.to_string())?;
+        let mut cmd = std::process::Command::new("powershell");
+        cmd.args([
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-WindowStyle",
+            "Hidden",
+            "-File",
+        ])
+        .arg(&script_path);
+        crate::util::no_window(&mut cmd);
+        cmd.spawn()
+            .map_err(|e| format!("Не удалось запустить обновлятор: {e}"))?;
+    }
+    #[cfg(not(windows))]
+    {
+        let script_path: PathBuf = tmp.join("labshub-update.sh");
+        let script = unix_update_script(pid, built_exe, &dst);
+        std::fs::write(&script_path, script).map_err(|e| e.to_string())?;
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&script_path, std::fs::Permissions::from_mode(0o755));
+        std::process::Command::new("sh")
+            .arg(&script_path)
+            .spawn()
+            .map_err(|e| format!("Не удалось запустить обновлятор: {e}"))?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn short_sha_truncates() {
+        assert_eq!(short("0123456789abcdef"), "0123456");
+        assert_eq!(short("abc"), "abc");
+        assert_eq!(short(""), "");
+    }
+
+    #[test]
+    fn windows_script_waits_copies_and_starts() {
+        let s = windows_update_script(
+            4242,
+            Path::new("C:/new/LabsHub.exe"),
+            Path::new("C:/app/LabsHub.exe"),
+        );
+        assert!(s.contains("Wait-Process -Id 4242"));
+        assert!(s.contains("Copy-Item"));
+        assert!(s.contains("C:/new/LabsHub.exe"));
+        assert!(s.contains("Start-Process"));
+        assert!(s.contains("C:/app/LabsHub.exe"));
+    }
+
+    #[test]
+    fn unix_script_waits_copies_and_starts() {
+        let s = unix_update_script(
+            777,
+            Path::new("/tmp/new/LabsHub"),
+            Path::new("/opt/LabsHub"),
+        );
+        assert!(s.contains("kill -0 777"));
+        assert!(s.contains("cp -f '/tmp/new/LabsHub' '/opt/LabsHub'"));
+        assert!(s.contains("nohup '/opt/LabsHub'"));
+    }
+}

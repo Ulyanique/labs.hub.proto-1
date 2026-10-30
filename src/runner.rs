@@ -92,13 +92,21 @@ fn apply_env(c: &mut Command, port: Option<u16>) {
 // One-shot commands (dependency installation)
 // ---------------------------------------------------------------------------
 
-pub fn run_captured(spec: &CmdSpec, cwd: &Path, logs: &LogBuf) -> Result<(), String> {
+pub fn run_captured(
+    spec: &CmdSpec,
+    cwd: &Path,
+    logs: &LogBuf,
+    extra_env: &[(String, String)],
+) -> Result<(), String> {
     let mut cmd = build_command(spec);
     cmd.current_dir(cwd)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     apply_env(&mut cmd, None);
+    for (k, v) in extra_env {
+        cmd.env(k, v);
+    }
     let mut child = cmd
         .spawn()
         .map_err(|e| format!("Не удалось запустить команду: {e}"))?;

@@ -128,6 +128,35 @@ pub fn check_token(token: &str) -> Result<TokenInfo, String> {
     })
 }
 
+#[derive(Deserialize)]
+struct CommitInfo {
+    sha: String,
+}
+
+/// Latest commit sha on `branch` (the repo's default branch when None).
+/// Used by the self-update check. The list form (?sha=) tolerates branch
+/// names containing slashes, unlike the /commits/{ref} path form.
+pub fn fetch_latest_commit(
+    token: &str,
+    full_name: &str,
+    branch: Option<&str>,
+) -> Result<String, String> {
+    let mut url = format!("https://api.github.com/repos/{full_name}/commits?per_page=1");
+    if let Some(b) = branch {
+        url.push_str("&sha=");
+        url.push_str(b);
+    }
+    let resp = api_get(&url, token)?;
+    let commits: Vec<CommitInfo> = resp
+        .into_json()
+        .map_err(|e| format!("GitHub: не удалось прочитать ответ ({e})"))?;
+    commits
+        .into_iter()
+        .next()
+        .map(|c| c.sha)
+        .ok_or_else(|| "GitHub: в репозитории нет коммитов".to_string())
+}
+
 /// Parse "owner/repo" out of a git remote URL (https or ssh).
 pub fn parse_full_name(remote: &str) -> Option<String> {
     let s = remote.trim().trim_end_matches(".git");
@@ -199,6 +228,14 @@ mod tests {
         assert!(info(3, &[]).lacks_private_access(0));
         assert!(!info(3, &[]).lacks_private_access(1));
         assert!(!info(0, &[]).lacks_private_access(0));
+    }
+
+    #[test]
+    fn parses_latest_commit_list() {
+        let v: Vec<CommitInfo> = serde_json::from_str(r#"[{"sha": "0123456789abcdef"}]"#).unwrap();
+        assert_eq!(v[0].sha, "0123456789abcdef");
+        let empty: Vec<CommitInfo> = serde_json::from_str("[]").unwrap();
+        assert!(empty.is_empty());
     }
 
     #[test]

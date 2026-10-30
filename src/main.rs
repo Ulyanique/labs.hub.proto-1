@@ -8,6 +8,7 @@ mod msg;
 mod preview;
 mod project;
 mod runner;
+mod self_update;
 mod static_server;
 mod util;
 

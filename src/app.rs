@@ -96,6 +96,11 @@ pub struct App {
     /// Private repos in the latest sync response (for the token hint).
     last_sync_private: Option<usize>,
     private_hint_shown: bool,
+    /// Newer commit of Labs Hub itself on GitHub, if any.
+    update_latest: Option<String>,
+    update_checking: bool,
+    update_status: Option<String>,
+    update_hint_shown: bool,
     log_target: Option<String>,
     confirm_delete: Option<String>,
     toasts: Vec<(String, Instant)>,
@@ -149,6 +154,10 @@ impl App {
             token_status: None,
             last_sync_private: None,
             private_hint_shown: false,
+            update_latest: None,
+            update_checking: false,
+            update_status: None,
+            update_hint_shown: false,
             log_target: None,
             confirm_delete: None,
             toasts: Vec::new(),
@@ -314,6 +323,16 @@ impl App {
                 &ctx,
                 Msg::TokenChecked(crate::github::check_token(&cfg.token)),
             );
+            // Silent self-update probe against our own repo/branch.
+            send(
+                &tx,
+                &ctx,
+                Msg::UpdateChecked(crate::github::fetch_latest_commit(
+                    &cfg.token,
+                    crate::self_update::SELF_REPO,
+                    crate::self_update::current_branch(),
+                )),
+            );
             match crate::github::fetch_repos(&cfg.token) {
                 Ok(repos) => {
                     send(&tx, &ctx, Msg::Repos(Ok(repos.clone())));
@@ -466,7 +485,7 @@ impl App {
         push_log(&logs, "[labshub] Установка зависимостей…".to_string());
         let id2 = id.to_string();
         self.spawn(move |tx, ctx| {
-            let result = run_captured(&spec, &path, &logs);
+            let result = run_captured(&spec, &path, &logs, &[]);
             send(&tx, &ctx, Msg::Installed { id: id2, result });
         });
     }
@@ -941,6 +960,61 @@ impl App {
                     self.maybe_private_hint();
                 }
                 Msg::Repos(Err(e)) => self.toast(e),
+                Msg::UpdateChecked(res) => {
+                    self.update_checking = false;
+                    match res {
+                        Ok(sha) => {
+                            if crate::self_update::update_available(&sha) {
+                                self.update_status = Some(format!(
+                                    "Доступно обновление: коммит {} (у вас {})",
+                                    crate::self_update::short(&sha),
+                                    crate::self_update::short(crate::self_update::current_commit())
+                                ));
+                                self.update_latest = Some(sha);
+                                if !self.update_hint_shown {
+                                    self.update_hint_shown = true;
+                                    self.toast(
+                                        "Доступно обновление Labs Hub — Настройки → LABS HUB",
+                                    );
+                                }
+                            } else {
+                                self.update_latest = None;
+                                self.update_status = Some(
+                                    if crate::self_update::current_commit() == "unknown" {
+                                        "Текущий коммит неизвестен (сборка без git) — свежесть определить нельзя."
+                                            .to_string()
+                                    } else {
+                                        "Установлена последняя версия.".to_string()
+                                    },
+                                );
+                            }
+                        }
+                        Err(e) => {
+                            self.update_status =
+                                Some(format!("Проверка обновлений: {}", first_line(&e)));
+                        }
+                    }
+                }
+                Msg::UpdateStatus(s) => {
+                    self.update_status = Some(s);
+                }
+                Msg::UpdateBuilt(res) => match res {
+                    Ok(built) => match crate::self_update::launch_updater(&built) {
+                        Ok(()) => {
+                            self.update_status = Some("Перезапускаюсь в новую версию…".to_string());
+                            self.egui_ctx
+                                .send_viewport_cmd(egui::ViewportCommand::Close);
+                        }
+                        Err(e) => {
+                            self.update_status = Some(e.clone());
+                            self.toast(format!("Обновление: {}", first_line(&e)));
+                        }
+                    },
+                    Err(e) => {
+                        self.update_status = Some(format!("Обновление не удалось: {e}"));
+                        self.toast("Обновление не удалось — подробности в логах проекта");
+                    }
+                },
                 Msg::TokenChecked(res) => {
                     let was_manual = self.token_checking;
                     self.token_checking = false;
@@ -1155,6 +1229,103 @@ impl App {
     }
 
     /// Manual token check from the Settings window (uses the draft token).
+    fn start_update_check(&mut self) {
+        let token = self.draft.token.clone();
+        if token.is_empty() {
+            self.update_status =
+                Some("Нужен GitHub-токен выше (репозиторий Labs Hub приватный).".to_string());
+            return;
+        }
+        self.update_checking = true;
+        self.update_status = Some("Проверяю обновления…".to_string());
+        self.spawn(move |tx, ctx| {
+            send(
+                &tx,
+                &ctx,
+                Msg::UpdateChecked(crate::github::fetch_latest_commit(
+                    &token,
+                    crate::self_update::SELF_REPO,
+                    crate::self_update::current_branch(),
+                )),
+            );
+        });
+    }
+
+    /// Pull the newest sources into the hub's own project clone, rebuild
+    /// and hand over to the updater script (which swaps the exe and
+    /// relaunches after we exit).
+    fn start_self_update(&mut self) {
+        let found = self.projects.iter().find(|p| {
+            p.repo_full_name.as_deref() == Some(crate::self_update::SELF_REPO) && p.is_local()
+        });
+        let (id, path) = match found {
+            Some(p) => (p.id.clone(), p.path.clone().unwrap_or_default()),
+            None => {
+                self.update_status = Some(
+                    "Репозиторий Labs Hub ещё не скачан: кликните его карточку в галерее, затем повторите."
+                        .to_string(),
+                );
+                return;
+            }
+        };
+        self.settings_open = false;
+        self.log_target = Some(id.clone());
+        let logs = self.log_buf(&id);
+        push_log(
+            &logs,
+            "[labshub] Самообновление: тяну исходники…".to_string(),
+        );
+        self.update_status = Some("Обновляю исходники… (ход — в логах проекта)".to_string());
+        let token = self.cfg.token.clone();
+        self.spawn(move |tx, ctx| {
+            let result = (|| -> Result<PathBuf, String> {
+                let git = Git::new(&token);
+                if !git.is_clean(&path) {
+                    return Err(
+                        "В папке Labs Hub есть незакоммиченные изменения — обновление остановлено"
+                            .to_string(),
+                    );
+                }
+                if let Some(br) = crate::self_update::current_branch() {
+                    git.switch(&path, br)?;
+                }
+                git.fetch(&path)?;
+                git.pull_ff(&path)?;
+                send(
+                    &tx,
+                    &ctx,
+                    Msg::UpdateStatus("Собираю новую версию (cargo build --release)…".to_string()),
+                );
+                push_log(
+                    &logs,
+                    "[labshub] Собираю (cargo build --release)…".to_string(),
+                );
+                // A side target dir: the running exe may live in
+                // target/release and would block the linker.
+                let target = path.join("target-update");
+                let spec = CmdSpec::Args("cargo".into(), vec!["build".into(), "--release".into()]);
+                run_captured(
+                    &spec,
+                    &path,
+                    &logs,
+                    &[(
+                        "CARGO_TARGET_DIR".to_string(),
+                        target.to_string_lossy().to_string(),
+                    )],
+                )?;
+                let exe = target
+                    .join("release")
+                    .join(format!("LabsHub{}", std::env::consts::EXE_SUFFIX));
+                if exe.is_file() {
+                    Ok(exe)
+                } else {
+                    Err("Собранный исполняемый файл не найден".to_string())
+                }
+            })();
+            send(&tx, &ctx, Msg::UpdateBuilt(result));
+        });
+    }
+
     fn start_token_check(&mut self) {
         if self.draft.token.is_empty() {
             self.token_status = Some("Токен пустой.".to_string());
@@ -1729,6 +1900,8 @@ impl App {
         let mut browse = false;
         let mut create_token = false;
         let mut check_token_click = false;
+        let mut check_update_click = false;
+        let mut do_update_click = false;
 
         egui::Window::new("Настройки")
             .open(&mut open)
@@ -1856,6 +2029,46 @@ impl App {
                     .color(C_DIM),
                 );
 
+                ui.add_space(8.0);
+                ui.separator();
+                ui.add_space(8.0);
+                ui.label(RichText::new("LABS HUB").size(11.0).strong().color(C_DIM));
+                ui.label(
+                    RichText::new(format!(
+                        "Версия {} · коммит {} · ветка {}",
+                        env!("CARGO_PKG_VERSION"),
+                        crate::self_update::short(crate::self_update::current_commit()),
+                        crate::self_update::current_branch().unwrap_or("—")
+                    ))
+                    .size(11.5)
+                    .color(C_DIM),
+                );
+                ui.horizontal(|ui| {
+                    if ui
+                        .add_enabled(
+                            !self.update_checking,
+                            egui::Button::new(RichText::new("Проверить обновления").size(11.5)),
+                        )
+                        .clicked()
+                    {
+                        check_update_click = true;
+                    }
+                    if self.update_latest.is_some()
+                        && ui
+                            .button(
+                                RichText::new("Обновить и перезапустить")
+                                    .size(11.5)
+                                    .color(C_BLUE),
+                            )
+                            .clicked()
+                    {
+                        do_update_click = true;
+                    }
+                });
+                if let Some(status) = &self.update_status {
+                    ui.label(RichText::new(status).size(11.5).color(C_DIM));
+                }
+
                 ui.add_space(12.0);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.button("  Сохранить  ").clicked() {
@@ -1891,6 +2104,12 @@ impl App {
         }
         if check_token_click {
             self.start_token_check();
+        }
+        if check_update_click {
+            self.start_update_check();
+        }
+        if do_update_click {
+            self.start_self_update();
         }
         if cancel {
             self.settings_open = false;
