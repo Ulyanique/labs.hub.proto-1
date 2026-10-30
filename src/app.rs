@@ -3639,7 +3639,7 @@ impl App {
                     ui.add_space(2.0);
                     egui::ScrollArea::vertical()
                         .id_salt("settings_body")
-                        .max_height((screen.height() - 170.0).max(260.0))
+                        .max_height((screen.height() - 235.0).max(240.0))
                         .show(ui, |ui| {
                             ui.set_min_width(536.0);
                             ui.add_space(4.0);
@@ -3824,17 +3824,24 @@ impl App {
                     ui.label(RichText::new(status).size(11.5).color(C_DIM));
                 }
 
-                ui.add_space(12.0);
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button("  Сохранить  ").clicked() {
-                        save = true;
-                    }
-                    if ui.button("Отмена").clicked() {
-                        cancel = true;
-                    }
-                });
                 ui.add_space(4.0);
                         });
+                    // Pinned footer: Save/Cancel stay visible under the
+                    // scrollable body instead of hiding at its very end.
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        ui.with_layout(
+                            egui::Layout::right_to_left(egui::Align::Center),
+                            |ui| {
+                                if ui.button("  Сохранить  ").clicked() {
+                                    save = true;
+                                }
+                                if ui.button("Отмена").clicked() {
+                                    cancel = true;
+                                }
+                            },
+                        );
+                    });
                 });
             });
         if browse {
@@ -3906,6 +3913,16 @@ impl App {
             cancel = true;
         }
         // Centered Area instead of egui::Window — see settings_window.
+        let screen = ctx.screen_rect();
+        ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Middle,
+            egui::Id::new("delete_dim"),
+        ))
+        .rect_filled(
+            screen,
+            Rounding::same(0.0),
+            Color32::from_rgba_unmultiplied(0, 0, 0, 130),
+        );
         egui::Area::new(egui::Id::new("confirm_delete"))
             .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
             .order(egui::Order::Foreground)
@@ -3929,16 +3946,22 @@ impl App {
                     .color(C_DIM),
                 );
                 ui.add_space(12.0);
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui
-                        .button(RichText::new("  Удалить  ").color(C_RED))
-                        .clicked()
-                    {
-                        confirm = true;
-                    }
-                    if ui.button("Отмена").clicked() {
-                        cancel = true;
-                    }
+                // The right-to-left row MUST sit inside a `horizontal`:
+                // a bare with_layout on the vertical Ui of an Area
+                // grabs the full available screen height and stretches
+                // the whole dialog (buttons end up floating mid-screen).
+                ui.horizontal(|ui| {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui
+                            .button(RichText::new("  Удалить  ").color(C_RED))
+                            .clicked()
+                        {
+                            confirm = true;
+                        }
+                        if ui.button("Отмена").clicked() {
+                            cancel = true;
+                        }
+                    });
                 });
                     ui.add_space(4.0);
                 });
