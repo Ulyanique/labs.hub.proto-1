@@ -47,6 +47,7 @@ enum Filter {
     Local,
     Cloud,
     Dirty,
+    Updates,
 }
 
 /// UI intents collected during rendering, executed afterwards.
@@ -61,6 +62,8 @@ enum Action {
     OpenGitHub(String),
     Clone(String),
     Pull(String),
+    /// Pull every behind local copy of this repo group (badge click).
+    PullGroup(String),
     Install(String),
     LoadBranches(String),
     RefreshBranches(String),
@@ -1124,6 +1127,14 @@ impl App {
             self.toast("Нет видимых локальных git-проектов для обновления");
             return;
         }
+        let total = items.len();
+        self.spawn_pulls(items);
+        self.toast(format!("Обновляю видимые проекты: {total}"));
+    }
+
+    /// Shared pooled git-pull worker: marks items Busy, syncs four at
+    /// a time, reports each via Msg::Checked and one summary toast.
+    fn spawn_pulls(&mut self, items: Vec<(String, PathBuf)>) {
         for (id, _) in &items {
             self.set_state(id, State::Busy("Обновление"));
         }
@@ -1161,7 +1172,74 @@ impl App {
                 )),
             );
         });
-        self.toast(format!("Обновляю видимые проекты: {total}"));
+    }
+
+    /// Pull every clean local copy that is behind its upstream (the
+    /// top-bar "↓ Обновления: K" counter click). Dirty stragglers are
+    /// only counted — they need a human, not a mass action.
+    fn pull_all_behind(&mut self) {
+        let mut items: Vec<(String, PathBuf)> = Vec::new();
+        let mut dirty_behind = 0usize;
+        for p in &self.projects {
+            if !p.is_git || p.behind == 0 || matches!(p.state, State::Busy(_)) {
+                continue;
+            }
+            if p.dirty {
+                dirty_behind += 1;
+                continue;
+            }
+            if self.running.contains_key(&p.id) {
+                continue;
+            }
+            if let Some(path) = &p.path {
+                if Git::is_repo(path) {
+                    items.push((p.id.clone(), path.clone()));
+                }
+            }
+        }
+        if items.is_empty() {
+            self.toast(if dirty_behind > 0 {
+                "Все отстающие копии — с локальными изменениями: обновите вручную из карточек"
+            } else {
+                "Все проекты актуальны"
+            });
+            return;
+        }
+        let total = items.len();
+        self.spawn_pulls(items);
+        self.toast(format!(
+            "Обновляю отстающие копии: {total}{}",
+            if dirty_behind > 0 {
+                format!(" (пропущено с локальными изменениями: {dirty_behind})")
+            } else {
+                String::new()
+            }
+        ));
+    }
+
+    /// Pull every behind local copy of one repo group (gallery badge
+    /// click). Dirty copies ride along: sync_repo never touches their
+    /// files, it only re-reports the behind count.
+    fn pull_group_behind(&mut self, base: &str) {
+        let items: Vec<(String, PathBuf)> = self
+            .projects
+            .iter()
+            .filter(|p| {
+                base_of_project(p) == base
+                    && p.is_git
+                    && p.behind > 0
+                    && !matches!(p.state, State::Busy(_))
+                    && !self.running.contains_key(&p.id)
+            })
+            .filter_map(|p| p.path.clone().map(|path| (p.id.clone(), path)))
+            .collect();
+        if items.is_empty() {
+            self.toast("Нет копий для обновления (запущены или уже актуальны)");
+            return;
+        }
+        let total = items.len();
+        self.spawn_pulls(items);
+        self.toast(format!("Обновляю копии «{base}»: {total}"));
     }
 
     fn persist_running(&mut self) {
@@ -1616,6 +1694,7 @@ impl App {
             }
             Action::Clone(id) => self.do_clone(&id, false),
             Action::Pull(id) => self.do_pull(&id),
+            Action::PullGroup(base) => self.pull_group_behind(&base),
             Action::Install(id) => self.do_install(&id),
             Action::LoadBranches(id) => self.load_branches(&id),
             Action::RefreshBranches(id) => {
@@ -2325,6 +2404,7 @@ impl App {
         let mut flip_sort = false;
         let mut bulk_clone = false;
         let mut bulk_pull = false;
+        let mut pull_behind = false;
         egui::TopBottomPanel::top("top").show(ctx, |ui| {
             ui.add_space(7.0);
             ui.horizontal(|ui| {
@@ -2343,6 +2423,7 @@ impl App {
                     (Filter::Local, "Локальные"),
                     (Filter::Cloud, "Облачные"),
                     (Filter::Dirty, "С изменениями"),
+                    (Filter::Updates, "Есть обновления"),
                 ] {
                     if ui.selectable_label(self.filter == f, label).clicked() {
                         self.filter = f;
@@ -2412,13 +2493,17 @@ impl App {
                         .map(base_of_project)
                         .collect::<HashSet<_>>()
                         .len();
-                    if updates > 0 {
-                        ui.label(
-                            RichText::new(format!("↓ Обновления: {updates}"))
-                                .size(12.0)
-                                .color(C_BLUE),
-                        )
-                        .on_hover_text("Столько репозиториев отстают от GitHub — на их карточках бейдж ↓N. Чистые обновятся сами при синхронизации; с локальными изменениями (янтарный бейдж) — вручную через «Обновить (git pull)» в контекстном меню.");
+                    if updates > 0
+                        && ui
+                            .button(
+                                RichText::new(format!("↓ Обновления: {updates}"))
+                                    .size(12.0)
+                                    .color(C_BLUE),
+                            )
+                            .on_hover_text("Столько репозиториев отстают от GitHub (бейдж ↓N на карточках; фильтр «Есть обновления» покажет их все). Клик — обновить все чистые отстающие копии прямо сейчас; копии с локальными изменениями (янтарный бейдж) не тронет.")
+                            .clicked()
+                    {
+                        pull_behind = true;
                     }
                 });
             });
@@ -2441,6 +2526,9 @@ impl App {
         }
         if bulk_pull {
             self.bulk_pull_visible();
+        }
+        if pull_behind {
+            self.pull_all_behind();
         }
 
         if self.cfg.token.is_empty() {
@@ -2486,6 +2574,7 @@ impl App {
                     Filter::Local => *copies > 0,
                     Filter::Cloud => *copies == 0,
                     Filter::Dirty => members.iter().any(|p| p.dirty),
+                    Filter::Updates => members.iter().any(|p| p.behind > 0),
                 };
                 let q_ok = q.is_empty()
                     || crate::util::fuzzy_score(&q, base).is_some()
@@ -3996,7 +4085,9 @@ fn card_paint(ui: &mut egui::Ui, p: &Project, info: CardInfo, actions: &mut Vec<
 
     // "Update available" badge over the preview's top-left corner:
     // blue when a sync can fix it, amber when local changes block it.
-    if info.behind > 0 {
+    // Clickable: pulls this copy (branch card) or every behind copy
+    // of the group (gallery card).
+    let badge_rect: Option<Rect> = if info.behind > 0 {
         let text_color = if info.behind_dirty {
             Color32::from_rgb(22, 17, 3)
         } else {
@@ -4012,7 +4103,10 @@ fn card_paint(ui: &mut egui::Ui, p: &Project, info: CardInfo, actions: &mut Vec<
         let badge = Rect::from_min_size(prev.min + Vec2::new(8.0, 8.0), galley.size() + pad * 2.0);
         painter.rect_filled(badge, Rounding::same(8.0), fill);
         painter.galley(badge.min + pad, galley, text_color);
-    }
+        Some(badge)
+    } else {
+        None
+    };
 
     // Interaction
     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -4034,7 +4128,20 @@ fn card_paint(ui: &mut egui::Ui, p: &Project, info: CardInfo, actions: &mut Vec<
                     && stop_rect(prev).contains(pos)
             })
             .unwrap_or(false);
-        if in_stop {
+        let in_badge = pos
+            .map(|pos| {
+                badge_rect.is_some_and(|r| r.contains(pos))
+                    && !matches!(p.state, State::Busy(_))
+                    && (info.enter.is_some() || !info.running)
+            })
+            .unwrap_or(false);
+        if in_badge {
+            if let Some(base) = info.enter {
+                actions.push(Action::PullGroup(base.to_string()));
+            } else {
+                actions.push(Action::Pull(p.id.clone()));
+            }
+        } else if in_stop {
             actions.push(Action::Stop(p.id.clone()));
         } else if in_run {
             actions.push(Action::Run(p.id.clone()));
