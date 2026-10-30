@@ -19,6 +19,9 @@ pub enum Msg {
         branch: Option<String>,
         /// Commits the upstream still has that this copy lacks.
         behind: usize,
+        /// Local tracked changes/commits were discarded by a forced
+        /// reset to the GitHub state.
+        discarded: bool,
     },
     Installed {
         id: String,

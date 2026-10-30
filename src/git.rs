@@ -44,11 +44,15 @@ pub struct CommitInfo {
 
 pub struct SyncOutcome {
     pub branch: Option<String>,
+    /// Working tree has tracked changes AFTER the sync attempt.
     pub dirty: bool,
+    /// HEAD moved (fast-forwarded or reset to a different commit).
     pub updated: bool,
-    /// Commits the upstream still has that this copy lacks (after the
-    /// sync attempt: >0 only when dirty or the FF pull failed).
+    /// Commits the upstream still has that this copy lacks (after).
     pub behind: usize,
+    /// Local tracked changes and/or local commits were thrown away
+    /// by a forced reset to the upstream (GitHub) state.
+    pub discarded: bool,
 }
 
 impl Git {
@@ -246,21 +250,75 @@ impl Git {
         let _ = self.run(Some(dir), &["worktree", "prune"]);
     }
 
-    /// fetch + fast-forward, but only when the working tree is clean.
-    /// Local changes are NEVER touched.
-    pub fn sync_repo(&self, dir: &Path) -> SyncOutcome {
+    fn head_sha(&self, dir: &Path) -> Option<String> {
+        self.run(Some(dir), &["rev-parse", "HEAD"])
+            .ok()
+            .filter(|s| !s.is_empty())
+    }
+
+    /// True when the current branch tracks an upstream. Detached
+    /// rollback copies ("name@<sha>") have none — they are frozen on
+    /// purpose and sync must never reset them.
+    fn has_upstream(&self, dir: &Path) -> bool {
+        self.run(
+            Some(dir),
+            &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"],
+        )
+        .map(|s| !s.is_empty())
+        .unwrap_or(false)
+    }
+
+    fn is_ancestor(&self, dir: &Path, anc: &str, desc: &str) -> bool {
+        self.run(Some(dir), &["merge-base", "--is-ancestor", anc, desc])
+            .is_ok()
+    }
+
+    /// fetch + bring this copy up to date with its upstream.
+    ///
+    /// Cautious mode (force=false): fast-forward only, and only when
+    /// the tree is clean — local changes are never touched.
+    ///
+    /// Mirror mode (force=true): the copy is a disposable viewer
+    /// mirror of GitHub — `reset --hard @{u}` whenever HEAD differs
+    /// from the upstream or the tree has tracked changes. Local
+    /// commits and tracked modifications are DISCARDED (reported via
+    /// `discarded`). Untracked files are left alone, and copies
+    /// without an upstream are never reset.
+    pub fn sync_repo(&self, dir: &Path, force: bool) -> SyncOutcome {
         let branch = self.current_branch(dir);
         let _ = self.fetch(dir);
-        let dirty = !self.is_clean(dir);
+        let head_before = self.head_sha(dir);
+        let was_dirty = !self.is_clean(dir);
         let mut updated = false;
-        if !dirty && self.behind_count(dir) > 0 {
+        let mut discarded = false;
+        if force {
+            if self.has_upstream(dir) {
+                let up_sha = self
+                    .run(Some(dir), &["rev-parse", "@{u}"])
+                    .ok()
+                    .filter(|s| !s.is_empty());
+                // Local commits would be lost iff HEAD is not a pure
+                // ancestor of the upstream (diverged or ahead-only).
+                let diverged = match (&head_before, &up_sha) {
+                    (Some(h), Some(u)) => h != u && !self.is_ancestor(dir, h, "@{u}"),
+                    _ => false,
+                };
+                if (was_dirty || head_before != up_sha)
+                    && self.run(Some(dir), &["reset", "--hard", "@{u}"]).is_ok()
+                {
+                    updated = head_before != up_sha;
+                    discarded = was_dirty || diverged;
+                }
+            }
+        } else if !was_dirty && self.behind_count(dir) > 0 {
             updated = self.pull_ff(dir).is_ok();
         }
         SyncOutcome {
             branch,
-            dirty,
+            dirty: !self.is_clean(dir),
             updated,
             behind: self.behind_count(dir),
+            discarded,
         }
     }
 }
@@ -388,5 +446,65 @@ mod tests {
         assert_eq!(v[2].subject, "Third");
         assert_eq!(v[2].label.as_deref(), Some("feature/x"));
         assert!(parse_commits("").is_empty());
+    }
+    fn git_in(dir: &Path, args: &[&str]) {
+        let out = std::process::Command::new("git")
+            .args(args)
+            .current_dir(dir)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .output()
+            .expect("run git");
+        assert!(
+            out.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    #[test]
+    fn sync_repo_force_resets_dirty_to_upstream() {
+        let base = std::env::temp_dir().join(format!("labshub-git-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let origin = base.join("origin");
+        let clone = base.join("clone");
+        std::fs::create_dir_all(&origin).unwrap();
+        git_in(&origin, &["init", "-b", "main"]);
+        git_in(&origin, &["config", "user.email", "t@t.t"]);
+        git_in(&origin, &["config", "user.name", "t"]);
+        std::fs::write(origin.join("f.txt"), "v1").unwrap();
+        git_in(&origin, &["add", "."]);
+        git_in(&origin, &["commit", "-m", "v1"]);
+        let out = std::process::Command::new("git")
+            .args([
+                "clone",
+                origin.to_string_lossy().as_ref(),
+                clone.to_string_lossy().as_ref(),
+            ])
+            .output()
+            .expect("clone");
+        assert!(out.status.success());
+        git_in(&clone, &["config", "user.email", "t@t.t"]);
+        git_in(&clone, &["config", "user.name", "t"]);
+        // Upstream advances; the clone gains a local tracked edit.
+        std::fs::write(origin.join("f.txt"), "v2").unwrap();
+        git_in(&origin, &["commit", "-am", "v2"]);
+        std::fs::write(clone.join("f.txt"), "local edit").unwrap();
+
+        let git = Git::new("");
+        // Cautious mode: dirty blocks the update, edit survives.
+        let out = git.sync_repo(&clone, false);
+        assert!(!out.updated && out.dirty && !out.discarded && out.behind == 1);
+        assert_eq!(
+            std::fs::read_to_string(clone.join("f.txt")).unwrap(),
+            "local edit"
+        );
+        // Mirror mode: local edit discarded, copy matches upstream.
+        let out = git.sync_repo(&clone, true);
+        assert!(out.updated && !out.dirty && out.discarded && out.behind == 0);
+        assert_eq!(std::fs::read_to_string(clone.join("f.txt")).unwrap(), "v2");
+        // Idempotent afterwards.
+        let out = git.sync_repo(&clone, true);
+        assert!(!out.updated && !out.discarded && !out.dirty);
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

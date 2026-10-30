@@ -454,8 +454,9 @@ impl App {
                     // fetch + ff-check every local repo, a few at a time.
                     let txc = tx.clone();
                     let ctxc = ctx.clone();
+                    let force = cfg.force_sync;
                     par_for_each(&checks, 4, |(id, path)| {
-                        let out = git.sync_repo(path);
+                        let out = git.sync_repo(path, force);
                         send(
                             &txc,
                             &ctxc,
@@ -465,6 +466,7 @@ impl App {
                                 dirty: out.dirty,
                                 branch: out.branch,
                                 behind: out.behind,
+                                discarded: out.discarded,
                             },
                         );
                     });
@@ -724,11 +726,14 @@ impl App {
         }
         self.set_state(id, State::Busy("Обновление"));
         let token = self.cfg.token.clone();
+        let force = self.cfg.force_sync;
         let id2 = id.to_string();
         self.spawn(move |tx, ctx| {
             let git = Git::new(&token);
-            let out = git.sync_repo(&path);
-            let msg = if out.dirty {
+            let out = git.sync_repo(&path, force);
+            let msg = if out.discarded {
+                "Сброшено к состоянию GitHub (локальные изменения удалены)"
+            } else if out.dirty {
                 "Обновление пропущено: есть локальные изменения"
             } else if out.updated {
                 "Обновлено до последней версии"
@@ -745,6 +750,7 @@ impl App {
                     dirty: out.dirty,
                     branch: out.branch,
                     behind: out.behind,
+                    discarded: out.discarded,
                 },
             );
         });
@@ -1154,6 +1160,7 @@ impl App {
         }
         let total = items.len();
         let token = self.cfg.token.clone();
+        let force = self.cfg.force_sync;
         self.spawn(move |tx, ctx| {
             use std::sync::atomic::{AtomicUsize, Ordering};
             let updated = AtomicUsize::new(0);
@@ -1161,7 +1168,7 @@ impl App {
             let ctx = &ctx;
             crate::util::par_for_each(&items, 4, |(id, path)| {
                 let git = Git::new(&token);
-                let out = git.sync_repo(path);
+                let out = git.sync_repo(path, force);
                 if out.updated {
                     updated.fetch_add(1, Ordering::Relaxed);
                 }
@@ -1174,6 +1181,7 @@ impl App {
                         dirty: out.dirty,
                         branch: out.branch,
                         behind: out.behind,
+                        discarded: out.discarded,
                     },
                 );
             });
@@ -1198,7 +1206,7 @@ impl App {
             if !p.is_git || p.behind == 0 || matches!(p.state, State::Busy(_)) {
                 continue;
             }
-            if p.dirty {
+            if p.dirty && !self.cfg.force_sync {
                 dirty_behind += 1;
                 continue;
             }
@@ -1902,6 +1910,7 @@ impl App {
                     dirty,
                     branch,
                     behind,
+                    discarded,
                 } => {
                     let mut changed_path: Option<PathBuf> = None;
                     let mut name = String::new();
@@ -1927,7 +1936,11 @@ impl App {
                                 p.hub = hub;
                             }
                         }
-                        self.toast(format!("Обновлён: {name}"));
+                        self.toast(if discarded {
+                            format!("Обновлён с GitHub, локальные изменения сброшены: {name}")
+                        } else {
+                            format!("Обновлён: {name}")
+                        });
                     }
                 }
                 Msg::Installed { id, result } => match result {
@@ -2528,7 +2541,11 @@ impl App {
                                     .size(12.0)
                                     .color(C_BLUE),
                             )
-                            .on_hover_text("Столько репозиториев отстают от GitHub (бейдж ↓N на карточках; фильтр «Есть обновления» покажет их все). Клик — обновить все чистые отстающие копии прямо сейчас; копии с локальными изменениями (янтарный бейдж) не тронет.")
+                            .on_hover_text(if self.cfg.force_sync {
+                                "Столько репозиториев отстают от GitHub (бейдж ↓N на карточках; фильтр «Есть обновления» покажет их все). Клик — привести все отстающие копии к состоянию GitHub прямо сейчас (локальные изменения в копиях будут сброшены)."
+                            } else {
+                                "Столько репозиториев отстают от GitHub (бейдж ↓N на карточках; фильтр «Есть обновления» покажет их все). Клик — обновить все чистые отстающие копии прямо сейчас; копии с локальными изменениями (янтарный бейдж) не тронет."
+                            })
                             .clicked()
                     {
                         pull_behind = true;
@@ -3250,6 +3267,9 @@ impl App {
         } else {
             (self.projects[idx].behind, self.projects[idx].dirty)
         };
+        // In mirror mode a dirty straggler is reset by the next sync,
+        // so it is not "stuck" — no amber warning needed.
+        let behind_dirty = behind_dirty && !self.cfg.force_sync;
         let time = ui.ctx().input(|i| i.time);
 
         ui.push_id(&id, |ui| {
@@ -3711,6 +3731,17 @@ impl App {
                 ui.checkbox(
                     &mut self.draft.auto_clone,
                     "Автоматически клонировать новые репозитории",
+                );
+                ui.checkbox(
+                    &mut self.draft.force_sync,
+                    "Обновлять копии до состояния GitHub, сбрасывая локальные изменения",
+                );
+                ui.label(
+                    RichText::new(
+                        "Labs Hub — для просмотра и запуска: при обновлении копия приводится точно к GitHub (git reset --hard). Правки, сделанные прямо в папках копий, будут затёрты — редактируйте через GitHub Desktop/CLI и пушьте. Неотслеживаемые git файлы и копии-откаты на коммит не трогаются. Выключено = осторожный режим: грязные копии пропускаются.",
+                    )
+                    .size(11.5)
+                    .color(C_DIM),
                 );
 
                 ui.add_space(8.0);

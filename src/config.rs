@@ -27,6 +27,13 @@ pub struct Config {
     /// Clone newly discovered repos automatically.
     #[serde(default = "yes")]
     pub auto_clone: bool,
+    /// Mirror mode: updates reset local copies to the exact GitHub
+    /// state, discarding local tracked changes and local commits.
+    /// Labs Hub is a viewer/runner — editing happens in a real git
+    /// client. Off = cautious fast-forward-only sync that skips
+    /// dirty trees.
+    #[serde(default = "yes")]
+    pub force_sync: bool,
     /// Auto-fetch + fast-forward every N minutes (0 = off).
     #[serde(default = "def_interval")]
     pub update_interval_min: u32,
@@ -87,6 +94,7 @@ impl Default for Config {
             projects_dir: default_projects_dir().to_string_lossy().to_string(),
             repo_filter: String::new(),
             auto_clone: true,
+            force_sync: true,
             update_interval_min: def_interval(),
             base_port: def_port(),
             package_manager: def_pm(),
