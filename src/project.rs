@@ -725,10 +725,10 @@ fn build_plans_inner(p: &Project, cfg: &Config, shared: &Path, port: u16) -> Res
                 Some(sr) => static_plans(sr),
                 None => return Err("Не найден index.html".to_string()),
             },
-            Kind::Python => python_plans(root, port)?,
+            Kind::Python => python_plans(root, shared, port)?,
             Kind::Php => php_plans(root, port),
             Kind::Ruby => ruby_plans(root, port)?,
-            Kind::Rust => rust_plans(root)?,
+            Kind::Rust => rust_plans(root, cfg, shared)?,
             Kind::Go => Plans {
                 install: None,
                 auto: InstallAuto::No,
@@ -764,13 +764,33 @@ fn build_plans_inner(p: &Project, cfg: &Config, shared: &Path, port: u16) -> Res
 /// 4. metadata worked but there is no binary anywhere -> a friendly
 ///    error instead of cargo's cryptic one;
 /// 5. metadata unavailable -> plain `cargo run`, cargo explains.
-fn rust_plans(root: &Path) -> Result<Plans, String> {
+fn rust_plans(root: &Path, cfg: &Config, shared: &Path) -> Result<Plans, String> {
     let args = rust_run_args(root)?;
+    let mut env: Vec<(String, String)> = Vec::new();
+    if cfg.shared_rust_target {
+        // One target dir per repository family (folder name before
+        // the "@variant" suffix): dependency rlibs compile once and
+        // are reused by the main copy and every branch/commit
+        // variant, instead of each copy carrying its own target/.
+        let folder = root
+            .file_name()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_else(|| "repo".into());
+        let base = folder.split('@').next().unwrap_or("repo");
+        let target = shared.join("cargo-target").join(slug(base));
+        env.push((
+            "CARGO_TARGET_DIR".into(),
+            target.to_string_lossy().to_string(),
+        ));
+        if exe_exists("sccache") {
+            env.push(("RUSTC_WRAPPER".into(), "sccache".into()));
+        }
+    }
     Ok(Plans {
         install: None,
         auto: InstallAuto::No,
         server: ServerPlan::Cmd(CmdSpec::Args("cargo".into(), args)),
-        env: Vec::new(),
+        env,
     })
 }
 
@@ -969,6 +989,54 @@ fn static_plans(root: PathBuf) -> Plans {
     }
 }
 
+/// Package manager for an npm-locked project. With the opt-in
+/// "pnpm for npm projects" setting and pnpm (or corepack's shim)
+/// available, pnpm wins: its shared store hard-links packages
+/// instead of copying a full node_modules into every project.
+fn pm_for_npm_lock(pnpm_opt_in: bool, has_pnpm: bool, has_corepack: bool) -> &'static str {
+    if pnpm_opt_in {
+        if has_pnpm {
+            return "pnpm";
+        }
+        if has_corepack {
+            return "corepack";
+        }
+    }
+    "npm"
+}
+
+/// Install command for a Node project. pnpm gets the shared store
+/// (one content-addressable store next to the projects folder:
+/// packages download once and hard-link into each project, so
+/// node_modules cost ~no extra disk). `import_first` converts an
+/// npm lockfile via `pnpm import` before installing.
+fn node_install_spec(
+    pm: &str,
+    prefix: Vec<String>,
+    is_pnpm: bool,
+    import_first: bool,
+    shared: &Path,
+) -> CmdSpec {
+    let store = shared.join("pnpm-store").to_string_lossy().to_string();
+    if import_first {
+        let head = if pm == "corepack" {
+            "corepack pnpm"
+        } else {
+            pm
+        };
+        return CmdSpec::Shell(format!(
+            "{head} import && {head} install --store-dir \"{store}\""
+        ));
+    }
+    let mut args = prefix;
+    args.push("install".into());
+    if is_pnpm {
+        args.push("--store-dir".into());
+        args.push(store);
+    }
+    CmdSpec::Args(pm.to_string(), args)
+}
+
 fn node_plans(root: &Path, cfg: &Config, shared: &Path, port: u16) -> Result<Plans, String> {
     let txt = std::fs::read_to_string(root.join("package.json")).map_err(|e| e.to_string())?;
     let v: serde_json::Value =
@@ -1030,17 +1098,16 @@ fn node_plans(root: &Path, cfg: &Config, shared: &Path, port: u16) -> Result<Pla
         }
     }
 
-    let mut install_args: Vec<String> = prefix;
-    install_args.push("install".into());
-    if is_pnpm {
-        // One global content-addressable store shared by every project:
-        // packages are downloaded once and hard-linked into each project.
-        install_args.push("--store-dir".into());
-        install_args.push(shared.join("pnpm-store").to_string_lossy().to_string());
-    }
+    // Opt-in pnpm for npm-locked projects: convert the lockfile once
+    // (`pnpm import` keeps the pinned versions), then install.
+    let import_first = cfg.pnpm_for_npm
+        && is_pnpm
+        && root.join("package-lock.json").exists()
+        && !root.join("pnpm-lock.yaml").exists();
+    let install = node_install_spec(&pm, prefix, is_pnpm, import_first, shared);
 
     Ok(Plans {
-        install: Some(CmdSpec::Args(pm.clone(), install_args)),
+        install: Some(install),
         auto: InstallAuto::IfModulesMissing,
         server: ServerPlan::Cmd(CmdSpec::Args(pm, run_args)),
         env: Vec::new(),
@@ -1061,7 +1128,8 @@ fn pick_pm(root: &Path, cfg: &Config) -> String {
         return "bun".into();
     }
     if root.join("package-lock.json").exists() {
-        return "npm".into();
+        return pm_for_npm_lock(cfg.pnpm_for_npm, exe_exists("pnpm"), exe_exists("corepack"))
+            .into();
     }
     // Prefer pnpm: its global store makes dependencies shared across projects.
     if exe_exists("pnpm") {
@@ -1074,7 +1142,7 @@ fn pick_pm(root: &Path, cfg: &Config) -> String {
     "npm".into()
 }
 
-fn python_plans(root: &Path, port: u16) -> Result<Plans, String> {
+fn python_plans(root: &Path, shared: &Path, port: u16) -> Result<Plans, String> {
     let py = if exe_exists("python") {
         "python"
     } else if exe_exists("python3") {
@@ -1107,9 +1175,10 @@ fn python_plans(root: &Path, port: u16) -> Result<Plans, String> {
     }
 
     // Projects with declared dependencies get an isolated .venv so
-    // versions never clash between projects. Downloads still come from
-    // the shared pip cache — and with `uv` the installed files are
-    // hard-links into its global cache (downloaded AND stored once).
+    // versions never clash between projects. Package downloads come
+    // from shared pip/uv caches on this volume (wired below) —
+    // fetched once for all projects; uv additionally hard-links
+    // installed files out of its cache instead of copying per .venv.
     let has_reqs = root.join("requirements.txt").is_file();
     let has_pyproject = root.join("pyproject.toml").is_file();
     let venv = root.join(".venv");
@@ -1138,13 +1207,21 @@ fn python_plans(root: &Path, port: u16) -> Result<Plans, String> {
     } else {
         vec![".".into()]
     };
+    let pip_cache = shared.join("pip-cache").to_string_lossy().to_string();
+    let uv_cache = shared.join("uv-cache").to_string_lossy().to_string();
     let install = if !has_reqs && !has_pyproject {
         None
     } else if venv_exists && !has_uv {
         Some(CmdSpec::Args(
             venv_py.to_string_lossy().to_string(),
             [
-                vec!["-m".into(), "pip".into(), "install".into()],
+                vec![
+                    "-m".into(),
+                    "pip".into(),
+                    "install".into(),
+                    "--cache-dir".into(),
+                    pip_cache.clone(),
+                ],
                 req_arg.clone(),
             ]
             .concat(),
@@ -1156,6 +1233,8 @@ fn python_plans(root: &Path, port: u16) -> Result<Plans, String> {
                 vec![
                     "pip".into(),
                     "install".into(),
+                    "--cache-dir".into(),
+                    uv_cache.clone(),
                     "--python".into(),
                     ".venv".into(),
                 ],
@@ -1165,7 +1244,7 @@ fn python_plans(root: &Path, port: u16) -> Result<Plans, String> {
         ))
     } else if has_uv {
         Some(CmdSpec::Shell(format!(
-            "uv venv .venv && uv pip install --python .venv {}",
+            "uv venv .venv && uv pip install --cache-dir \"{uv_cache}\" --python .venv {}",
             req_arg.join(" ")
         )))
     } else {
@@ -1175,7 +1254,7 @@ fn python_plans(root: &Path, port: u16) -> Result<Plans, String> {
             ".venv/bin/python"
         };
         Some(CmdSpec::Shell(format!(
-            "{py} -m venv .venv && {rel} -m pip install {}",
+            "{py} -m venv .venv && {rel} -m pip install --cache-dir \"{pip_cache}\" {}",
             req_arg.join(" ")
         )))
     };
@@ -1383,6 +1462,97 @@ mod tests {
     static COUNTER: AtomicU32 = AtomicU32::new(0);
 
     /// Create a unique temp dir with the given relative files.
+    #[test]
+    fn pm_for_npm_lock_policy() {
+        assert_eq!(pm_for_npm_lock(false, true, true), "npm");
+        assert_eq!(pm_for_npm_lock(true, true, false), "pnpm");
+        assert_eq!(pm_for_npm_lock(true, false, true), "corepack");
+        assert_eq!(pm_for_npm_lock(true, false, false), "npm");
+    }
+
+    #[test]
+    fn node_install_spec_shapes() {
+        let shared = std::path::Path::new("/s");
+        // npm: plain install, no store flags.
+        match node_install_spec("npm", vec![], false, false, shared) {
+            CmdSpec::Args(pm, args) => {
+                assert_eq!(pm, "npm");
+                assert_eq!(args.len(), 1);
+                assert_eq!(args[0], "install");
+            }
+            _ => panic!("npm spec must be Args"),
+        }
+        // pnpm: --store-dir into the shared root.
+        match node_install_spec("pnpm", vec![], true, false, shared) {
+            CmdSpec::Args(pm, args) => {
+                assert_eq!(pm, "pnpm");
+                assert!(args.iter().any(|a| a == "--store-dir"));
+                assert!(args.iter().any(|a| a.ends_with("pnpm-store")));
+            }
+            _ => panic!("pnpm spec must be Args"),
+        }
+        // import path (plain pnpm and via corepack): one shell line
+        // converting the npm lockfile first.
+        match node_install_spec("pnpm", vec![], true, true, shared) {
+            CmdSpec::Shell(s) => {
+                assert!(s.starts_with("pnpm import"), "{s}");
+                assert!(s.contains("--store-dir"), "{s}");
+            }
+            _ => panic!("import spec must be Shell"),
+        }
+        match node_install_spec("corepack", vec!["pnpm".into()], true, true, shared) {
+            CmdSpec::Shell(s) => assert!(s.starts_with("corepack pnpm import"), "{s}"),
+            _ => panic!("corepack import spec must be Shell"),
+        }
+    }
+
+    #[test]
+    fn rust_shared_target_env() {
+        let dir = tmp_proj(&[
+            ("Cargo.toml", "[package]\nname=\"t\"\nversion=\"0.1.0\"\n"),
+            ("src/main.rs", "fn main() {}"),
+        ]);
+        let mut p = load_local(dir.clone(), &crate::git::Git::new(""));
+        p.kind = Kind::Rust;
+        let shared = std::path::Path::new("/s");
+        let mut cfg = Config::default();
+        let plans = build_plans(&p, &cfg, shared, 4000).unwrap();
+        assert!(plans.env.iter().all(|(k, _)| k != "CARGO_TARGET_DIR"));
+        cfg.shared_rust_target = true;
+        let plans = build_plans(&p, &cfg, shared, 4000).unwrap();
+        let target = &plans
+            .env
+            .iter()
+            .find(|(k, _)| k == "CARGO_TARGET_DIR")
+            .expect("CARGO_TARGET_DIR set")
+            .1;
+        assert!(target.contains("cargo-target"), "{target}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn python_install_uses_shared_cache() {
+        let dir = tmp_proj(&[
+            ("requirements.txt", "flask\n"),
+            ("main.py", "print('hi')\n"),
+        ]);
+        let mut p = load_local(dir.clone(), &crate::git::Git::new(""));
+        p.kind = Kind::Python;
+        let cfg = Config::default();
+        let plans = build_plans(&p, &cfg, std::path::Path::new("/s"), 4000).unwrap();
+        let joined = match &plans.install {
+            Some(CmdSpec::Shell(s)) => s.clone(),
+            Some(CmdSpec::Args(exe, args)) => format!("{exe} {}", args.join(" ")),
+            None => String::new(),
+        };
+        assert!(joined.contains("--cache-dir"), "{joined}");
+        assert!(
+            joined.contains("pip-cache") || joined.contains("uv-cache"),
+            "{joined}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     fn tmp_proj(files: &[(&str, &str)]) -> PathBuf {
         let n = COUNTER.fetch_add(1, Ordering::Relaxed);
         let dir = std::env::temp_dir().join(format!("labshub-test-{}-{n}", std::process::id()));

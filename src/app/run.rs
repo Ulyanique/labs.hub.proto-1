@@ -43,7 +43,7 @@ impl App {
         };
         let plans = match self
             .project(id)
-            .map(|p| build_plans(p, &self.cfg, &shared_dir(), port))
+            .map(|p| build_plans(p, &self.cfg, &crate::config::store_root(&self.cfg), port))
         {
             Some(Ok(pl)) => pl,
             Some(Err(e)) => {
@@ -148,10 +148,14 @@ impl App {
             Some(p) => p,
             None => return,
         };
-        let plans = match self
-            .project(id)
-            .map(|p| build_plans(p, &self.cfg, &shared_dir(), self.cfg.base_port))
-        {
+        let plans = match self.project(id).map(|p| {
+            build_plans(
+                p,
+                &self.cfg,
+                &crate::config::store_root(&self.cfg),
+                self.cfg.base_port,
+            )
+        }) {
             Some(Ok(pl)) => pl,
             Some(Err(e)) => {
                 self.toast(e);

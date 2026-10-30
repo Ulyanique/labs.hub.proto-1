@@ -49,6 +49,14 @@ pub struct Config {
     /// First-run wizard completed or skipped.
     #[serde(default)]
     pub welcomed: bool,
+    /// Install npm-locked Node projects with pnpm too (hard-linked
+    /// shared store instead of a full node_modules copy per project).
+    #[serde(default)]
+    pub pnpm_for_npm: bool,
+    /// One CARGO_TARGET_DIR per Rust repo family: dependency rlibs
+    /// compile once and are reused by every copy/variant.
+    #[serde(default)]
+    pub shared_rust_target: bool,
     /// Auto-fetch + fast-forward every N minutes (0 = off).
     #[serde(default = "def_interval")]
     pub update_interval_min: u32,
@@ -135,6 +143,8 @@ impl Default for Config {
             auto_clean_artifacts: false,
             partial_clone: false,
             welcomed: false,
+            pnpm_for_npm: false,
+            shared_rust_target: false,
             update_interval_min: def_interval(),
             base_port: def_port(),
             package_manager: def_pm(),
@@ -281,11 +291,31 @@ pub fn save_sizes(sizes: &std::collections::HashMap<String, u64>) {
     }
 }
 
-/// Shared, reusable dependency stores: pnpm store, npm cache, pip cache.
+/// Legacy shared dir under ~/.labshub. Dependency stores proper
+/// now live next to the projects folder (see store_root); this
+/// remains the fallback and the old pnpm store's location.
 pub fn shared_dir() -> PathBuf {
     let d = data_dir().join("shared");
     let _ = std::fs::create_dir_all(&d);
     d
+}
+
+/// Dependency-store root on the SAME volume as the projects folder.
+/// Hard links don't cross volumes, so a store under ~/.labshub
+/// silently degrades pnpm/uv to copying files when projects live
+/// on another drive. The store sits next to the projects folder
+/// as `.labshub-shared` (pnpm-store, uv/pip caches, cargo target).
+pub fn store_root(cfg: &Config) -> PathBuf {
+    let d = store_root_for(&cfg.projects_path());
+    let _ = std::fs::create_dir_all(&d);
+    d
+}
+
+fn store_root_for(projects: &std::path::Path) -> PathBuf {
+    match projects.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent.join(".labshub-shared"),
+        _ => shared_dir(),
+    }
 }
 
 pub fn default_projects_dir() -> PathBuf {
@@ -318,5 +348,22 @@ mod curation_tests {
         let text = serde_json::to_string(&back).unwrap();
         let parsed: Curation = serde_json::from_str(&text).unwrap();
         assert_eq!(parsed.hidden, ["a", "b"]);
+    }
+}
+
+#[cfg(test)]
+mod store_tests {
+    use super::*;
+
+    #[test]
+    fn store_root_sits_next_to_projects() {
+        let p = std::path::Path::new("/data/projects/LabsHub");
+        assert_eq!(
+            store_root_for(p),
+            std::path::Path::new("/data/projects/.labshub-shared")
+        );
+        // A bare relative folder has no usable parent: fall back.
+        let rel = std::path::Path::new("LabsHub");
+        assert_eq!(store_root_for(rel), shared_dir());
     }
 }

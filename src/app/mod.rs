@@ -3,7 +3,7 @@
 //! Feature areas live in the submodules below; each holds a
 //! slice of `impl App` (or the free helpers it needs).
 
-use crate::config::{shared_dir, Config};
+use crate::config::Config;
 use crate::git::Git;
 use crate::github::RepoInfo;
 use crate::msg::Msg;

@@ -215,6 +215,24 @@ impl App {
                         });
                 });
                 ui.checkbox(
+                    &mut self.draft.pnpm_for_npm,
+                    "pnpm и для npm-проектов (экономия диска)",
+                );
+                ui.label(
+                    RichText::new("Проекты с package-lock.json будут ставиться через pnpm: при первой установке локфайл сконвертируется (pnpm import), а node_modules станут жёсткими ссылками в общий стор рядом с папкой проектов — пакеты хранятся на диске один раз на все проекты. Если какой-то проект сломается от строгой структуры pnpm — отключите.")
+                        .size(11.5)
+                        .color(C_DIM),
+                );
+                ui.checkbox(
+                    &mut self.draft.shared_rust_target,
+                    "Общий cargo target для копий одного Rust-репозитория",
+                );
+                ui.label(
+                    RichText::new("CARGO_TARGET_DIR — одна папка на репозиторий и все его ветки/откаты (.labshub-shared/cargo-target рядом с проектами): зависимости компилируются один раз и переиспользуются всеми копиями. Если найден sccache — включится и он.")
+                        .size(11.5)
+                        .color(C_DIM),
+                );
+                ui.checkbox(
                     &mut self.draft.open_browser_on_run,
                     "Открывать браузер при запуске проекта",
                 );

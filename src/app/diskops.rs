@@ -38,21 +38,32 @@ impl App {
     }
 
     /// Shared caches that live under ~/.labshub (label, dir).
-    pub(crate) fn cache_dirs() -> Vec<(String, PathBuf)> {
-        let shared = crate::config::shared_dir();
-        vec![
+    pub(crate) fn cache_dirs(&self) -> Vec<(String, PathBuf)> {
+        let root = crate::config::store_root(&self.cfg);
+        let mut dirs = vec![
             (
                 "pnpm store (общие Node-зависимости)".into(),
-                shared.join("pnpm-store"),
+                root.join("pnpm-store"),
             ),
-            ("npm cache".into(), shared.join("npm-cache")),
-            ("pip cache".into(), shared.join("pip-cache")),
+            ("uv cache (Python)".into(), root.join("uv-cache")),
+            ("pip cache".into(), root.join("pip-cache")),
+            (
+                "cargo target (общий Rust, если включён)".into(),
+                root.join("cargo-target"),
+            ),
             ("превью проектов".into(), crate::config::previews_dir()),
-        ]
+        ];
+        // Pre-.labshub-shared store location: keep it visible (and
+        // cleanable) until the user wipes it for good.
+        let legacy = crate::config::shared_dir().join("pnpm-store");
+        if legacy != root.join("pnpm-store") && legacy.is_dir() {
+            dirs.push(("pnpm store (старое место)".into(), legacy));
+        }
+        dirs
     }
 
     pub(crate) fn measure_caches(&mut self) {
-        let dirs = Self::cache_dirs();
+        let dirs = self.cache_dirs();
         self.spawn(move |tx, ctx| {
             let sizes: Vec<(String, u64)> = dirs
                 .into_iter()
@@ -71,7 +82,7 @@ impl App {
             self.toast("Дождитесь окончания установок и других задач");
             return;
         }
-        let dirs = Self::cache_dirs();
+        let dirs = self.cache_dirs();
         self.spawn(move |tx, ctx| {
             let mut freed = 0u64;
             for (_, dir) in &dirs {
