@@ -50,6 +50,22 @@ fn shell_command(s: &str) -> Command {
     c
 }
 
+/// Human-readable command line for the log panel — knowing WHAT was
+/// launched (e.g. `cargo run` vs `cargo run -p app`) saves a lot of
+/// guessing when a server dies instantly.
+fn describe(spec: &CmdSpec) -> String {
+    match spec {
+        CmdSpec::Shell(s) => s.clone(),
+        CmdSpec::Args(prog, args) => {
+            if args.is_empty() {
+                prog.clone()
+            } else {
+                format!("{prog} {}", args.join(" "))
+            }
+        }
+    }
+}
+
 pub fn build_command(spec: &CmdSpec) -> Command {
     let mut c = match spec {
         CmdSpec::Shell(s) => shell_command(s),
@@ -238,6 +254,14 @@ pub fn spawn_server(
             })
         }
         ServerPlan::Cmd(spec) => {
+            push_log(
+                &logs,
+                format!(
+                    "[labshub] Команда: {}  ·  папка: {}",
+                    describe(spec),
+                    cwd.display()
+                ),
+            );
             let mut cmd = build_command(spec);
             cmd.current_dir(cwd)
                 .stdin(Stdio::null())

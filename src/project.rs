@@ -577,12 +577,7 @@ pub fn build_plans(p: &Project, cfg: &Config, shared: &Path, port: u16) -> Resul
             Kind::Python => python_plans(root, port)?,
             Kind::Php => php_plans(root, port),
             Kind::Ruby => ruby_plans(root, port)?,
-            Kind::Rust => Plans {
-                install: None,
-                auto: InstallAuto::No,
-                server: ServerPlan::Cmd(CmdSpec::Args("cargo".into(), vec!["run".into()])),
-                env: Vec::new(),
-            },
+            Kind::Rust => rust_plans(root)?,
             Kind::Go => Plans {
                 install: None,
                 auto: InstallAuto::No,
@@ -607,6 +602,99 @@ pub fn build_plans(p: &Project, cfg: &Config, shared: &Path, port: u16) -> Resul
             .extend(env.iter().map(|(k, v)| (k.clone(), v.clone())));
     }
     Ok(plans)
+}
+
+/// Rust: plain `cargo run` for a binary crate. For workspaces whose
+/// root has no binary of its own (virtual manifest, lib-only root —
+/// where bare `cargo run` dies with "a bin target must be
+/// available"), find the binary package via `cargo metadata` and
+/// run it with `-p`.
+fn rust_plans(root: &Path) -> Result<Plans, String> {
+    let manifest = std::fs::read_to_string(root.join("Cargo.toml")).unwrap_or_default();
+    let root_has_bin = root.join("src/main.rs").is_file()
+        || manifest.contains("[[bin]]")
+        || std::fs::read_dir(root.join("src/bin"))
+            .map(|mut d| d.next().is_some())
+            .unwrap_or(false);
+    let args: Vec<String> = if root_has_bin {
+        vec!["run".into()]
+    } else {
+        match cargo_bin_packages(root) {
+            Some(bins) if !bins.is_empty() => {
+                vec!["run".into(), "-p".into(), pick_bin_package(&bins, root)]
+            }
+            Some(_) => {
+                return Err(
+                    "В Rust-проекте нет бинарного таргета (только библиотека и/или воркспейс без бинарников). Задайте команду запуска в hub.json: {\"run\": \"...\"}"
+                        .to_string(),
+                )
+            }
+            // cargo/metadata unavailable: let cargo itself explain
+            // in the log panel.
+            None => vec!["run".into()],
+        }
+    };
+    Ok(Plans {
+        install: None,
+        auto: InstallAuto::No,
+        server: ServerPlan::Cmd(CmdSpec::Args("cargo".into(), args)),
+        env: Vec::new(),
+    })
+}
+
+/// Workspace packages that produce a binary, per `cargo metadata`.
+/// None when cargo or its output is unavailable/unparsable.
+fn cargo_bin_packages(root: &Path) -> Option<Vec<String>> {
+    let mut cmd = std::process::Command::new("cargo");
+    cmd.args([
+        "metadata",
+        "--no-deps",
+        "--offline",
+        "--format-version",
+        "1",
+    ])
+    .current_dir(root);
+    crate::util::no_window(&mut cmd);
+    let out = cmd.output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    parse_bin_packages(&out.stdout)
+}
+
+/// Pure part of cargo_bin_packages (testable without cargo).
+fn parse_bin_packages(json: &[u8]) -> Option<Vec<String>> {
+    let v: serde_json::Value = serde_json::from_slice(json).ok()?;
+    let mut bins = Vec::new();
+    for pkg in v.get("packages")?.as_array()? {
+        let targets = pkg.get("targets")?.as_array()?;
+        let has_bin = targets.iter().any(|tg| {
+            tg.get("kind")
+                .and_then(|k| k.as_array())
+                .map(|ks| ks.iter().any(|x| x.as_str() == Some("bin")))
+                .unwrap_or(false)
+        });
+        if has_bin {
+            bins.push(pkg.get("name")?.as_str()?.to_string());
+        }
+    }
+    Some(bins)
+}
+
+fn pick_bin_package(bins: &[String], root: &Path) -> String {
+    // Prefer a package named like the project folder (the part
+    // before "@" for variants), dashes/underscores normalized.
+    let folder = root
+        .file_name()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let base = folder.split('@').next().unwrap_or("").replace('-', "_");
+    for b in bins {
+        if b.replace('-', "_") == base {
+            return b.clone();
+        }
+    }
+    bins[0].clone()
 }
 
 fn static_plans(root: PathBuf) -> Plans {
@@ -1373,5 +1461,69 @@ mod tests {
         assert_eq!(args, ["main.py"]);
         assert!(plans.install.is_none());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn rust_root_bin_runs_plain() {
+        let (dir, plans) = plans_of(&[
+            (
+                "Cargo.toml",
+                "[package]\nname = \"x\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+            ),
+            ("src/main.rs", "fn main() {}"),
+        ]);
+        let (prog, args) = server_args(&plans);
+        assert_eq!(prog, "cargo");
+        assert_eq!(args, ["run"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rust_workspace_picks_member_bin() {
+        if !exe_exists("cargo") {
+            return; // cargo metadata is the mechanism under test
+        }
+        let (dir, plans) = plans_of(&[
+            ("Cargo.toml", "[workspace]\nmembers = [\"desktop\"]\n"),
+            (
+                "desktop/Cargo.toml",
+                "[package]\nname = \"desktop-app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+            ),
+            ("desktop/src/main.rs", "fn main() {}"),
+        ]);
+        let (prog, args) = server_args(&plans);
+        assert_eq!(prog, "cargo");
+        assert_eq!(args, ["run", "-p", "desktop-app"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rust_lib_only_is_friendly_error() {
+        if !exe_exists("cargo") {
+            return;
+        }
+        let dir = tmp_proj(&[
+            (
+                "Cargo.toml",
+                "[package]\nname = \"xlib\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+            ),
+            ("src/lib.rs", ""),
+        ]);
+        let p = proj_at(&dir);
+        match build_plans(&p, &Config::default(), &dir, 4321) {
+            Err(e) => assert!(e.contains("бинарного таргета"), "{e}"),
+            Ok(_) => panic!("lib-only crate must not produce a run plan"),
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn parse_bin_packages_from_metadata() {
+        let json = br#"{"packages":[
+            {"name":"core-lib","targets":[{"kind":["lib"]}]},
+            {"name":"desktop","targets":[{"kind":["lib"]},{"kind":["bin"]}]},
+            {"name":"tool","targets":[{"kind":["bin"]}]}
+        ]}"#;
+        assert_eq!(parse_bin_packages(json).unwrap(), ["desktop", "tool"]);
+        assert!(parse_bin_packages(b"not json").is_none());
     }
 }
