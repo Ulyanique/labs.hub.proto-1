@@ -782,6 +782,42 @@ impl App {
         fallback
     }
 
+    /// Measure every local project whose size is unknown (background,
+    /// two walkers max — big node_modules/target trees are slow to walk).
+    fn measure_missing_sizes(&mut self) {
+        let todo: Vec<(String, PathBuf)> = self
+            .projects
+            .iter()
+            .filter(|p| {
+                p.is_local()
+                    && !self.dir_sizes.contains_key(&p.id)
+                    && !self.measuring.contains(&p.id)
+            })
+            .filter_map(|p| p.path.clone().map(|path| (p.id.clone(), path)))
+            .collect();
+        if todo.is_empty() {
+            return;
+        }
+        for (id, _) in &todo {
+            self.measuring.insert(id.clone());
+        }
+        self.spawn(move |tx, ctx| {
+            let txc = tx.clone();
+            let ctxc = ctx.clone();
+            par_for_each(&todo, 2, |(id, path)| {
+                let bytes = crate::util::dir_size(path);
+                send(
+                    &txc,
+                    &ctxc,
+                    Msg::DirSize {
+                        id: id.clone(),
+                        bytes,
+                    },
+                );
+            });
+        });
+    }
+
     fn do_measure_size(&mut self, id: &str) {
         if self.measuring.contains(id) || self.dir_sizes.contains_key(id) {
             return;
@@ -1122,6 +1158,7 @@ impl App {
             match m {
                 Msg::Scanned(list) => {
                     self.merge_scanned(list);
+                    self.measure_missing_sizes();
                     if !self.cfg.token.is_empty() {
                         self.start_sync();
                     }
@@ -1216,6 +1253,7 @@ impl App {
                         let pname = p.name.clone();
                         self.upsert(p);
                         self.preview_tried.remove(&pid);
+                        self.do_measure_size(&pid);
                         let then_run =
                             self.run_after_clone.remove(&pid) || self.run_after_clone.remove(&key);
                         if then_run {
@@ -1956,7 +1994,33 @@ impl App {
                                         .filter_map(|p| p.last_commit_ts)
                                         .max();
                                     self.card_ui(
-                                        ui, *rep, actions, title, enter, *copies, commit_ts, false,
+                                        ui,
+                                        *rep,
+                                        actions,
+                                        title,
+                                        enter,
+                                        *copies,
+                                        commit_ts,
+                                        false,
+                                        {
+                                            let mut sum = 0u64;
+                                            let mut any = false;
+                                            for q in self
+                                                .projects
+                                                .iter()
+                                                .filter(|q| base_of_project(q) == *base)
+                                            {
+                                                if let Some(b) = self.dir_sizes.get(&q.id) {
+                                                    sum += b;
+                                                    any = true;
+                                                }
+                                            }
+                                            if any {
+                                                Some(sum)
+                                            } else {
+                                                None
+                                            }
+                                        },
                                     );
                                 }
                             });
@@ -2139,7 +2203,19 @@ impl App {
                                                 .as_ref()
                                                 .map(|b| gone_list.contains(b))
                                                 .unwrap_or(false);
-                                            self.card_ui(ui, *i, actions, title, None, 1, ts, gone);
+                                            self.card_ui(
+                                                ui,
+                                                *i,
+                                                actions,
+                                                title,
+                                                None,
+                                                1,
+                                                ts,
+                                                gone,
+                                                self.dir_sizes
+                                                    .get(&self.projects[*i].id)
+                                                    .copied(),
+                                            );
                                         }
                                         Item::Ghost(b) => {
                                             if let Some(a) = &anchor {
@@ -2254,6 +2330,7 @@ impl App {
         copies: usize,
         fresh_ts: Option<i64>,
         gone: bool,
+        size_bytes: Option<u64>,
     ) {
         let id = self.projects[idx].id.clone();
         self.ensure_preview(ui.ctx(), &id);
@@ -2266,6 +2343,7 @@ impl App {
             .map(|d| d.as_secs() as i64)
             .unwrap_or(0);
         let age = fresh_ts.map(|ts| crate::util::age_string(ts, now_ts));
+        let size = size_bytes.map(crate::util::human_size);
         let time = ui.ctx().input(|i| i.time);
 
         ui.push_id(&id, |ui| {
@@ -2279,6 +2357,7 @@ impl App {
                 enter: enter.as_deref(),
                 copies,
                 age: age.as_deref(),
+                size: size.as_deref(),
                 gone,
                 time,
             };
@@ -2763,6 +2842,8 @@ struct CardInfo<'a> {
     copies: usize,
     /// Preformatted newest-commit age ("3 дн.") when known.
     age: Option<&'a str>,
+    /// Preformatted folder size ("1,2 ГБ") when measured.
+    size: Option<&'a str>,
     /// This copy's branch was deleted on the remote.
     gone: bool,
     time: f64,
@@ -2913,6 +2994,10 @@ fn card_paint(ui: &mut egui::Ui, p: &Project, info: CardInfo, actions: &mut Vec<
     if let Some(b) = &p.branch {
         sub.push_str("  ·  ");
         sub.push_str(b);
+    }
+    if let Some(s) = info.size {
+        sub.push_str("  ·  ");
+        sub.push_str(s);
     }
     if p.variant_of.is_some() {
         sub.push_str("  ·  вариант");
