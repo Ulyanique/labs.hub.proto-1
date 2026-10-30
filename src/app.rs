@@ -100,6 +100,8 @@ pub struct App {
     cloud_preview_tried: HashSet<String>,
     /// Measured shared-cache sizes for Settings (label, bytes).
     cache_sizes: Vec<(String, u64)>,
+    /// Restart-previous-servers pass already did its job.
+    resume_done: bool,
     search: String,
     filter: Filter,
     settings_open: bool,
@@ -171,6 +173,7 @@ impl App {
             measuring: HashSet::new(),
             cloud_preview_tried: HashSet::new(),
             cache_sizes: Vec::new(),
+            resume_done: false,
             search: String::new(),
             filter: Filter::All,
             settings_open: first_run,
@@ -586,6 +589,7 @@ impl App {
             Ok(r) => {
                 let url_now = r.url();
                 self.running.insert(id.to_string(), r);
+                self.persist_running();
                 self.set_state(id, State::Idle);
                 self.sort_projects();
                 if let Some(u) = url_now {
@@ -604,6 +608,7 @@ impl App {
         if let Some(r) = self.running.remove(id) {
             r.stop();
             self.set_state(id, State::Idle);
+            self.persist_running();
             self.sort_projects();
         }
     }
@@ -907,6 +912,44 @@ impl App {
                 }
             });
         });
+    }
+
+    /// Persist which servers are running right now so they can be
+    /// resumed after a restart (including a self-update restart).
+    fn persist_running(&mut self) {
+        let mut ids: Vec<String> = self.running.keys().cloned().collect();
+        ids.sort();
+        if ids != self.cfg.running_ids {
+            self.cfg.running_ids = ids;
+            self.cfg.save();
+        }
+    }
+
+    /// Re-run whatever was running when Labs Hub last closed.
+    fn resume_servers(&mut self) {
+        if !self.cfg.resume_running {
+            if !self.cfg.running_ids.is_empty() {
+                self.cfg.running_ids.clear();
+                self.cfg.save();
+            }
+            return;
+        }
+        let ids = self.cfg.running_ids.clone();
+        let mut resumed = 0usize;
+        for id in ids {
+            let runnable = self
+                .project(&id)
+                .map(|p| p.path.is_some() && !matches!(p.state, State::Busy(_)))
+                .unwrap_or(false);
+            if runnable {
+                resumed += 1;
+                // No browser burst on resume: servers come back quietly.
+                self.do_run(&id, false);
+            }
+        }
+        if resumed > 0 {
+            self.toast(format!("Возобновляю серверы: {resumed}"));
+        }
     }
 
     /// Shared caches that live under ~/.labshub (label, dir).
@@ -1305,6 +1348,10 @@ impl App {
                 Msg::Scanned(list) => {
                     self.merge_scanned(list);
                     self.measure_missing_sizes();
+                    if !self.resume_done {
+                        self.resume_done = true;
+                        self.resume_servers();
+                    }
                     if !self.cfg.token.is_empty() {
                         self.start_sync();
                     }
@@ -1538,6 +1585,7 @@ impl App {
                         if self.log_target.as_deref() == Some(id.as_str()) {
                             self.log_target = None;
                         }
+                        self.persist_running();
                         self.sort_projects();
                         self.toast("Локальная копия удалена");
                     }
@@ -1564,6 +1612,9 @@ impl App {
                 } => {
                     let ran = self.running.remove(&id);
                     let was_tracked = ran.is_some();
+                    if was_tracked {
+                        self.persist_running();
+                    }
                     self.open_when_ready.remove(&id);
                     if was_tracked {
                         if requested || code == Some(0) {
@@ -2733,6 +2784,10 @@ impl App {
                     &mut self.draft.open_browser_on_run,
                     "Открывать браузер при запуске проекта",
                 );
+                ui.checkbox(
+                    &mut self.draft.resume_running,
+                    "Перезапускать серверы после перезапуска Labs Hub (вкл. самообновление)",
+                );
                 ui.add_space(4.0);
                 ui.label(
                     RichText::new(
@@ -2850,6 +2905,7 @@ impl App {
             let old_token = self.cfg.token.clone();
             self.cfg = self.draft.clone();
             self.cfg.save();
+            self.persist_running();
             self.settings_open = false;
             let _ = std::fs::create_dir_all(self.cfg.projects_path());
             if old_dir != self.cfg.projects_dir {
@@ -2987,6 +3043,7 @@ impl eframe::App for App {
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.persist_running();
         for r in self.running.values() {
             r.stop();
         }

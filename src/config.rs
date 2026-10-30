@@ -29,6 +29,13 @@ pub struct Config {
     /// Gallery order: freshest first (true) or by name (false).
     #[serde(default = "yes")]
     pub sort_fresh: bool,
+    /// Re-run whatever was running when Labs Hub last closed
+    /// (including across a self-update restart).
+    #[serde(default = "yes")]
+    pub resume_running: bool,
+    /// Project ids running at last exit (persisted on every start/stop).
+    #[serde(default)]
+    pub running_ids: Vec<String>,
     /// project id → unix time of the last run (frecency for sorting).
     #[serde(default)]
     pub recent_runs: std::collections::BTreeMap<String, i64>,
@@ -59,6 +66,8 @@ impl Default for Config {
             package_manager: def_pm(),
             open_browser_on_run: true,
             sort_fresh: true,
+            resume_running: true,
+            running_ids: Vec::new(),
             recent_runs: Default::default(),
         }
     }
