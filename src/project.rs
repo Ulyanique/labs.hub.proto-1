@@ -135,16 +135,126 @@ const PREVIEW_FILES: &[&str] = &[
 ];
 
 pub fn has_own_preview(root: &Path) -> bool {
-    PREVIEW_FILES.iter().any(|f| root.join(f).is_file())
+    PREVIEW_FILES.iter().any(|f| root.join(f).is_file()) || readme_preview(root).is_some()
 }
 
-/// Preview priority: image shipped inside the repo > auto-screenshot cache.
+/// Image targets referenced from a README, in order of appearance
+/// (markdown `![..](..)` and HTML `<img src=..>`), local files only.
+fn readme_image_candidates(text: &str) -> Vec<String> {
+    let mut found: Vec<(usize, String)> = Vec::new();
+    // Markdown images
+    let mut from = 0;
+    while let Some(pos) = text[from..].find("![") {
+        let start = from + pos;
+        let Some(close) = text[start..].find("](") else {
+            break;
+        };
+        let target_start = start + close + 2;
+        let Some(end) = text[target_start..].find(')') else {
+            break;
+        };
+        let raw = text[target_start..target_start + end].trim();
+        // Strip an optional "title" part and <...> wrapping.
+        let raw = raw.trim_start_matches('<').trim_end_matches('>');
+        let target = raw.split_whitespace().next().unwrap_or("");
+        if !target.is_empty() {
+            found.push((start, target.to_string()));
+        }
+        from = target_start + end + 1;
+        if found.len() >= 16 {
+            break;
+        }
+    }
+    // HTML images
+    let lower = text.to_lowercase();
+    let mut from = 0;
+    while let Some(pos) = lower[from..].find("<img") {
+        let tag_start = from + pos;
+        let Some(src_pos) = lower[tag_start..].find("src") else {
+            break;
+        };
+        let after = tag_start + src_pos + 3;
+        let rest = &text[after.min(text.len())..];
+        let rest = rest.trim_start().trim_start_matches('=').trim_start();
+        let quote = rest.chars().next();
+        if let Some(q @ ('"' | '\'')) = quote {
+            if let Some(end) = rest[1..].find(q) {
+                found.push((tag_start, rest[1..1 + end].to_string()));
+            }
+        }
+        from = after;
+        if found.len() >= 16 {
+            break;
+        }
+    }
+    found.sort_by_key(|f| f.0);
+    found
+        .into_iter()
+        .map(|f| f.1)
+        .filter(|s| {
+            let low = s.to_lowercase();
+            !low.starts_with("http://")
+                && !low.starts_with("https://")
+                && !low.starts_with("//")
+                && !low.starts_with("data:")
+                && !s.starts_with('/')
+        })
+        .collect()
+}
+
+/// First existing PNG/JPEG referenced from the project's README.
+fn readme_preview(root: &Path) -> Option<PathBuf> {
+    use std::io::Read;
+    let mut text: Option<String> = None;
+    for name in [
+        "README.md",
+        "readme.md",
+        "README.MD",
+        "Readme.md",
+        "README.markdown",
+    ] {
+        let path = root.join(name);
+        if let Ok(mut f) = std::fs::File::open(&path) {
+            let mut buf = String::new();
+            if f.by_ref().take(1 << 18).read_to_string(&mut buf).is_ok() {
+                text = Some(buf);
+                break;
+            }
+        }
+    }
+    let text = text?;
+    for cand in readme_image_candidates(&text) {
+        let clean = cand
+            .split(['#', '?'])
+            .next()
+            .unwrap_or("")
+            .replace("%20", " ");
+        if clean.is_empty() {
+            continue;
+        }
+        let low = clean.to_lowercase();
+        if !(low.ends_with(".png") || low.ends_with(".jpg") || low.ends_with(".jpeg")) {
+            continue;
+        }
+        let p = root.join(&clean);
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    None
+}
+
+/// Preview priority: preview file in the repo > first README image >
+/// auto-screenshot cache.
 pub fn resolve_preview(id: &str, root: &Path) -> Option<PathBuf> {
     for cand in PREVIEW_FILES {
         let p = root.join(cand);
         if p.is_file() {
             return Some(p);
         }
+    }
+    if let Some(p) = readme_preview(root) {
+        return Some(p);
     }
     let cached = previews_dir().join(format!("{}.png", slug(id)));
     if cached.is_file() {
@@ -1015,6 +1125,60 @@ mod tests {
             r#"{"run": "make serve", "env": {"MODE": "dev"}}"#,
         )]);
         assert!(plans.env.iter().any(|(k, v)| k == "MODE" && v == "dev"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn readme_image_candidates_parse() {
+        let md = "# Hi\n\n![shot](docs/screen.png)\n\ntext ![a](http://x/y.png) more\n<img src='assets/pic.jpg' width='100'>\n";
+        assert_eq!(
+            readme_image_candidates(md),
+            ["docs/screen.png", "assets/pic.jpg"]
+        );
+        // Title part is stripped; remote-only yields nothing.
+        assert_eq!(
+            readme_image_candidates("![a](one.png \"title\")"),
+            ["one.png"]
+        );
+        assert!(readme_image_candidates("![a](https://img.shields.io/x.svg)").is_empty());
+        assert!(readme_image_candidates("no images at all").is_empty());
+    }
+
+    #[test]
+    fn readme_preview_resolution_order() {
+        // README image used when no preview.png exists.
+        let dir = tmp_proj(&[
+            ("README.md", "![s](docs/shot.png)"),
+            ("docs/shot.png", "PNG"),
+        ]);
+        let got = resolve_preview("labshub-unit-none-1", &dir);
+        assert_eq!(got.as_deref(), Some(dir.join("docs/shot.png").as_path()));
+        let _ = std::fs::remove_dir_all(&dir);
+
+        // preview.png beats the README image.
+        let dir = tmp_proj(&[
+            ("README.md", "![s](docs/shot.png)"),
+            ("docs/shot.png", "PNG"),
+            ("preview.png", "PNG"),
+        ]);
+        let got = resolve_preview("labshub-unit-none-2", &dir);
+        assert_eq!(got.as_deref(), Some(dir.join("preview.png").as_path()));
+        let _ = std::fs::remove_dir_all(&dir);
+
+        // Missing first candidate falls through to the next one.
+        let dir = tmp_proj(&[
+            ("README.md", "![a](gone.png) ![b](here.jpg)"),
+            ("here.jpg", "JPG"),
+        ]);
+        let got = resolve_preview("labshub-unit-none-3", &dir);
+        assert_eq!(got.as_deref(), Some(dir.join("here.jpg").as_path()));
+        let _ = std::fs::remove_dir_all(&dir);
+
+        // Remote images and SVGs are ignored.
+        let dir = tmp_proj(&[
+            ("README.md", "![a](https://x/y.png) ![b](icon.svg)"),
+            ("icon.svg", "<svg/>"),
+        ]);
+        assert_eq!(resolve_preview("labshub-unit-none-4", &dir), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
