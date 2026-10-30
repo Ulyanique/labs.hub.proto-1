@@ -1,0 +1,585 @@
+//! Action dispatch (UI intents) and background message handling.
+
+use super::*;
+
+impl App {
+    pub(crate) fn execute(&mut self, a: Action) {
+        match a {
+            Action::CardClicked(id) => self.card_clicked(&id),
+            Action::Run(id) => self.do_run(&id, true),
+            Action::Stop(id) => self.do_stop(&id),
+            Action::Restart(id) => {
+                self.do_stop(&id);
+                self.do_run(&id, false);
+            }
+            Action::OpenBrowser(id) => {
+                if let Some(u) = self.running.get(&id).and_then(|r| r.url()) {
+                    let _ = open::that(&u);
+                }
+            }
+            Action::OpenFolder(id) => {
+                if let Some(p) = self.project(&id).and_then(|p| p.path.clone()) {
+                    let _ = open::that(&p);
+                }
+            }
+            Action::OpenEditor(id) => self.open_editor(&id),
+            Action::OpenUrl(url) => {
+                let _ = open::that(&url);
+            }
+            Action::OpenGitHub(id) => {
+                if let Some(u) = self
+                    .project(&id)
+                    .and_then(|p| p.repo.as_ref())
+                    .map(|r| r.html_url.clone())
+                {
+                    let _ = open::that(&u);
+                }
+            }
+            Action::Clone(id) => self.do_clone(&id, false),
+            Action::Pull(id) => self.do_pull(&id),
+            Action::PullGroup(base) => self.pull_group_behind(&base),
+            Action::Install(id) => self.do_install(&id),
+            Action::LoadBranches(id) => self.load_branches(&id),
+            Action::RefreshBranches(id) => {
+                self.branches.remove(&id);
+                self.branches_loading.remove(&id);
+                self.commits.retain(|(a, _), _| a != &id);
+                self.commits_loading.retain(|(a, _)| a != &id);
+                self.load_branches(&id);
+                if let Some(br) = self.project(&id).and_then(|p| p.branch.clone()) {
+                    self.load_commits(&id, &br);
+                }
+            }
+            Action::LoadCommits(id, branch) => self.load_commits(&id, &branch),
+            Action::SelectHistoryBranch(base, branch) => {
+                self.history_sel = Some((base.clone(), branch.clone()));
+                if let Some(anchor) = self.branch_anchor(&base) {
+                    self.load_commits(&anchor, &branch);
+                }
+            }
+            Action::LoadCloudBranches(base) => self.load_cloud_branches(&base),
+            Action::CloneBranch(id, b) => self.do_clone_branch(&id, &b),
+            Action::OpenCommit(id, c) => self.do_commit_variant(&id, &c),
+            Action::MeasureSize(id) => self.do_measure_size(&id),
+            Action::CleanArtifacts(id) => self.do_clean_artifacts(&id),
+            Action::OpenBranch(id, b) => self.do_open_branch(&id, &b),
+            Action::EnterProject(base) => {
+                self.open_repo = Some(base.clone());
+                if let Some(anchor) = self.branch_anchor(&base) {
+                    self.load_branches(&anchor);
+                    if let Some(br) = self.project(&anchor).and_then(|p| p.branch.clone()) {
+                        self.load_commits(&anchor, &br);
+                    }
+                } else {
+                    self.load_cloud_branches(&base);
+                }
+            }
+            Action::RefreshPreview(id) => self.do_refresh_preview(&id),
+            Action::ToggleLogs(id) => {
+                if self.log_target.as_deref() == Some(id.as_str()) {
+                    self.log_target = None;
+                } else {
+                    self.log_target = Some(id);
+                }
+            }
+            Action::AskDelete(id) => self.confirm_delete = Some(id),
+            Action::TogglePin(base) => self.toggle_pin(&base),
+            Action::ToggleHide(base) => self.toggle_hide(&base),
+            Action::HideFamilySiblings(base) => {
+                let siblings = self.family_siblings(&base);
+                let mut n = 0;
+                for s in siblings {
+                    if !self.cfg.hidden.contains(&s) {
+                        self.cfg.hidden.push(s);
+                        n += 1;
+                    }
+                }
+                if n > 0 {
+                    self.cfg.save();
+                    self.toast(format!("Скрыто других версий: {n}"));
+                }
+            }
+            Action::ComparePick(id) => self.compare_pick(&id),
+            Action::ShowReadme(id) => self.do_show_readme(&id),
+            Action::SetStatus(base, key) => {
+                if key.is_empty() {
+                    self.cfg.statuses.remove(&base);
+                } else {
+                    self.cfg.statuses.insert(base, key.to_string());
+                }
+                self.cfg.save();
+            }
+            Action::RunExtra(id, idx) => self.do_run_extra(&id, idx),
+            Action::EditNote(base) => {
+                let text = self.cfg.notes.get(&base).cloned().unwrap_or_default();
+                self.note_edit = Some((base, text));
+            }
+        }
+    }
+
+    // -- messages from background threads ------------------------------------
+
+    pub(crate) fn handle_msgs(&mut self, ctx: &egui::Context) {
+        while let Ok(m) = self.rx.try_recv() {
+            match m {
+                Msg::Scanned(list) => {
+                    self.merge_scanned(list);
+                    // Re-apply persisted stale-deps flags (scans rebuild
+                    // Project values) and forget ids that are gone.
+                    let stale = self.cfg.stale_deps.clone();
+                    for pr in &mut self.projects {
+                        if stale.contains(&pr.id) {
+                            pr.deps_stale = true;
+                        }
+                    }
+                    let before = self.cfg.stale_deps.len();
+                    let alive: HashSet<String> =
+                        self.projects.iter().map(|pr| pr.id.clone()).collect();
+                    self.cfg.stale_deps.retain(|id| alive.contains(id));
+                    if self.cfg.stale_deps.len() != before {
+                        self.cfg.save();
+                    }
+                    self.measure_missing_sizes();
+                    if !self.resume_done {
+                        self.resume_done = true;
+                        self.resume_servers();
+                    }
+                    if !self.cfg.token.is_empty() {
+                        self.start_sync();
+                    }
+                }
+                Msg::Repos(Ok(fetch)) => match fetch {
+                    crate::github::ReposFetch::Fresh { repos, rate, .. } => {
+                        self.api_rate = rate;
+                        self.last_sync_private = Some(repos.iter().filter(|r| r.private).count());
+                        self.github_names =
+                            Some(repos.iter().map(|r| r.full_name.clone()).collect());
+                        self.merge_repos(repos);
+                        self.maybe_private_hint();
+                    }
+                    crate::github::ReposFetch::NotModified { rate } => {
+                        // The cached list was already merged at startup.
+                        self.api_rate = rate;
+                    }
+                },
+                Msg::Repos(Err(e)) => self.toast(e),
+                Msg::UpdateChecked(res) => {
+                    self.update_checking = false;
+                    match res {
+                        Ok(sha) => {
+                            if crate::self_update::update_available(&sha) {
+                                self.update_status = Some(format!(
+                                    "Доступно обновление: коммит {} (у вас {})",
+                                    crate::self_update::short(&sha),
+                                    crate::self_update::short(crate::self_update::current_commit())
+                                ));
+                                self.update_latest = Some(sha);
+                                if !self.update_hint_shown {
+                                    self.update_hint_shown = true;
+                                    self.toast(
+                                        "Доступно обновление Labs Hub — Настройки → LABS HUB",
+                                    );
+                                }
+                            } else {
+                                self.update_latest = None;
+                                self.update_status = Some(
+                                    if crate::self_update::current_commit() == "unknown" {
+                                        "Текущий коммит неизвестен (сборка без git) — свежесть определить нельзя."
+                                            .to_string()
+                                    } else {
+                                        "Установлена последняя версия.".to_string()
+                                    },
+                                );
+                            }
+                        }
+                        Err(e) => {
+                            self.update_status =
+                                Some(format!("Проверка обновлений: {}", first_line(&e)));
+                        }
+                    }
+                }
+                Msg::UpdateStatus(s) => {
+                    self.update_status = Some(s);
+                }
+                Msg::UpdateBuilt(res) => {
+                    self.update_building = false;
+                    match res {
+                        Ok(built) => match crate::self_update::launch_updater(&built) {
+                            Ok(()) => {
+                                self.update_status =
+                                    Some("Перезапускаюсь в новую версию…".to_string());
+                                self.egui_ctx
+                                    .send_viewport_cmd(egui::ViewportCommand::Close);
+                            }
+                            Err(e) => {
+                                self.update_status = Some(e.clone());
+                                self.toast(format!("Обновление: {}", first_line(&e)));
+                            }
+                        },
+                        Err(e) => {
+                            self.update_status = Some(format!("Обновление не удалось: {e}"));
+                            self.toast("Обновление не удалось — подробности в логах");
+                        }
+                    }
+                }
+                Msg::TokenChecked(res) => {
+                    let was_manual = self.token_checking;
+                    self.token_checking = false;
+                    match res {
+                        Ok(info) => {
+                            self.token_status = Some(info.summary());
+                            self.token_info = Some(info);
+                            self.maybe_private_hint();
+                        }
+                        Err(e) => {
+                            self.token_status = Some(e.clone());
+                            if was_manual {
+                                self.toast(e);
+                            }
+                        }
+                    }
+                }
+                Msg::SyncProgress { done, total } => {
+                    self.sync_progress = Some((done, total));
+                }
+                Msg::SyncDone => {
+                    self.syncing = false;
+                    self.sync_progress = None;
+                    self.last_sync_ok_ts = Some(
+                        std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map(|d| d.as_secs() as i64)
+                            .unwrap_or(0),
+                    );
+                    self.maybe_auto_clean();
+                }
+                Msg::CloneStarted(key) => self.set_state(&key, State::Busy("Клонирование")),
+                Msg::Cloned { key, result } => match result {
+                    Ok(p) => {
+                        let pid = p.id.clone();
+                        let pname = p.name.clone();
+                        self.upsert(p);
+                        self.preview_tried.remove(&pid);
+                        self.do_measure_size(&pid);
+                        let then_run =
+                            self.run_after_clone.remove(&pid) || self.run_after_clone.remove(&key);
+                        if then_run && self.cfg.run_after_install {
+                            self.do_run(&pid, true);
+                        } else if !self.syncing {
+                            self.toast(format!("Скачан: {pname}"));
+                        }
+                        // Cloud branch pick: now that the repo is
+                        // here, prepare the chosen branch as a copy
+                        // (unless the clone already sits on it).
+                        if let Some(br) = self.branch_after_clone.remove(&key) {
+                            let already = self
+                                .project(&pid)
+                                .map(|p| p.branch.as_deref() == Some(br.as_str()))
+                                .unwrap_or(false);
+                            if !already {
+                                self.do_variant(&pid, &br);
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        self.run_after_clone.remove(&key);
+                        self.branch_after_clone.remove(&key);
+                        self.set_state(&key, State::Error(first_line(&e)));
+                        self.toast(format!("Ошибка клонирования: {}", first_line(&e)));
+                    }
+                },
+                Msg::Checked {
+                    id,
+                    updated,
+                    dirty,
+                    branch,
+                    behind,
+                    discarded,
+                    deps_changed,
+                    new_commits,
+                    new_count,
+                } => {
+                    if deps_changed {
+                        self.mark_deps_stale(&id);
+                    }
+                    if updated && new_count > 0 {
+                        self.record_whatsnew(&id, new_commits, new_count);
+                    }
+                    let mut changed_path: Option<PathBuf> = None;
+                    let mut name = String::new();
+                    if let Some(p) = self.project_mut(&id) {
+                        p.dirty = dirty;
+                        p.behind = behind;
+                        if branch.is_some() {
+                            p.branch = branch;
+                        }
+                        if matches!(p.state, State::Busy("Обновление")) {
+                            p.state = State::Idle;
+                        }
+                        if updated {
+                            changed_path = p.path.clone();
+                            name = p.name.clone();
+                        }
+                    }
+                    if updated {
+                        if let Some(path) = changed_path {
+                            let (k, hub) = detect(&path);
+                            if let Some(p) = self.project_mut(&id) {
+                                p.kind = k;
+                                p.hub = hub;
+                            }
+                        }
+                        self.toast(if discarded {
+                            format!("Обновлён с GitHub, локальные изменения сброшены: {name}")
+                        } else {
+                            format!("Обновлён: {name}")
+                        });
+                    }
+                }
+                Msg::Installed { id, result } => match result {
+                    Ok(()) => {
+                        self.installed_once.insert(id.clone());
+                        self.failed_runs.remove(&id);
+                        self.clear_deps_stale(&id);
+                        self.set_state(&id, State::Idle);
+                        let logs = self.log_buf(&id);
+                        push_log(&logs, "[labshub] Зависимости установлены".to_string());
+                        if self.run_after_install.remove(&id) {
+                            let open = self.open_when_ready.contains(&id);
+                            self.do_run(&id, open);
+                        }
+                    }
+                    Err(e) => {
+                        self.run_after_install.remove(&id);
+                        self.failed_runs.insert(id.clone());
+                        self.set_state(&id, State::Error("Ошибка установки зависимостей".into()));
+                        let logs = self.log_buf(&id);
+                        push_log(&logs, format!("[labshub] Ошибка установки: {e}"));
+                        self.log_target = Some(id);
+                    }
+                },
+                Msg::CommandDone { id, label, result } => match result {
+                    Ok(()) => {
+                        self.set_state(&id, State::Idle);
+                        let logs = self.log_buf(&id);
+                        push_log(&logs, format!("[labshub] Команда «{label}» завершена"));
+                        self.toast(format!("Команда «{label}» завершена"));
+                    }
+                    Err(e) => {
+                        self.failed_runs.insert(id.clone());
+                        self.set_state(&id, State::Error(format!("Команда «{label}» упала")));
+                        let logs = self.log_buf(&id);
+                        push_log(&logs, format!("[labshub] Команда «{label}»: {e}"));
+                        self.log_target = Some(id);
+                    }
+                },
+                Msg::Branches { id, branches, gone } => {
+                    self.branches_loading.remove(&id);
+                    self.branches.insert(id.clone(), branches);
+                    self.gone.insert(id, gone);
+                }
+                Msg::Commits {
+                    id,
+                    branch,
+                    commits,
+                } => {
+                    self.commits_loading.remove(&(id.clone(), branch.clone()));
+                    self.commits.insert((id, branch), commits);
+                }
+                Msg::CloudBranches { base, result } => {
+                    self.cloud_branches_loading.remove(&base);
+                    self.cloud_branches.insert(base, result);
+                }
+                Msg::CacheSizes(v) => {
+                    self.cache_sizes = v;
+                }
+                Msg::DirSize { id, bytes } => {
+                    self.measuring.remove(&id);
+                    self.sizes_fresh.insert(id.clone());
+                    self.dir_sizes.insert(id, bytes);
+                    self.sizes_dirty = true;
+                }
+                Msg::ArtifactsCleaned { id, freed, names } => {
+                    self.installed_once.remove(&id);
+                    self.dir_sizes.remove(&id);
+                    self.sizes_fresh.remove(&id);
+                    self.sizes_dirty = true;
+                    if let Some((left, total)) = &mut self.bulk_clean {
+                        *total += freed;
+                        *left = left.saturating_sub(1);
+                        if *left == 0 {
+                            let total = *total;
+                            self.bulk_clean = None;
+                            self.toast(format!(
+                                "Артефакты очищены везде: освобождено {}",
+                                crate::util::human_size(total)
+                            ));
+                        }
+                    } else if names.is_empty() {
+                        self.toast("Артефактов не найдено");
+                    } else {
+                        self.toast(format!(
+                            "Очищено {}: {}",
+                            crate::util::human_size(freed),
+                            names.join(", ")
+                        ));
+                    }
+                }
+                Msg::VariantCreated { source, result } => {
+                    if let Some(p) = self.project_mut(&source) {
+                        if matches!(p.state, State::Busy(_)) {
+                            p.state = State::Idle;
+                        }
+                    }
+                    match result {
+                        Ok(p) => {
+                            let nid = p.id.clone();
+                            let n = p.name.clone();
+                            self.upsert(p);
+                            self.toast(format!("Создан вариант: {n}"));
+                            // Installing a copy must not surprise
+                            // anyone with a starting server: auto-run
+                            // only when the user opted in (Settings).
+                            if self.cfg.run_after_install {
+                                let open = self.cfg.open_browser_on_run;
+                                self.do_run(&nid, open);
+                            }
+                        }
+                        Err(e) => {
+                            self.toast(format!("Не удалось создать вариант: {}", first_line(&e)))
+                        }
+                    }
+                }
+                Msg::Deleted { id, result } => match result {
+                    Ok(()) => {
+                        self.running.remove(&id);
+                        self.logs.remove(&id);
+                        self.dir_sizes.remove(&id);
+                        self.previews.remove(&id);
+                        self.preview_tried.remove(&id);
+                        if self.project(&id).map(|p| p.repo.is_some()).unwrap_or(false) {
+                            if let Some(p) = self.project_mut(&id) {
+                                p.path = None;
+                                p.state = State::Idle;
+                                p.dirty = false;
+                                p.preview_path = None;
+                            }
+                        } else {
+                            self.projects.retain(|p| p.id != id);
+                        }
+                        if self.log_target.as_deref() == Some(id.as_str()) {
+                            self.log_target = None;
+                        }
+                        self.persist_running();
+                        self.sort_projects();
+                        if self.pending_reclone.as_deref() == Some(id.as_str()) {
+                            self.pending_reclone = None;
+                            self.do_clone(&id, false);
+                        }
+                        if let Some((left, total)) = &mut self.bulk_delete {
+                            *left = left.saturating_sub(1);
+                            if *left == 0 {
+                                let total = *total;
+                                self.bulk_delete = None;
+                                self.toast(format!("Удалено копий: {total}"));
+                            }
+                        } else {
+                            self.toast("Локальная копия удалена");
+                        }
+                    }
+                    Err(e) => {
+                        if let Some((left, _)) = &mut self.bulk_delete {
+                            *left = left.saturating_sub(1);
+                            if *left == 0 {
+                                self.bulk_delete = None;
+                            }
+                        }
+                        self.set_state(&id, State::Idle);
+                        self.toast(format!("Не удалось удалить: {}", first_line(&e)));
+                    }
+                },
+                Msg::PreviewReady { id, path } => {
+                    if let Some(p) = self.project_mut(&id) {
+                        p.preview_path = Some(path.clone());
+                    }
+                    self.preview_tried.remove(&id);
+                    self.previews.remove(&id);
+                    if let Some(tex) = load_texture(ctx, &id, &path) {
+                        self.previews.insert(id, tex);
+                    }
+                }
+                Msg::UrlDetected { id, url } => self.on_url_ready(&id, &url),
+                Msg::Exited {
+                    id,
+                    code,
+                    requested,
+                } => {
+                    let ran = self.running.remove(&id);
+                    let was_tracked = ran.is_some();
+                    if was_tracked {
+                        self.persist_running();
+                    }
+                    self.open_when_ready.remove(&id);
+                    if was_tracked {
+                        if requested || code == Some(0) {
+                            self.failed_runs.remove(&id);
+                            self.set_state(&id, State::Idle);
+                        } else {
+                            self.failed_runs.insert(id.clone());
+                            self.set_state(
+                                &id,
+                                State::Error("Процесс завершился с ошибкой".into()),
+                            );
+                            let logs = self.log_buf(&id);
+                            push_log(
+                                &logs,
+                                format!("[labshub] Процесс завершился (код {code:?})"),
+                            );
+                            let exited_fast = ran
+                                .map(|r| r.started_at.elapsed() < Duration::from_secs(10))
+                                .unwrap_or(false);
+                            if exited_fast {
+                                push_log(
+                                    &logs,
+                                    "[labshub] Процесс завершился почти сразу. Возможно, это CLI-утилита (нужны аргументы) или нужна своя команда запуска — создайте hub.json в корне проекта: {\"run\": \"...\"}".to_string(),
+                                );
+                            }
+                            self.log_target = Some(id.clone());
+                        }
+                        self.sort_projects();
+                    }
+                }
+                Msg::ReadmeReady { id, result } => {
+                    if let Some((cur, _, state)) = &mut self.readme {
+                        if *cur == id {
+                            *state = Some(result);
+                        }
+                    }
+                }
+                Msg::DiffTextReady { a, b, path, result } => {
+                    if self.compare_pair.as_ref() == Some(&(a, b)) {
+                        if let Some((cur, state)) = &mut self.compare_file {
+                            if *cur == path {
+                                *state = Some(result);
+                            }
+                        }
+                    }
+                }
+                Msg::DiffReady { a, b, result } => {
+                    if self.compare_pair.as_ref() == Some(&(a, b)) {
+                        self.compare_lines = Some(result);
+                    }
+                }
+                Msg::CloudPreviewBatchDone => {
+                    self.cloud_preview_busy = false;
+                    self.pump_cloud_previews();
+                }
+                Msg::DiagReady(tools) => {
+                    self.diag = Some(tools);
+                    self.diag_busy = false;
+                }
+                Msg::Toast(t) => self.toast(t),
+            }
+        }
+    }
+}

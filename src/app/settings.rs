@@ -1,0 +1,596 @@
+//! The Settings window.
+
+use super::*;
+
+impl App {
+    pub(crate) fn settings_window(&mut self, ctx: &egui::Context) {
+        if !self.settings_open {
+            return;
+        }
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.settings_open = false;
+            return;
+        }
+        let mut save = false;
+        let mut cancel = false;
+        let mut browse = false;
+        let mut create_token = false;
+        let mut check_token_click = false;
+        let mut check_update_click = false;
+        let mut do_update_click = false;
+        let mut clean_caches_click = false;
+        let mut diag_click = false;
+        let mut diag_open_base: Option<String> = None;
+        let mut diag_delete: Option<String> = None;
+        let mut diag_reclone: Option<String> = None;
+        let mut export_click = false;
+        let mut import_click = false;
+        let mut diag_copy_click = false;
+
+        // A centered Area, not egui::Window: an Area always hugs its
+        // content, while a Window remembers a rect in egui memory —
+        // users kept seeing this dialog stretched full-height.
+        let screen = ctx.screen_rect();
+        ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Middle,
+            egui::Id::new("settings_dim"),
+        ))
+        .rect_filled(
+            screen,
+            Rounding::same(0.0),
+            Color32::from_rgba_unmultiplied(0, 0, 0, 130),
+        );
+        egui::Area::new(egui::Id::new("settings"))
+            .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+            .order(egui::Order::Foreground)
+            .show(ctx, |ui| {
+                egui::Frame::window(&ctx.style()).show(ui, |ui| {
+                    ui.set_min_width(dialog_w(ctx, 552.0));
+                    ui.set_max_width(dialog_w(ctx, 552.0));
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("Настройки").size(14.0).strong().color(C_TEXT));
+                        ui.with_layout(
+                            egui::Layout::right_to_left(egui::Align::Center),
+                            |ui| {
+                                if ui.button("×").clicked() {
+                                    cancel = true;
+                                }
+                            },
+                        );
+                    });
+                    ui.add_space(2.0);
+                    egui::ScrollArea::vertical()
+                        .id_salt("settings_body")
+                        .max_height((screen.height() - 235.0).max(240.0))
+                        .show(ui, |ui| {
+                            ui.set_min_width((dialog_w(ctx, 552.0) - 16.0).max(200.0));
+                            ui.add_space(4.0);
+                ui.label(RichText::new("GITHUB").size(11.0).strong().color(C_DIM));
+                ui.horizontal(|ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.draft.token)
+                            .password(!self.show_token)
+                            .hint_text("Personal Access Token")
+                            .desired_width(390.0),
+                    );
+                    if ui
+                        .button(if self.show_token { "Скрыть" } else { "Показать" })
+                        .clicked()
+                    {
+                        self.show_token = !self.show_token;
+                    }
+                });
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new("Нужен доступ к приватным репозиториям: classic со scope «repo» или fine-grained (All repositories + Contents: Read). Хранится локально: ~/.labshub/config.json")
+                            .size(11.5)
+                            .color(C_DIM),
+                    );
+                });
+                ui.horizontal(|ui| {
+                    if ui
+                        .button(RichText::new("Создать токен").size(11.5).color(C_BLUE))
+                        .clicked()
+                    {
+                        create_token = true;
+                    }
+                    if ui
+                        .add_enabled(
+                            !self.token_checking,
+                            egui::Button::new(RichText::new("Проверить").size(11.5)),
+                        )
+                        .clicked()
+                    {
+                        check_token_click = true;
+                    }
+                });
+                if let Some(status) = &self.token_status {
+                    ui.label(RichText::new(status).size(11.5).color(C_DIM));
+                }
+
+                ui.add_space(8.0);
+                ui.separator();
+                ui.add_space(8.0);
+                ui.label(RichText::new("ПРОЕКТЫ").size(11.0).strong().color(C_DIM));
+                ui.horizontal(|ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.draft.projects_dir)
+                            .hint_text("Папка проектов")
+                            .desired_width(390.0),
+                    );
+                    if ui.button("Обзор…").clicked() {
+                        browse = true;
+                    }
+                });
+                ui.horizontal(|ui| {
+                    ui.label("Только репозитории, где в имени есть:");
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.draft.repo_filter)
+                            .hint_text("( пусто — все )")
+                            .desired_width(170.0),
+                    );
+                });
+                ui.checkbox(
+                    &mut self.draft.auto_clone,
+                    "Автоматически клонировать новые репозитории",
+                );
+                ui.checkbox(
+                    &mut self.draft.force_sync,
+                    "Обновлять копии до состояния GitHub, сбрасывая локальные изменения",
+                );
+                ui.label(
+                    RichText::new(
+                        "Labs Hub — для просмотра и запуска: при обновлении копия приводится точно к GitHub (git reset --hard). Правки, сделанные прямо в папках копий, будут затёрты — редактируйте через GitHub Desktop/CLI и пушьте. Неотслеживаемые git файлы и копии-откаты на коммит не трогаются. Выключено = осторожный режим: грязные копии пропускаются.",
+                    )
+                    .size(11.5)
+                    .color(C_DIM),
+                );
+                ui.checkbox(
+                    &mut self.draft.auto_update,
+                    "Автоматически обновлять все установленные копии до последних версий",
+                );
+                ui.label(
+                    RichText::new(
+                        "Включено: при каждой синхронизации (интервал — ниже) хаб сам приводит все локальные копии к состоянию GitHub. Выключено: синхронизация только проверяет и обновляет бейджи «↓N», а сами обновления применяются вручную — кликом по бейджу или по счётчику «↓ Обновления».",
+                    )
+                    .size(11.5)
+                    .color(C_DIM),
+                );
+                ui.checkbox(
+                    &mut self.draft.auto_clean_artifacts,
+                    "Автоочистка артефактов у давно не запускавшихся копий",
+                );
+                ui.label(
+                    RichText::new(
+                        "После первой синхронизации в запуске хаб сам удалит node_modules, target и dist у копий, которые не запускали больше 90 дней, и покажет одним уведомлением, сколько места освободилось.",
+                    )
+                    .size(11.5)
+                    .color(C_DIM),
+                );
+                ui.checkbox(
+                    &mut self.draft.partial_clone,
+                    "Быстрые частичные клоны (git clone --filter=blob:none)",
+                );
+                ui.label(
+                    RichText::new(
+                        "Скачивание больших репозиториев заметно быстрее и легче по диску: содержимое файлов докачивается по мере надобности. Минус: откат на старые коммиты и сравнение копий в таких клонах потребуют сеть.",
+                    )
+                    .size(11.5)
+                    .color(C_DIM),
+                );
+
+                ui.add_space(8.0);
+                ui.separator();
+                ui.add_space(8.0);
+                ui.label(RichText::new("ЗАПУСК").size(11.0).strong().color(C_DIM));
+                ui.horizontal(|ui| {
+                    ui.label("Автообновление каждые");
+                    ui.add(
+                        egui::DragValue::new(&mut self.draft.update_interval_min)
+                            .range(0..=240)
+                            .speed(0.2),
+                    );
+                    ui.label("мин  (0 — выключено)");
+                });
+                ui.horizontal(|ui| {
+                    ui.label("Выделять порты начиная с");
+                    ui.add(
+                        egui::DragValue::new(&mut self.draft.base_port)
+                            .range(1024..=60000)
+                            .speed(1.0),
+                    );
+                });
+                ui.horizontal(|ui| {
+                    ui.label("Пакетный менеджер (Node):");
+                    egui::ComboBox::from_id_salt("pm_combo")
+                        .selected_text(self.draft.package_manager.clone())
+                        .show_ui(ui, |ui| {
+                            for pm in ["auto", "pnpm", "npm", "yarn", "bun"] {
+                                ui.selectable_value(
+                                    &mut self.draft.package_manager,
+                                    pm.to_string(),
+                                    pm,
+                                );
+                            }
+                        });
+                });
+                ui.checkbox(
+                    &mut self.draft.open_browser_on_run,
+                    "Открывать браузер при запуске проекта",
+                );
+                ui.checkbox(
+                    &mut self.draft.resume_running,
+                    "Перезапускать серверы после перезапуска Labs Hub (вкл. самообновление)",
+                );
+                ui.checkbox(
+                    &mut self.draft.run_after_install,
+                    "Запускать сразу после установки копии ветки/коммита (по умолчанию — только установка)",
+                );
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new(
+                        "Общие хранилки зависимостей (pnpm store, кэши npm и pip) лежат в ~/.labshub/shared и переиспользуются всеми проектами.",
+                    )
+                    .size(11.5)
+                    .color(C_DIM),
+                );
+                for (label, bytes) in &self.cache_sizes {
+                    ui.label(
+                        RichText::new(format!("• {label}: {}", crate::util::human_size(*bytes)))
+                            .size(11.5)
+                            .color(C_DIM),
+                    );
+                }
+                if !self.cache_sizes.is_empty()
+                    && ui
+                        .button(RichText::new("Очистить кэши").size(11.5))
+                        .on_hover_text("Удалить скачанные пакеты и кэш превью. Проекты не пострадают (pnpm-ссылки сохранят файлы), при надобности всё скачается заново")
+                        .clicked()
+                {
+                    clean_caches_click = true;
+                }
+
+                ui.add_space(8.0);
+                ui.separator();
+                ui.add_space(8.0);
+                ui.label(RichText::new("ДИАГНОСТИКА").size(11.0).strong().color(C_DIM));
+                ui.horizontal(|ui| {
+                    if ui
+                        .button(
+                            RichText::new(if self.diag_busy {
+                                "Проверяю…"
+                            } else {
+                                "Проверить окружение"
+                            })
+                            .size(11.5),
+                        )
+                        .on_hover_text("Найти на этой машине git, node, npm, python, cargo и PowerShell и показать их версии. Если инструмента нет, проекты на нём запускаться не будут")
+                        .clicked()
+                    {
+                        diag_click = true;
+                    }
+                    if ui
+                        .button(RichText::new("Скопировать отчёт").size(11.5))
+                        .on_hover_text("Версия хаба, ОС, папка проектов, токен и найденные инструменты одним текстом — удобно прислать при сообщении об ошибке")
+                        .clicked()
+                    {
+                        diag_copy_click = true;
+                    }
+                });
+                ui.horizontal(|ui| {
+                    if ui
+                        .button(RichText::new("Экспорт разметки…").size(11.5))
+                        .on_hover_text("Сохранить в файл всё, что вы разметили руками: скрытые, закреплённые, статусы и заметки (по именам репозиториев)")
+                        .clicked()
+                    {
+                        export_click = true;
+                    }
+                    if ui
+                        .button(RichText::new("Импорт разметки…").size(11.5))
+                        .on_hover_text("Подмешать разметку из ранее экспортированного файла: списки объединятся, статусы и заметки по совпадающим именам перезапишутся")
+                        .clicked()
+                    {
+                        import_click = true;
+                    }
+                });
+                match &self.diag {
+                    Some(tools) => {
+                        for tool in tools {
+                            let (mark, color) = match &tool.version {
+                                Some(v) => (format!("✓ {v}"), C_GREEN),
+                                None => ("✗ не найден в PATH".to_string(), C_RED),
+                            };
+                            ui.label(
+                                RichText::new(format!("• {} — {}", tool.name, mark))
+                                    .size(11.5)
+                                    .color(color),
+                            );
+                        }
+                    }
+                    None => {
+                        ui.label(
+                            RichText::new("Окружение ещё не проверялось в этом запуске.")
+                                .size(11.5)
+                                .color(C_DIM),
+                        );
+                    }
+                }
+                // Collection health: copies whose GitHub repo is gone
+                // or whose git metadata looks empty/damaged.
+                let mut problems: Vec<(String, String, &'static str)> = Vec::new();
+                for p in &self.projects {
+                    if !p.is_local() {
+                        continue;
+                    }
+                    if self.missing_on_github(p) {
+                        problems.push((
+                            base_of_project(p),
+                            p.id.clone(),
+                            "репозиторий не найден на GitHub (удалён, переименован или токен потерял доступ)",
+                        ));
+                    } else if p.git_broken {
+                        problems.push((
+                            base_of_project(p),
+                            p.id.clone(),
+                            "git пустой или повреждён (нет HEAD)",
+                        ));
+                    }
+                }
+                if !problems.is_empty() {
+                    ui.add_space(4.0);
+                    ui.label(
+                        RichText::new(format!("Проблемы с копиями ({})", problems.len()))
+                            .size(11.5)
+                            .color(C_AMBER),
+                    );
+                    for (base, id, what) in problems.iter().take(10) {
+                        ui.horizontal(|ui| {
+                            if ui.button(RichText::new(id.as_str()).size(11.5)).clicked() {
+                                diag_open_base = Some(base.clone());
+                            }
+                            ui.label(RichText::new(*what).size(11.0).color(C_DIM));
+                            let can_reclone = self.project(id).is_some_and(|p| {
+                                p.git_broken && p.repo.is_some() && p.variant_of.is_none()
+                            });
+                            if can_reclone
+                                && ui
+                                    .button(RichText::new("Скачать заново").size(11.0))
+                                    .on_hover_text("Удалить повреждённую копию и склонировать репозиторий заново в ту же папку (потребуется подтверждение удаления)")
+                                    .clicked()
+                            {
+                                diag_reclone = Some(id.clone());
+                            }
+                            if ui
+                                .button(RichText::new("Удалить копию").size(11.0))
+                                .on_hover_text("Удалить локальную копию с диска (репозиторий на GitHub не трогается; потребуется подтверждение)")
+                                .clicked()
+                            {
+                                diag_delete = Some(id.clone());
+                            }
+                        });
+                    }
+                    if problems.len() > 10 {
+                        ui.label(
+                            RichText::new(format!("…и ещё {}", problems.len() - 10))
+                                .size(11.5)
+                                .color(C_DIM),
+                        );
+                    }
+                }
+
+                ui.add_space(8.0);
+                ui.separator();
+                ui.add_space(8.0);
+                ui.label(RichText::new("LABS HUB").size(11.0).strong().color(C_DIM));
+                ui.label(
+                    RichText::new(format!(
+                        "Версия {} · коммит {} · ветка {}",
+                        env!("CARGO_PKG_VERSION"),
+                        crate::self_update::short(crate::self_update::current_commit()),
+                        crate::self_update::current_branch().unwrap_or("—")
+                    ))
+                    .size(11.5)
+                    .color(C_DIM),
+                );
+                ui.horizontal(|ui| {
+                    if ui
+                        .add_enabled(
+                            !self.update_checking,
+                            egui::Button::new(RichText::new("Проверить обновления").size(11.5)),
+                        )
+                        .clicked()
+                    {
+                        check_update_click = true;
+                    }
+                    if self.update_latest.is_some()
+                        && ui
+                            .button(
+                                RichText::new("Обновить и перезапустить")
+                                    .size(11.5)
+                                    .color(C_BLUE),
+                            )
+                            .clicked()
+                    {
+                        do_update_click = true;
+                    }
+                });
+                if let Some(status) = &self.update_status {
+                    ui.label(RichText::new(status).size(11.5).color(C_DIM));
+                }
+
+                ui.add_space(4.0);
+                        });
+                    // Pinned footer: Save/Cancel stay visible under the
+                    // scrollable body instead of hiding at its very end.
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        ui.with_layout(
+                            egui::Layout::right_to_left(egui::Align::Center),
+                            |ui| {
+                                if ui.button("  Сохранить  ").clicked() {
+                                    save = true;
+                                }
+                                if ui.button("Отмена").clicked() {
+                                    cancel = true;
+                                }
+                            },
+                        );
+                    });
+                });
+            });
+        if browse {
+            let start = if self.draft.projects_dir.trim().is_empty() {
+                Config::default().projects_dir
+            } else {
+                self.draft.projects_dir.clone()
+            };
+            if let Some(p) = rfd::FileDialog::new()
+                .set_title("Папка проектов")
+                .set_directory(Path::new(&start))
+                .pick_folder()
+            {
+                self.draft.projects_dir = p.to_string_lossy().to_string();
+            }
+            self.settings_open = true;
+        }
+        if create_token {
+            let _ = open::that(
+                "https://github.com/settings/tokens/new?scopes=repo&description=LabsHub",
+            );
+        }
+        if check_token_click {
+            self.start_token_check();
+        }
+        if check_update_click {
+            self.start_update_check();
+        }
+        if do_update_click {
+            self.start_self_update();
+        }
+        if let Some(base) = diag_open_base {
+            self.open_repo = Some(base);
+            self.settings_open = false;
+        }
+        if let Some(id) = diag_delete {
+            self.confirm_delete = Some(id);
+            self.settings_open = false;
+        }
+        if let Some(id) = diag_reclone {
+            // Delete first (with the usual confirmation), then the
+            // Deleted handler re-clones into the same folder.
+            self.pending_reclone = Some(id.clone());
+            self.confirm_delete = Some(id);
+            self.settings_open = false;
+        }
+        if export_click {
+            if let Some(path) = rfd::FileDialog::new()
+                .set_title("Экспорт разметки Labs Hub")
+                .set_file_name("labshub-curation.json")
+                .add_filter("JSON", &["json"])
+                .save_file()
+            {
+                match serde_json::to_string_pretty(&self.cfg.export_curation())
+                    .map_err(|e| e.to_string())
+                    .and_then(|text| std::fs::write(&path, text).map_err(|e| e.to_string()))
+                {
+                    Ok(()) => self.toast("Разметка экспортирована"),
+                    Err(e) => self.toast(format!("Не удалось записать файл разметки: {e}")),
+                }
+            }
+            self.settings_open = true;
+        }
+        if import_click {
+            if let Some(path) = rfd::FileDialog::new()
+                .set_title("Импорт разметки Labs Hub")
+                .add_filter("JSON", &["json"])
+                .pick_file()
+            {
+                match std::fs::read_to_string(&path)
+                    .ok()
+                    .and_then(|text| serde_json::from_str::<crate::config::Curation>(&text).ok())
+                {
+                    Some(c) => {
+                        let (h, pi, s, n) = self.cfg.import_curation(c);
+                        self.cfg.save();
+                        // The open Settings draft holds a pre-import
+                        // snapshot; refresh it so Save can't undo this.
+                        self.draft = self.cfg.clone();
+                        self.toast(format!(
+                            "Импортировано: скрытых +{h}, закреплённых +{pi}, статусов {s}, заметок {n}"
+                        ));
+                    }
+                    None => self.toast("Не удалось прочитать файл разметки"),
+                }
+            }
+            self.settings_open = true;
+        }
+        if diag_click && !self.diag_busy {
+            self.diag_busy = true;
+            self.spawn(move |tx, ctx| {
+                send(&tx, &ctx, Msg::DiagReady(crate::util::detect_tools()));
+            });
+        }
+        if diag_copy_click {
+            let mut out = format!(
+                "Labs Hub {} · коммит {} · ветка {}\nОС: {} ({})\nПапка проектов: {}\n",
+                env!("CARGO_PKG_VERSION"),
+                crate::self_update::short(crate::self_update::current_commit()),
+                crate::self_update::current_branch().unwrap_or("—"),
+                std::env::consts::OS,
+                std::env::consts::ARCH,
+                self.cfg.projects_dir,
+            );
+            out.push_str(&match (&self.cfg.token, &self.token_info) {
+                (t, _) if t.is_empty() => "Токен GitHub: не задан\n".to_string(),
+                (_, Some(info)) => format!("Токен GitHub: задан (аккаунт {})\n", info.login),
+                _ => "Токен GitHub: задан\n".to_string(),
+            });
+            if let Some((rem, lim)) = self.api_rate {
+                out.push_str(&format!("GitHub API: осталось {rem} из {lim} запросов\n"));
+            }
+            match &self.diag {
+                Some(tools) => {
+                    for tool in tools {
+                        out.push_str(&format!(
+                            "{}: {}\n",
+                            tool.name,
+                            tool.version.as_deref().unwrap_or("не найден в PATH")
+                        ));
+                    }
+                }
+                None => out.push_str("Окружение: не проверялось\n"),
+            }
+            let problems = self
+                .projects
+                .iter()
+                .filter(|p| p.is_local() && (self.missing_on_github(p) || p.git_broken))
+                .count();
+            out.push_str(&format!("Проблемных копий: {problems}\n"));
+            ctx.copy_text(out);
+            self.toast("Отчёт скопирован в буфер обмена");
+        }
+        if clean_caches_click {
+            self.clean_caches();
+        }
+        if cancel {
+            self.settings_open = false;
+        }
+        if save {
+            let old_dir = self.cfg.projects_dir.clone();
+            let old_token = self.cfg.token.clone();
+            self.cfg = self.draft.clone();
+            self.cfg.save();
+            self.persist_running();
+            self.settings_open = false;
+            let _ = std::fs::create_dir_all(self.cfg.projects_path());
+            if old_dir != self.cfg.projects_dir {
+                self.projects.retain(|p| p.path.is_none());
+                self.branches.clear();
+                self.start_scan();
+            } else if old_token != self.cfg.token {
+                self.start_sync();
+            }
+            self.toast("Настройки сохранены");
+        }
+    }
+}

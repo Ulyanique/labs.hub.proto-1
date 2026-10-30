@@ -1,0 +1,278 @@
+//! Running projects: installs, servers, extra hub.json commands.
+
+use super::*;
+
+impl App {
+    pub(crate) fn do_run(&mut self, id: &str, open_browser: bool) {
+        if self.running.contains_key(id) {
+            return;
+        }
+        if matches!(self.project(id).map(|p| &p.state), Some(State::Busy(_))) {
+            return;
+        }
+        let snap = self
+            .project(id)
+            .map(|p| (p.path.clone(), p.hub.port, p.name.clone()));
+        let (path_opt, hub_port, name) = match snap {
+            Some(s) => s,
+            None => return,
+        };
+        let path = match path_opt {
+            Some(p) => p,
+            None => {
+                self.do_clone(id, true);
+                return;
+            }
+        };
+        if open_browser {
+            self.open_when_ready.insert(id.to_string());
+        }
+        let now_ts = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        self.cfg.recent_runs.insert(id.to_string(), now_ts);
+        self.cfg.save();
+        let used: HashSet<u16> = self.running.values().map(|r| r.port).collect();
+        let port = match hub_port.or_else(|| free_port(self.cfg.base_port, &used)) {
+            Some(p) => p,
+            None => {
+                self.toast("Нет свободных портов");
+                return;
+            }
+        };
+        let plans = match self
+            .project(id)
+            .map(|p| build_plans(p, &self.cfg, &shared_dir(), port))
+        {
+            Some(Ok(pl)) => pl,
+            Some(Err(e)) => {
+                self.toast(format!("{name}: {e}"));
+                let logs = self.log_buf(id);
+                push_log(
+                    &logs,
+                    format!("[labshub] Не удалось подготовить запуск: {e}"),
+                );
+                self.failed_runs.insert(id.to_string());
+                self.set_state(id, State::Error(e));
+                return;
+            }
+            None => return,
+        };
+        let need_install = match (&plans.install, plans.auto) {
+            (Some(_), InstallAuto::IfModulesMissing) => !path.join("node_modules").exists(),
+            (Some(_), InstallAuto::OncePerSession) => !self.installed_once.contains(id),
+            _ => false,
+        };
+        // A sync moved a lockfile/manifest: installed dependencies no
+        // longer match the code — reinstall before this run. Without
+        // an install step (cargo/go rebuild on their own) the run
+        // itself consumes the flag.
+        let stale = self.project(id).is_some_and(|p| p.deps_stale);
+        let need_install = need_install || (stale && plans.install.is_some());
+        if stale && plans.install.is_none() {
+            self.clear_deps_stale(id);
+        }
+        if need_install {
+            if let Some(spec) = plans.install.clone() {
+                self.run_after_install.insert(id.to_string());
+                self.start_install(id, spec, path);
+                return;
+            }
+        }
+        self.spawn_project_server(id, plans.server, plans.env, path, port);
+    }
+
+    pub(crate) fn start_install(&mut self, id: &str, spec: CmdSpec, path: PathBuf) {
+        self.set_state(id, State::Busy("Установка"));
+        let logs = self.log_buf(id);
+        push_log(&logs, "[labshub] Установка зависимостей…".to_string());
+        let id2 = id.to_string();
+        self.spawn(move |tx, ctx| {
+            let result = run_captured(&spec, &path, &logs, &[]);
+            send(&tx, &ctx, Msg::Installed { id: id2, result });
+        });
+    }
+
+    /// Run one extra hub.json command (build/test/lint…) with live
+    /// logs, mirroring installs. Refuses while the copy is busy.
+    pub(crate) fn do_run_extra(&mut self, id: &str, idx: usize) {
+        let Some(p) = self.project(id) else { return };
+        if matches!(p.state, State::Busy(_)) {
+            self.toast("Копия занята другой операцией");
+            return;
+        }
+        let Some(path) = p.path.clone() else { return };
+        let Some(cmd) = p
+            .hub
+            .commands
+            .get(idx)
+            .filter(|c| !c.run.trim().is_empty())
+            .cloned()
+        else {
+            return;
+        };
+        let env: Vec<(String, String)> = p
+            .hub
+            .env
+            .as_ref()
+            .map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
+            .unwrap_or_default();
+        let label = if cmd.name.trim().is_empty() {
+            cmd.run.clone()
+        } else {
+            cmd.name.clone()
+        };
+        let spec = CmdSpec::Shell(cmd.run.clone());
+        self.log_target = Some(id.to_string());
+        self.set_state(id, State::Busy("Команда"));
+        let logs = self.log_buf(id);
+        push_log(&logs, format!("[labshub] Команда «{label}»: {}", cmd.run));
+        let id2 = id.to_string();
+        self.spawn(move |tx, ctx| {
+            let result = run_captured(&spec, &path, &logs, &env);
+            send(
+                &tx,
+                &ctx,
+                Msg::CommandDone {
+                    id: id2,
+                    label,
+                    result,
+                },
+            );
+        });
+    }
+
+    pub(crate) fn do_install(&mut self, id: &str) {
+        let path = match self.project(id).and_then(|p| p.path.clone()) {
+            Some(p) => p,
+            None => return,
+        };
+        let plans = match self
+            .project(id)
+            .map(|p| build_plans(p, &self.cfg, &shared_dir(), self.cfg.base_port))
+        {
+            Some(Ok(pl)) => pl,
+            Some(Err(e)) => {
+                self.toast(e);
+                return;
+            }
+            None => return,
+        };
+        match plans.install {
+            Some(spec) => {
+                self.log_target = Some(id.to_string());
+                self.start_install(id, spec, path);
+            }
+            None => self.toast("Для этого проекта установка не требуется"),
+        }
+    }
+
+    pub(crate) fn spawn_project_server(
+        &mut self,
+        id: &str,
+        plan: ServerPlan,
+        env: Vec<(String, String)>,
+        path: PathBuf,
+        port: u16,
+    ) {
+        let logs = self.log_buf(id);
+        match spawn_server(
+            id,
+            &plan,
+            &env,
+            &path,
+            port,
+            logs,
+            self.tx.clone(),
+            self.egui_ctx.clone(),
+        ) {
+            Ok(r) => {
+                let url_now = r.url();
+                self.running.insert(id.to_string(), r);
+                self.failed_runs.remove(id);
+                self.persist_running();
+                self.set_state(id, State::Idle);
+                self.sort_projects();
+                if let Some(u) = url_now {
+                    self.on_url_ready(id, &u);
+                }
+            }
+            Err(e) => {
+                self.toast(e.clone());
+                let logs = self.log_buf(id);
+                push_log(&logs, format!("[labshub] {e}"));
+                self.failed_runs.insert(id.to_string());
+                self.set_state(id, State::Error(e));
+            }
+        }
+    }
+
+    pub(crate) fn do_stop(&mut self, id: &str) {
+        self.open_when_ready.remove(id);
+        if let Some(r) = self.running.remove(id) {
+            r.stop();
+            self.set_state(id, State::Idle);
+            self.persist_running();
+            self.sort_projects();
+        }
+    }
+
+    pub(crate) fn on_url_ready(&mut self, id: &str, url: &str) {
+        if !self.running.contains_key(id) {
+            return;
+        }
+        if self.open_when_ready.remove(id) && self.cfg.open_browser_on_run {
+            let suffix = self
+                .project(id)
+                .and_then(|p| p.hub.path.clone())
+                .unwrap_or_default();
+            let full = format!("{}{}", url.trim_end_matches('/'), suffix);
+            let _ = open::that(&full);
+        }
+        let has_own = self
+            .project(id)
+            .and_then(|p| p.path.as_ref())
+            .map(|p| has_own_preview(p))
+            .unwrap_or(false);
+        if !has_own {
+            self.capture_preview(id, url.to_string());
+        }
+    }
+
+    pub(crate) fn persist_running(&mut self) {
+        let mut ids: Vec<String> = self.running.keys().cloned().collect();
+        ids.sort();
+        if ids != self.cfg.running_ids {
+            self.cfg.running_ids = ids;
+            self.cfg.save();
+        }
+    }
+
+    /// Re-run whatever was running when Labs Hub last closed.
+    pub(crate) fn resume_servers(&mut self) {
+        if !self.cfg.resume_running {
+            if !self.cfg.running_ids.is_empty() {
+                self.cfg.running_ids.clear();
+                self.cfg.save();
+            }
+            return;
+        }
+        let ids = self.cfg.running_ids.clone();
+        let mut resumed = 0usize;
+        for id in ids {
+            let runnable = self
+                .project(&id)
+                .map(|p| p.path.is_some() && !matches!(p.state, State::Busy(_)))
+                .unwrap_or(false);
+            if runnable {
+                resumed += 1;
+                // No browser burst on resume: servers come back quietly.
+                self.do_run(&id, false);
+            }
+        }
+        if resumed > 0 {
+            self.toast(format!("Возобновляю серверы: {resumed}"));
+        }
+    }
+}

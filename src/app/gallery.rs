@@ -1,0 +1,671 @@
+//! The gallery: filtering, ordering and card/row composition.
+
+use super::*;
+
+impl App {
+    /// Per-filter repository-group counts for the filter buttons,
+    /// mirroring the gallery predicate (search/stack excluded).
+    pub(crate) fn filter_counts(&self) -> Vec<usize> {
+        let now_ts = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        let mut counts = vec![0usize; FILTERS.len()];
+        // Group membership in one pass (was: full scan per group).
+        let mut by_base: std::collections::HashMap<String, Vec<&Project>> =
+            std::collections::HashMap::new();
+        for p in &self.projects {
+            by_base.entry(base_of_project(p)).or_default().push(p);
+        }
+        for (base, _rep, copies) in self.repo_groups() {
+            let members: Vec<&Project> = by_base.get(&base).cloned().unwrap_or_default();
+            let is_hidden = self.cfg.hidden.iter().any(|h| h == &base);
+            for (i, (f, _)) in FILTERS.iter().enumerate() {
+                let ok = match f {
+                    Filter::Hidden => is_hidden,
+                    _ if is_hidden => false,
+                    Filter::All => true,
+                    Filter::Running => members.iter().any(|p| self.running.contains_key(&p.id)),
+                    Filter::Recent => members
+                        .iter()
+                        .any(|p| self.cfg.recent_runs.contains_key(&p.id)),
+                    Filter::Local => copies > 0,
+                    Filter::Cloud => copies == 0,
+                    Filter::Dirty => members.iter().any(|p| p.dirty),
+                    Filter::Updates => members.iter().any(|p| p.behind > 0),
+                    Filter::Stale => is_stale_group(&members, now_ts),
+                };
+                if ok {
+                    counts[i] += 1;
+                }
+            }
+        }
+        counts
+    }
+
+    /// Hide (or, in the «Скрытые» filter, unhide) every repository
+    /// visible under the current search + filters.
+    pub(crate) fn toggle_hide_visible(&mut self) {
+        let bases = self.visible_bases.clone();
+        if bases.is_empty() {
+            return;
+        }
+        let n = bases.len();
+        if self.filter == Filter::Hidden {
+            self.cfg.hidden.retain(|h| !bases.contains(h));
+            self.toast(format!("Возвращено в галерею репозиториев: {n}"));
+        } else {
+            for b in &bases {
+                if !self.cfg.hidden.contains(b) {
+                    self.cfg.hidden.push(b.clone());
+                }
+            }
+            self.toast(format!(
+                "Скрыто из галереи репозиториев: {n} (вернуть — фильтр «Скрытые»)"
+            ));
+        }
+        self.cfg.save();
+    }
+
+    pub(crate) fn toggle_hide(&mut self, base: &str) {
+        if let Some(pos) = self.cfg.hidden.iter().position(|h| h == base) {
+            self.cfg.hidden.remove(pos);
+            self.toast(format!("Снова в галерее: {base}"));
+        } else {
+            self.cfg.hidden.push(base.to_string());
+            if self.open_repo.as_deref() == Some(base) {
+                self.open_repo = None;
+            }
+            self.toast(format!(
+                "Скрыто из галереи: {base} (вернуть — фильтр «Скрытые»)"
+            ));
+        }
+        self.cfg.save();
+    }
+
+    pub(crate) fn toggle_pin(&mut self, base: &str) {
+        if let Some(pos) = self.cfg.pinned.iter().position(|b| b == base) {
+            self.cfg.pinned.remove(pos);
+        } else {
+            self.cfg.pinned.push(base.to_string());
+        }
+        self.cfg.save();
+    }
+
+    pub(crate) fn card_clicked(&mut self, id: &str) {
+        if self.running.contains_key(id) {
+            match self.running.get(id).and_then(|r| r.url()) {
+                Some(u) => {
+                    let _ = open::that(&u);
+                }
+                None => self.log_target = Some(id.to_string()),
+            }
+            return;
+        }
+        let (is_local, busy) = match self.project(id) {
+            Some(p) => (p.is_local(), matches!(p.state, State::Busy(_))),
+            None => return,
+        };
+        if busy {
+            self.log_target = Some(id.to_string());
+        } else if is_local {
+            self.do_run(id, true);
+        } else {
+            self.do_clone(id, true);
+        }
+    }
+
+    pub(crate) fn gallery(&mut self, ctx: &egui::Context, actions: &mut Vec<Action>) {
+        if self.open_repo.is_some() {
+            self.repo_page(ctx, actions);
+            return;
+        }
+        let q = self.search.trim().to_lowercase();
+        if q != self.search_index_q {
+            // Notes + local READMEs join the name/description search
+            // (index rebuilt only when the query actually changes).
+            self.search_index_q = q.clone();
+            self.search_extra.clear();
+            if !q.is_empty() {
+                for p in &self.projects {
+                    let base = base_of_project(p);
+                    if self.search_extra.contains(&base) {
+                        continue;
+                    }
+                    let note_hit = self
+                        .cfg
+                        .notes
+                        .get(&base)
+                        .is_some_and(|n| n.to_lowercase().contains(&q));
+                    let readme_hit = !note_hit
+                        && p.path.as_ref().is_some_and(|dir| {
+                            [
+                                "README.md",
+                                "readme.md",
+                                "Readme.md",
+                                "README.txt",
+                                "readme.txt",
+                                "README",
+                            ]
+                            .into_iter()
+                            .filter_map(|n| std::fs::read_to_string(dir.join(n)).ok())
+                            .next()
+                            .is_some_and(|text| {
+                                text.chars()
+                                    .take(16_384)
+                                    .collect::<String>()
+                                    .to_lowercase()
+                                    .contains(&q)
+                            })
+                        });
+                    if note_hit || readme_hit {
+                        self.search_extra.insert(base);
+                    }
+                }
+            }
+        }
+        let now_ts = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        // One card per repository; branch copies live on its page.
+        let groups = self.repo_groups();
+        // Group membership in one pass (was: full scan per group).
+        let mut by_base: std::collections::HashMap<String, Vec<&Project>> =
+            std::collections::HashMap::new();
+        for p in &self.projects {
+            by_base.entry(base_of_project(p)).or_default().push(p);
+        }
+        let visible: Vec<(String, usize, usize)> = groups
+            .into_iter()
+            .filter(|(base, rep, copies)| {
+                let members: Vec<&Project> =
+                    by_base.get(base.as_str()).cloned().unwrap_or_default();
+                let is_hidden = self.cfg.hidden.iter().any(|h| h == base);
+                let f_ok = match self.filter {
+                    Filter::Hidden => is_hidden,
+                    _ if is_hidden => false,
+                    Filter::All => true,
+                    Filter::Running => members.iter().any(|p| self.running.contains_key(&p.id)),
+                    Filter::Recent => members
+                        .iter()
+                        .any(|p| self.cfg.recent_runs.contains_key(&p.id)),
+                    Filter::Local => *copies > 0,
+                    Filter::Cloud => *copies == 0,
+                    Filter::Dirty => members.iter().any(|p| p.dirty),
+                    Filter::Updates => members.iter().any(|p| p.behind > 0),
+                    Filter::Stale => is_stale_group(&members, now_ts),
+                };
+                let k_ok = match self.kind_filter {
+                    None => true,
+                    Some(k) => members.iter().any(|p| p.matches_kind(k)),
+                };
+                let s_ok = match self.status_filter {
+                    None => true,
+                    Some(k) => self.cfg.statuses.get(base.as_str()).map(|v| v.as_str()) == Some(k),
+                };
+                let q_ok = q.is_empty()
+                    || self.search_extra.contains(base.as_str())
+                    || crate::util::fuzzy_score(&q, base).is_some()
+                    || members.iter().any(|p| {
+                        crate::util::fuzzy_score(&q, &p.name).is_some()
+                            || p.description
+                                .as_deref()
+                                .unwrap_or("")
+                                .to_lowercase()
+                                .contains(&q)
+                    });
+                let _ = rep;
+                f_ok && k_ok && s_ok && q_ok
+            })
+            .collect();
+        // Order: search → best fuzzy score; otherwise freshest group
+        // first (newest commit or most recent run) or plain A–Z.
+        let mut visible = visible;
+        if !q.is_empty() {
+            let score = |base: &str| {
+                let mut best = crate::util::fuzzy_score(&q, base).unwrap_or(0);
+                if let Some(members) = by_base.get(base) {
+                    for p in members {
+                        if let Some(s) = crate::util::fuzzy_score(&q, &p.name) {
+                            best = best.max(s);
+                        }
+                    }
+                }
+                best
+            };
+            // Keys once per group, not once per sort comparison.
+            let scores: std::collections::HashMap<String, _> = visible
+                .iter()
+                .map(|(b, _, _)| (b.clone(), score(b)))
+                .collect();
+            visible.sort_by(|a, b| scores[&b.0].cmp(&scores[&a.0]).then(a.0.cmp(&b.0)));
+        } else if self.cfg.sort_runs || self.filter == Filter::Recent {
+            // Most recently launched first (the «Недавние» filter is
+            // a shelf of what you actually run, newest on top).
+            // Keys once per group, not once per sort comparison.
+            let mut last_run: std::collections::HashMap<String, i64> =
+                std::collections::HashMap::new();
+            for p in &self.projects {
+                if let Some(ts) = self.cfg.recent_runs.get(&p.id) {
+                    let e = last_run.entry(base_of_project(p)).or_insert(0);
+                    *e = (*e).max(*ts);
+                }
+            }
+            visible.sort_by(|a, b| {
+                last_run
+                    .get(&b.0)
+                    .copied()
+                    .unwrap_or(0)
+                    .cmp(&last_run.get(&a.0).copied().unwrap_or(0))
+                    .then(a.0.cmp(&b.0))
+            });
+        } else if self.cfg.sort_size {
+            // Keys once per group, not once per sort comparison.
+            let mut group_size: std::collections::HashMap<String, u64> =
+                std::collections::HashMap::new();
+            for p in &self.projects {
+                if let Some(bytes) = self.dir_sizes.get(&p.id) {
+                    *group_size.entry(base_of_project(p)).or_default() += bytes;
+                }
+            }
+            visible.sort_by(|a, b| {
+                group_size
+                    .get(&b.0)
+                    .copied()
+                    .unwrap_or(0)
+                    .cmp(&group_size.get(&a.0).copied().unwrap_or(0))
+                    .then(a.0.cmp(&b.0))
+            });
+        } else if self.cfg.sort_fresh {
+            // Keys once per group, not once per sort comparison.
+            let mut fresh: std::collections::HashMap<String, i64> =
+                std::collections::HashMap::new();
+            for p in &self.projects {
+                let v = p
+                    .last_commit_ts
+                    .unwrap_or(0)
+                    .max(self.cfg.recent_runs.get(&p.id).copied().unwrap_or(0));
+                let e = fresh.entry(base_of_project(p)).or_insert(0);
+                *e = (*e).max(v);
+            }
+            visible.sort_by(|a, b| {
+                fresh
+                    .get(&b.0)
+                    .copied()
+                    .unwrap_or(0)
+                    .cmp(&fresh.get(&a.0).copied().unwrap_or(0))
+                    .then(a.0.cmp(&b.0))
+            });
+        }
+        // Pinned repositories always float to the top (stable sort
+        // keeps the relative order inside each half).
+        if !self.cfg.pinned.is_empty() {
+            let pinned = self.cfg.pinned.clone();
+            visible.sort_by_key(|(base, _, _)| !pinned.contains(base));
+        }
+        self.visible_bases = visible.iter().map(|(b, _, _)| b.clone()).collect();
+
+        let (empty_title, empty_sub) = if self.projects.is_empty() {
+            if self.cfg.token.is_empty() {
+                (
+                    "Пока нет проектов",
+                    "Добавьте GitHub-токен в настройках — или просто положите папки проектов в папку проектов.",
+                )
+            } else {
+                (
+                    "Пока нет проектов",
+                    "Идёт синхронизация с GitHub… Если репозитории не появятся — проверьте фильтр в настройках.",
+                )
+            }
+        } else if !q.is_empty() {
+            (
+                "Ничего не найдено",
+                "По этому запросу пусто: поиск смотрит имя, описание, заметку и README.",
+            )
+        } else {
+            match self.filter {
+                Filter::Recent => (
+                    "Пока пусто",
+                    "Здесь появятся проекты, которые вы запускали, — самые свежие сверху.",
+                ),
+                Filter::Running => (
+                    "Ничего не запущено",
+                    "Запустите что-нибудь кнопкой ▶ на карточке — серверы появятся здесь.",
+                ),
+                Filter::Hidden => (
+                    "Нет скрытых",
+                    "Скрывать репозитории можно из контекстного меню карточки.",
+                ),
+                Filter::Updates => ("Всё актуально", "Отстающих от GitHub копий сейчас нет."),
+                Filter::Local => (
+                    "Нет локальных копий",
+                    "Откройте проект и скачайте ветку — копия появится здесь.",
+                ),
+                Filter::Cloud => (
+                    "Нет облачных",
+                    "Все видимые репозитории уже скачаны — или GitHub пока не подключён.",
+                ),
+                Filter::Dirty => ("Чисто", "Копий с локальными изменениями нет."),
+                Filter::Stale => (
+                    "Нет заброшенных",
+                    "Все проекты трогали за последние 60 дней.",
+                ),
+                Filter::All => ("Ничего не найдено", "Попробуйте другой запрос или фильтр."),
+            }
+        };
+
+        egui::CentralPanel::default()
+            .frame(egui::Frame::none().fill(C_BG))
+            .show(ctx, |ui| {
+                if visible.is_empty() {
+                    ui.vertical_centered(|ui| {
+                        ui.add_space(130.0);
+                        ui.label(RichText::new(empty_title).size(16.0).color(C_DIM));
+                        ui.add_space(6.0);
+                        ui.label(RichText::new(empty_sub).size(12.5).color(C_DIM));
+                    });
+                    return;
+                }
+                ui.add_space(14.0);
+                // Virtualized in both views (show_rows): only rows
+                // inside the viewport are laid out, so hundreds of
+                // groups stay cheap — and cloud previews fetch only
+                // for cards that actually scroll into view. Row gaps
+                // come from item_spacing, as show_rows expects.
+                if self.cfg.view_list {
+                    ui.spacing_mut().item_spacing.y = 4.0;
+                    egui::ScrollArea::vertical()
+                        .auto_shrink([false, false])
+                        .show_rows(ui, 34.0, visible.len(), |ui, range| {
+                            for r in range {
+                                let (base, rep, copies) = &visible[r];
+                                self.row_ui(ui, *rep, base, *copies, actions);
+                            }
+                        });
+                } else {
+                    let avail = ui.available_width() - 16.0;
+                    let cols = (avail / 320.0).round().max(1.0) as usize;
+                    let cell_w = avail / cols as f32;
+                    // Preview band height follows the cell width so
+                    // screenshots stay readable at any window size.
+                    let card_h = (cell_w * 0.42).clamp(108.0, 172.0) + 180.0;
+                    let rows = visible.len().div_ceil(cols);
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    egui::ScrollArea::vertical()
+                        .auto_shrink([false, false])
+                        .show_rows(ui, card_h, rows, |ui, range| {
+                            for r in range {
+                                let start = r * cols;
+                                let end = ((r + 1) * cols).min(visible.len());
+                                let chunk = &visible[start..end];
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 0.0;
+                                    for (base, rep, copies) in chunk {
+                                        let is_variant = self.projects[*rep].variant_of.is_some();
+                                        let title =
+                                            if is_variant { Some(base.clone()) } else { None };
+                                        // Every repo card opens its branch
+                                        // page — downloading happens there,
+                                        // never straight from the gallery.
+                                        let enter = Some(base.clone());
+                                        let commit_ts = self
+                                            .projects
+                                            .iter()
+                                            .filter(|p| base_of_project(p) == *base)
+                                            .filter_map(|p| p.last_commit_ts)
+                                            .max();
+                                        self.card_ui(
+                                            ui,
+                                            *rep,
+                                            actions,
+                                            title,
+                                            enter,
+                                            *copies,
+                                            commit_ts,
+                                            false,
+                                            {
+                                                let mut sum = 0u64;
+                                                let mut any = false;
+                                                for q in self
+                                                    .projects
+                                                    .iter()
+                                                    .filter(|q| base_of_project(q) == *base)
+                                                {
+                                                    if let Some(b) = self.dir_sizes.get(&q.id) {
+                                                        sum += b;
+                                                        any = true;
+                                                    }
+                                                }
+                                                if any {
+                                                    Some(sum)
+                                                } else {
+                                                    None
+                                                }
+                                            },
+                                            cell_w,
+                                            card_h,
+                                        );
+                                    }
+                                });
+                            }
+                        });
+                }
+            });
+    }
+
+    /// One compact gallery row (list view): same group aggregates as
+    /// the card, painted as a single line.
+    pub(crate) fn row_ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        idx: usize,
+        base: &str,
+        copies: usize,
+        actions: &mut Vec<Action>,
+    ) {
+        let id = self.projects[idx].id.clone();
+        let running = self.running.contains_key(&id);
+        let url = self.running.get(&id).and_then(|r| r.url());
+        let port = self.running.get(&id).map(|r| r.port);
+        let mut behind = 0usize;
+        let mut behind_dirty = false;
+        let mut failed = false;
+        let mut deps_stale = false;
+        let mut archived = false;
+        let mut size_sum = 0u64;
+        let mut any_size = false;
+        let mut commit_ts: Option<i64> = None;
+        for q in self.projects.iter().filter(|q| base_of_project(q) == base) {
+            behind = behind.max(q.behind);
+            behind_dirty |= q.dirty;
+            failed |= self.failed_runs.contains(&q.id);
+            deps_stale |= q.deps_stale;
+            archived |= q.repo.as_ref().is_some_and(|r| r.archived);
+            if let Some(b) = self.dir_sizes.get(&q.id) {
+                size_sum += b;
+                any_size = true;
+            }
+            commit_ts = commit_ts.max(q.last_commit_ts);
+        }
+        let behind_dirty = behind_dirty && !self.cfg.force_sync;
+        let pinned = self.cfg.pinned.iter().any(|b| b == base);
+        let hidden = self.cfg.hidden.iter().any(|h| h == base);
+        let status: Option<String> = self.cfg.statuses.get(base).cloned();
+        let family = self.family_count(base);
+        let missing_gh = self
+            .projects
+            .iter()
+            .filter(|q| base_of_project(q) == base)
+            .any(|q| self.missing_on_github(q));
+        let now_ts = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        let age = commit_ts.map(|ts| crate::util::age_string(ts, now_ts));
+        let size = if any_size {
+            Some(crate::util::human_size(size_sum))
+        } else {
+            None
+        };
+        ui.horizontal(|ui| {
+            ui.add_space(14.0);
+            ui.push_id(&id, |ui| {
+                let p = &self.projects[idx];
+                let info = RowInfo {
+                    base,
+                    running,
+                    url: url.as_deref(),
+                    port,
+                    behind,
+                    behind_dirty,
+                    failed,
+                    deps_stale,
+                    status: status.as_deref(),
+                    pinned,
+                    hidden,
+                    archived,
+                    copies,
+                    family,
+                    missing_gh,
+                    age: age.as_deref(),
+                    size: size.as_deref(),
+                };
+                row_paint(ui, p, info, actions);
+            });
+        });
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn card_ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        idx: usize,
+        actions: &mut Vec<Action>,
+        title: Option<String>,
+        enter: Option<String>,
+        copies: usize,
+        fresh_ts: Option<i64>,
+        gone: bool,
+        size_bytes: Option<u64>,
+        cell_w: f32,
+        cell_h: f32,
+    ) {
+        let id = self.projects[idx].id.clone();
+        self.ensure_preview(ui.ctx(), &id);
+        self.ensure_cloud_preview(&id);
+        let tex = self.previews.get(&id).map(|t| (t.id(), t.size_vec2()));
+        let running = self.running.contains_key(&id);
+        let url = self.running.get(&id).and_then(|r| r.url());
+        let port = self.running.get(&id).map(|r| r.port);
+        let age = fresh_ts.map(crate::util::format_date);
+        let size = size_bytes.map(crate::util::human_size);
+        let pinned = self
+            .cfg
+            .pinned
+            .contains(&base_of_project(&self.projects[idx]));
+        // "Update available" badge data: gallery repo cards aggregate
+        // the whole group (max behind, any dirty); branch cards show
+        // this copy's own state.
+        let (behind, behind_dirty) = if enter.is_some() {
+            let base = base_of_project(&self.projects[idx]);
+            let mut max_b = 0usize;
+            let mut any_dirty = false;
+            for q in self.projects.iter().filter(|q| base_of_project(q) == base) {
+                max_b = max_b.max(q.behind);
+                any_dirty |= q.dirty;
+            }
+            (max_b, any_dirty)
+        } else {
+            (self.projects[idx].behind, self.projects[idx].dirty)
+        };
+        // In mirror mode a dirty straggler is reset by the next sync,
+        // so it is not "stuck" — no amber warning needed.
+        let behind_dirty = behind_dirty && !self.cfg.force_sync;
+        let failed_id: Option<String> = if enter.is_some() {
+            let base = base_of_project(&self.projects[idx]);
+            self.projects
+                .iter()
+                .filter(|q| base_of_project(q) == base)
+                .find(|q| self.failed_runs.contains(&q.id))
+                .map(|q| q.id.clone())
+        } else if self.failed_runs.contains(&id) {
+            Some(id.clone())
+        } else {
+            None
+        };
+        let base_self = base_of_project(&self.projects[idx]);
+        let hidden = self.cfg.hidden.iter().any(|h| h == &base_self);
+        let archived = self
+            .projects
+            .iter()
+            .filter(|q| base_of_project(q) == base_self)
+            .any(|q| q.repo.as_ref().is_some_and(|r| r.archived));
+        let deps_stale = self
+            .projects
+            .iter()
+            .filter(|q| base_of_project(q) == base_self)
+            .any(|q| q.deps_stale);
+        let status: Option<String> = self.cfg.statuses.get(base_self.as_str()).cloned();
+        let family = self.family_count(&base_self);
+        let missing_gh = self
+            .projects
+            .iter()
+            .filter(|q| base_of_project(q) == base_self)
+            .any(|q| self.missing_on_github(q));
+        let me = &self.projects[idx];
+        let compare_label: Option<String> = if me.is_local() && me.is_git {
+            Some(match &self.compare_from {
+                Some(from) if from == &id => "Отменить выбор для сравнения".to_string(),
+                Some(from)
+                    if self.project(from).map(base_of_project).as_ref() == Some(&base_self) =>
+                {
+                    format!("Сравнить с «{from}»")
+                }
+                _ => "Сравнить с другой копией…".to_string(),
+            })
+        } else {
+            None
+        };
+        let gone = gone
+            || self.projects[idx].upstream_gone
+            || (enter.is_some()
+                && self
+                    .projects
+                    .iter()
+                    .filter(|q| base_of_project(q) == base_self)
+                    .any(|q| q.upstream_gone));
+        let time = ui.ctx().input(|i| i.time);
+
+        ui.push_id(&id, |ui| {
+            let p = &self.projects[idx];
+            let info = CardInfo {
+                tex,
+                running,
+                url: url.as_deref(),
+                port,
+                title: title.as_deref(),
+                enter: enter.as_deref(),
+                copies,
+                age: age.as_deref(),
+                size: size.as_deref(),
+                gone,
+                pinned,
+                behind,
+                behind_dirty,
+                failed_id: failed_id.as_deref(),
+                hidden,
+                archived,
+                deps_stale,
+                compare_label: compare_label.as_deref(),
+                status: status.as_deref(),
+                family,
+                missing_gh,
+                cell_w,
+                cell_h,
+                time,
+            };
+            card_paint(ui, p, info, actions);
+        });
+    }
+}
