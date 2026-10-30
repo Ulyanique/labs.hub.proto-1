@@ -23,20 +23,21 @@ use std::time::{Duration, Instant};
 // Palette & geometry — strict dark minimalism
 // ---------------------------------------------------------------------------
 
-const C_BG: Color32 = Color32::from_rgb(15, 15, 17);
-const C_CARD: Color32 = Color32::from_rgb(24, 25, 29);
-const C_CARD_HOVER: Color32 = Color32::from_rgb(30, 31, 37);
-const C_BORDER: Color32 = Color32::from_rgb(42, 44, 52);
-const C_BORDER_HOVER: Color32 = Color32::from_rgb(72, 76, 90);
-const C_TEXT: Color32 = Color32::from_rgb(232, 233, 235);
-const C_DIM: Color32 = Color32::from_rgb(139, 144, 154);
+// ArtCraft-inspired: near-black surfaces, hairline strokes.
+const C_BG: Color32 = Color32::from_rgb(10, 10, 11);
+const C_CARD: Color32 = Color32::from_rgb(13, 13, 15);
+const C_CARD_HOVER: Color32 = Color32::from_rgb(20, 20, 23);
+const C_BORDER: Color32 = Color32::from_rgb(34, 34, 39);
+const C_BORDER_HOVER: Color32 = Color32::from_rgb(66, 66, 74);
+const C_TEXT: Color32 = Color32::from_rgb(238, 238, 240);
+const C_DIM: Color32 = Color32::from_rgb(131, 131, 139);
 const C_GREEN: Color32 = Color32::from_rgb(63, 185, 80);
 const C_AMBER: Color32 = Color32::from_rgb(210, 153, 34);
 const C_RED: Color32 = Color32::from_rgb(248, 81, 73);
 const C_BLUE: Color32 = Color32::from_rgb(88, 166, 255);
 
 const CARD_W: f32 = 292.0;
-const PREVIEW_H: f32 = 158.0;
+const PREVIEW_H: f32 = 120.0;
 const CARD_H: f32 = PREVIEW_H + 58.0;
 const GAP: f32 = 14.0;
 
@@ -3662,9 +3663,10 @@ impl App {
                         });
                 } else {
                     let avail = ui.available_width() - 16.0;
-                    let cols = (((avail - 28.0) + GAP) / (CARD_W + GAP)).floor().max(1.0) as usize;
+                    let cols = (avail / 300.0).floor().max(1.0) as usize;
+                    let cell_w = avail / cols as f32;
                     let rows = visible.len().div_ceil(cols);
-                    ui.spacing_mut().item_spacing.y = GAP;
+                    ui.spacing_mut().item_spacing.y = 0.0;
                     egui::ScrollArea::vertical()
                         .auto_shrink([false, false])
                         .show_rows(ui, CARD_H, rows, |ui, range| {
@@ -3673,8 +3675,7 @@ impl App {
                                 let end = ((r + 1) * cols).min(visible.len());
                                 let chunk = &visible[start..end];
                                 ui.horizontal(|ui| {
-                                    ui.add_space(14.0);
-                                    ui.spacing_mut().item_spacing.x = GAP;
+                                    ui.spacing_mut().item_spacing.x = 0.0;
                                     for (base, rep, copies) in chunk {
                                         let is_variant = self.projects[*rep].variant_of.is_some();
                                         let title =
@@ -4112,6 +4113,7 @@ impl App {
                                                 self.dir_sizes
                                                     .get(&self.projects[*i].id)
                                                     .copied(),
+                                                CARD_W,
                                             );
                                         }
                                         Item::Ghost(b) => {
@@ -4301,6 +4303,7 @@ impl App {
         fresh_ts: Option<i64>,
         gone: bool,
         size_bytes: Option<u64>,
+        cell_w: f32,
     ) {
         let id = self.projects[idx].id.clone();
         self.ensure_preview(ui.ctx(), &id);
@@ -4309,11 +4312,7 @@ impl App {
         let running = self.running.contains_key(&id);
         let url = self.running.get(&id).and_then(|r| r.url());
         let port = self.running.get(&id).map(|r| r.port);
-        let now_ts = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs() as i64)
-            .unwrap_or(0);
-        let age = fresh_ts.map(|ts| crate::util::age_string(ts, now_ts));
+        let age = fresh_ts.map(crate::util::format_date);
         let size = size_bytes.map(crate::util::human_size);
         let pinned = self
             .cfg
@@ -4416,6 +4415,7 @@ impl App {
                 status: status.as_deref(),
                 family,
                 missing_gh,
+                cell_w,
                 time,
             };
             card_paint(ui, p, info, actions);
@@ -4811,6 +4811,7 @@ impl App {
                                             .size(12.5)
                                             .strong()
                                             .color(C_TEXT),
+                                        cell_w,
                                     );
                                     match url {
                                         Some(u) => {
@@ -6295,6 +6296,8 @@ struct CardInfo<'a> {
     family: usize,
     /// A local copy of this group has no matching GitHub repo.
     missing_gh: bool,
+    /// Cell width in points (fluid in the gallery grid).
+    cell_w: f32,
     time: f64,
 }
 
@@ -6635,64 +6638,243 @@ fn row_paint(ui: &mut egui::Ui, p: &Project, info: RowInfo, actions: &mut Vec<Ac
     });
 }
 
+/// Card menu shared by the right-click context menu and the
+/// cell's «…» button.
+fn card_menu(ui: &mut egui::Ui, p: &Project, info: &CardInfo, actions: &mut Vec<Action>) {
+    ui.set_min_width(200.0);
+    let id = p.id.clone();
+    if info.running {
+        if ui.button("Открыть в браузере").clicked() {
+            actions.push(Action::OpenBrowser(id.clone()));
+            ui.close_menu();
+        }
+        if let Some(u) = info.url {
+            if ui.button("Копировать URL").clicked() {
+                ui.ctx().copy_text(u.to_string());
+                ui.close_menu();
+            }
+        }
+        if ui.button("Перезапустить").clicked() {
+            actions.push(Action::Restart(id.clone()));
+            ui.close_menu();
+        }
+        if ui.button("Остановить").clicked() {
+            actions.push(Action::Stop(id.clone()));
+            ui.close_menu();
+        }
+    } else if p.is_local() {
+        if ui.button("Запустить").clicked() {
+            actions.push(Action::Run(id.clone()));
+            ui.close_menu();
+        }
+    } else if ui.button("Скачать (клонировать)").clicked() {
+        actions.push(Action::Clone(id.clone()));
+        ui.close_menu();
+    }
+    ui.separator();
+    let pin_label = if info.pinned {
+        "Открепить"
+    } else {
+        "Закрепить в начале галереи"
+    };
+    if ui.button(pin_label).clicked() {
+        actions.push(Action::TogglePin(base_of_project(p)));
+        ui.close_menu();
+    }
+    let hide_label = if info.hidden {
+        "Показать в галерее"
+    } else {
+        "Скрыть из галереи"
+    };
+    if ui.button(hide_label).clicked() {
+        actions.push(Action::ToggleHide(base_of_project(p)));
+        ui.close_menu();
+    }
+    if ui.button("Заметка…").clicked() {
+        actions.push(Action::EditNote(base_of_project(p)));
+        ui.close_menu();
+    }
+    if ui.button("README").clicked() {
+        actions.push(Action::ShowReadme(id.clone()));
+        ui.close_menu();
+    }
+    ui.menu_button("Статус", |ui| {
+        let base = base_of_project(p);
+        for (key, label) in [
+            ("work", "В работе"),
+            ("done", "Готово"),
+            ("dead", "Брошено"),
+        ] {
+            if ui
+                .selectable_label(info.status == Some(key), label)
+                .clicked()
+            {
+                actions.push(Action::SetStatus(base.clone(), key));
+                ui.close_menu();
+            }
+        }
+        ui.separator();
+        if ui
+            .selectable_label(info.status.is_none(), "Без статуса")
+            .clicked()
+        {
+            actions.push(Action::SetStatus(base.clone(), ""));
+            ui.close_menu();
+        }
+    });
+
+    if p.is_local() {
+        ui.separator();
+        if ui.button("Показать логи").clicked() {
+            actions.push(Action::ToggleLogs(id.clone()));
+            ui.close_menu();
+        }
+        if let Some(label) = info.compare_label {
+            if ui.button(label).clicked() {
+                actions.push(Action::ComparePick(id.clone()));
+                ui.close_menu();
+            }
+        }
+        if p.is_git && ui.button("Обновить (git pull)").clicked() {
+            actions.push(Action::Pull(id.clone()));
+            ui.close_menu();
+        }
+        if ui.button("Установить зависимости").clicked() {
+            actions.push(Action::Install(id.clone()));
+            ui.close_menu();
+        }
+        if ui
+            .button("Очистить артефакты (node_modules, target…)")
+            .clicked()
+        {
+            actions.push(Action::CleanArtifacts(id.clone()));
+            ui.close_menu();
+        }
+        ui.separator();
+        if ui.button("Открыть папку").clicked() {
+            actions.push(Action::OpenFolder(id.clone()));
+            ui.close_menu();
+        }
+        if ui.button("Открыть в VS Code").clicked() {
+            actions.push(Action::OpenEditor(id.clone()));
+            ui.close_menu();
+        }
+        if ui.button("Обновить превью").clicked() {
+            actions.push(Action::RefreshPreview(id.clone()));
+            ui.close_menu();
+        }
+    }
+    if p.repo.is_some() && ui.button("Открыть на GitHub").clicked() {
+        actions.push(Action::OpenGitHub(id.clone()));
+        ui.close_menu();
+    }
+    if p.is_local() {
+        ui.separator();
+        if ui
+            .button(RichText::new("Удалить локальную копию").color(C_RED))
+            .clicked()
+        {
+            actions.push(Action::AskDelete(id.clone()));
+            ui.close_menu();
+        }
+    }
+}
+
 fn card_paint(ui: &mut egui::Ui, p: &Project, info: CardInfo, actions: &mut Vec<Action>) {
-    let (rect, resp) = ui.allocate_exact_size(Vec2::new(CARD_W, CARD_H), Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(info.cell_w, CARD_H), Sense::click());
     let hovered = resp.hovered();
+    let hover_pos = resp.hover_pos();
     let painter = ui.painter();
-
-    let bg = if hovered { C_CARD_HOVER } else { C_CARD };
-    painter.rect_filled(rect, Rounding::same(8.0), bg);
-
-    // Preview area
-    let prev = Rect::from_min_size(
-        rect.min + Vec2::new(1.0, 1.0),
-        Vec2::new(CARD_W - 2.0, PREVIEW_H),
-    );
     let is_cloud = !p.is_local();
+
+    // Cell: near-black fill, hairline frame (edge-to-edge grid).
+    painter.rect_filled(
+        rect,
+        Rounding::ZERO,
+        if hovered { C_CARD_HOVER } else { C_CARD },
+    );
+    painter.rect_stroke(
+        rect,
+        Rounding::ZERO,
+        Stroke::new(1.0, if hovered { C_BORDER_HOVER } else { C_BORDER }),
+    );
+
+    let pad = 13.0;
+    let left = rect.left() + pad;
+    let right = rect.right() - pad;
+    let lang = p.display_language();
+
+    // Top micro row: stack in mono (language color), GITHUB ↗ link.
+    let micro = FontId::monospace(9.5);
+    painter.text(
+        Pos2::new(left, rect.top() + 10.0),
+        Align2::LEFT_TOP,
+        lang.to_uppercase(),
+        micro.clone(),
+        lang_color(&lang, p.kind),
+    );
+    let gh_zone: Option<Rect> = if p.repo_full_name.is_some() {
+        let g = painter.layout_no_wrap("GITHUB ↗".to_string(), micro.clone(), C_DIM);
+        let w = g.size().x;
+        let zone = Rect::from_min_size(
+            Pos2::new(right - w - 4.0, rect.top() + 6.0),
+            Vec2::new(w + 8.0, 16.0),
+        );
+        let col = if hover_pos.is_some_and(|pt| zone.contains(pt)) {
+            C_TEXT
+        } else {
+            C_DIM
+        };
+        painter.galley(Pos2::new(right - w, rect.top() + 9.0), g, col);
+        Some(zone)
+    } else {
+        None
+    };
+
+    // Icon tile: preview (square-cropped) or monogram.
+    let icon = Rect::from_min_size(Pos2::new(left, rect.top() + 30.0), Vec2::splat(44.0));
     match info.tex {
         Some((tid, tsize)) => {
-            let uv = cover_uv(tsize, prev.size());
+            let uv = cover_uv(tsize, icon.size());
             let tint = if is_cloud {
-                Color32::from_gray(130)
+                Color32::from_gray(140)
             } else {
                 Color32::WHITE
             };
-            painter.image(tid, prev, uv, tint);
+            painter.image(tid, icon, uv, tint);
         }
-        None => placeholder(painter, prev, p),
+        None => {
+            painter.rect_filled(icon, Rounding::same(6.0), palette_color(&p.name));
+            painter.text(
+                icon.center(),
+                Align2::CENTER_CENTER,
+                initials(&p.name).as_str(),
+                FontId::proportional(15.0),
+                Color32::from_rgba_unmultiplied(255, 255, 255, 95),
+            );
+        }
     }
-    painter.line_segment(
-        [
-            Pos2::new(rect.left() + 1.0, prev.bottom()),
-            Pos2::new(rect.right() - 1.0, prev.bottom()),
-        ],
-        Stroke::new(1.0, C_BORDER),
-    );
-    let border = if hovered { C_BORDER_HOVER } else { C_BORDER };
-    painter.rect_stroke(rect, Rounding::same(8.0), Stroke::new(1.0, border));
 
-    // Name + status
-    let (dot, status_text, status_color) = status_of(p, &info);
-    let name_y = prev.bottom() + 10.0;
-    let name_font = FontId::proportional(14.5);
+    // Name (run state at the right), meta sub-line under it.
+    let (dot, status_text, state_color) = status_of(p, &info);
+    let name_y = rect.top() + 31.0;
+    let mut name_x = icon.right() + 10.0;
+    if info.pinned {
+        painter.circle_filled(Pos2::new(name_x + 3.0, name_y + 7.0), 3.2, C_AMBER);
+        name_x += 11.0;
+    }
+    let name_font = FontId::proportional(15.0);
     let name = fit(
         painter,
         info.title.unwrap_or(&p.name),
         &name_font,
-        CARD_W - 96.0 - if info.status.is_some() { 14.0 } else { 0.0 },
+        (right - name_x - 64.0).max(40.0),
     );
-    let name_x = if info.pinned {
-        // Amber dot marks repositories pinned to the top.
-        painter.circle_filled(Pos2::new(rect.left() + 15.0, name_y + 7.0), 3.2, C_AMBER);
-        rect.left() + 24.0
-    } else {
-        rect.left() + 12.0
-    };
     painter.text(
         Pos2::new(name_x, name_y),
         Align2::LEFT_TOP,
         name.as_str(),
-        name_font,
+        name_font.clone(),
         if is_cloud || info.archived || info.status == Some("dead") {
             C_DIM
         } else {
@@ -6701,7 +6883,7 @@ fn card_paint(ui: &mut egui::Ui, p: &Project, info: CardInfo, actions: &mut Vec<
     );
     if let Some(key) = info.status {
         let w = painter
-            .layout_no_wrap(name.clone(), name_font.clone(), C_TEXT)
+            .layout_no_wrap(name.clone(), name_font, C_TEXT)
             .size()
             .x;
         painter.circle_filled(
@@ -6712,463 +6894,238 @@ fn card_paint(ui: &mut egui::Ui, p: &Project, info: CardInfo, actions: &mut Vec<
     }
     if !status_text.is_empty() {
         painter.text(
-            Pos2::new(rect.right() - 27.0, name_y + 2.0),
+            Pos2::new(right - 14.0, name_y + 2.0),
             Align2::RIGHT_TOP,
             status_text.as_str(),
             FontId::proportional(10.5),
-            status_color,
+            state_color,
         );
     }
-    painter.circle_filled(Pos2::new(rect.right() - 15.0, name_y + 7.0), 4.0, dot);
+    painter.circle_filled(Pos2::new(right - 4.0, name_y + 7.0), 3.6, dot);
 
-    // Subline: language dot + language · branch
-    let sub_y = name_y + 24.0;
-    let lang = p.display_language();
-    painter.circle_filled(
-        Pos2::new(rect.left() + 16.0, sub_y + 6.0),
-        3.5,
-        lang_color(&lang, p.kind),
-    );
-    let mut sub = lang.clone();
+    let mut parts: Vec<String> = Vec::new();
     if let Some(b) = &p.branch {
-        sub.push_str("  ·  ");
-        sub.push_str(b);
+        parts.push(b.clone());
     }
     if let Some(s) = info.size {
-        sub.push_str("  ·  ");
-        sub.push_str(s);
+        parts.push(s.to_string());
     }
     if p.variant_of.is_some() {
-        sub.push_str("  ·  вариант");
+        parts.push("вариант".to_string());
     }
     if p.dirty {
-        sub.push_str("  ·  изменён");
+        parts.push("изменён".to_string());
     }
     if info.copies > 1 {
-        sub.push_str(&format!("  ·  копий: {}", info.copies));
+        parts.push(format!("копий: {}", info.copies));
     }
     if info.family > 1 {
-        sub.push_str(&format!("  ·  версий: {}", info.family));
-    }
-    if let Some(a) = info.age {
-        sub.push_str("  ·  ");
-        sub.push_str(a);
-    }
-    if let Some(key) = info.status {
-        sub.push_str("  ·  ");
-        sub.push_str(status_label(key));
+        parts.push(format!("версий: {}", info.family));
     }
     if info.missing_gh {
-        sub.push_str("  ·  нет на GitHub");
+        parts.push("нет на GitHub".to_string());
     }
     if info.gone {
-        sub.push_str("  ·  ветка удалена");
+        parts.push("ветка удалена".to_string());
     }
     if info.archived {
-        sub.push_str("  ·  архив");
+        parts.push("архив".to_string());
     }
-    let sub_font = FontId::proportional(11.5);
-    let sub = fit(painter, &sub, &sub_font, CARD_W - 42.0);
-    painter.text(
-        Pos2::new(rect.left() + 26.0, sub_y),
-        Align2::LEFT_TOP,
-        sub.as_str(),
-        sub_font,
-        C_DIM,
-    );
-
-    // Overlays
-    let top_round = Rounding {
-        nw: 7.0,
-        ne: 7.0,
-        sw: 0.0,
-        se: 0.0,
-    };
-    if let State::Busy(label) = &p.state {
-        painter.rect_filled(
-            prev,
-            top_round,
-            Color32::from_rgba_unmultiplied(10, 10, 12, 168),
-        );
-        let dots = ".".repeat(1 + ((info.time * 2.0) as usize % 3));
-        let txt = format!("{label}{dots}");
+    if !parts.is_empty() {
+        let sub_font = FontId::proportional(11.0);
+        let sub = fit(painter, &parts.join("  ·  "), &sub_font, right - name_x);
         painter.text(
-            prev.center(),
-            Align2::CENTER_CENTER,
-            txt.as_str(),
-            FontId::proportional(12.5),
-            C_AMBER,
+            Pos2::new(name_x, rect.top() + 55.0),
+            Align2::LEFT_TOP,
+            sub.as_str(),
+            sub_font,
+            C_DIM,
         );
-    } else if info.running {
-        if let Some(url) = info.url {
-            let txt = url
+    }
+
+    // One-line description (full text stays in the hover tooltip).
+    if let Some(d) = p
+        .description
+        .as_deref()
+        .map(str::trim)
+        .filter(|d| !d.is_empty())
+    {
+        let dfont = FontId::proportional(11.5);
+        let d = fit(painter, d, &dfont, rect.width() - 2.0 * pad);
+        painter.text(
+            Pos2::new(left, rect.top() + 86.0),
+            Align2::LEFT_TOP,
+            d.as_str(),
+            dfont,
+            Color32::from_rgb(176, 177, 183),
+        );
+    }
+
+    // Chips row: updates / failure / stale deps / triage status.
+    let cy = rect.top() + 104.0;
+    let mut cx = left;
+    let mut chip = |cx: &mut f32, text: &str, color: Color32| -> Option<Rect> {
+        let g = painter.layout_no_wrap(text.to_string(), FontId::monospace(9.5), color);
+        let size = Vec2::new(g.size().x + 12.0, 17.0);
+        if *cx + size.x > right {
+            return None;
+        }
+        let r = Rect::from_min_size(Pos2::new(*cx, cy), size);
+        painter.rect_stroke(r, Rounding::same(2.0), Stroke::new(1.0, color));
+        painter.galley(Pos2::new(*cx + 6.0, cy + 3.0), g, color);
+        *cx += size.x + 6.0;
+        Some(r)
+    };
+    let badge_rect = if info.behind > 0 {
+        let c = if info.behind_dirty { C_AMBER } else { C_BLUE };
+        chip(&mut cx, &format!("↓ {}", info.behind), c)
+    } else {
+        None
+    };
+    let fail_rect = if info.failed_id.is_some() && !info.running {
+        chip(&mut cx, "ОШИБКА", C_RED)
+    } else {
+        None
+    };
+    if info.deps_stale {
+        chip(&mut cx, "ЗАВИСИМОСТИ", C_AMBER);
+    }
+    if let Some(key) = info.status {
+        chip(
+            &mut cx,
+            &status_label(key).to_uppercase(),
+            status_color(key),
+        );
+    }
+    if info.running {
+        let where_ = match (info.url, info.port) {
+            (Some(u), _) => u
                 .trim_start_matches("http://")
                 .trim_start_matches("https://")
-                .to_string();
-            let font = FontId::monospace(11.0);
-            let g = painter.layout_no_wrap(txt.clone(), font.clone(), C_TEXT);
-            let chip = Rect::from_min_size(
-                Pos2::new(prev.left() + 8.0, prev.bottom() - 27.0),
-                Vec2::new(g.size().x + 16.0, 19.0),
-            );
-            painter.rect_filled(
-                chip,
-                Rounding::same(4.0),
-                Color32::from_rgba_unmultiplied(8, 8, 10, 190),
-            );
-            painter.text(
-                chip.center(),
-                Align2::CENTER_CENTER,
-                txt.as_str(),
-                font,
-                Color32::from_rgb(190, 235, 195),
-            );
-        } else {
-            painter.text(
-                prev.center(),
-                Align2::CENTER_CENTER,
-                "Запуск…",
-                FontId::proportional(12.5),
-                C_AMBER,
-            );
-        }
-        if hovered {
-            let r = stop_rect(prev);
-            painter.rect_filled(
-                r,
-                Rounding::same(6.0),
-                Color32::from_rgba_unmultiplied(10, 10, 12, 215),
-            );
-            painter.rect_stroke(r, Rounding::same(6.0), Stroke::new(1.0, C_BORDER_HOVER));
-            painter.rect_filled(
-                Rect::from_center_size(r.center(), Vec2::splat(9.0)),
-                Rounding::same(1.5),
-                Color32::WHITE,
-            );
-        }
-    } else if hovered && info.enter.is_some() {
-        // Repo card: click enters the branch page; for local copies
-        // the small triangle in the corner still runs directly.
-        painter.text(
-            prev.center(),
-            Align2::CENTER_CENTER,
-            "Открыть ветки ›",
-            FontId::proportional(13.0),
-            C_TEXT,
-        );
-        if p.is_local() && matches!(p.state, State::Idle | State::Error(_)) {
-            let r = stop_rect(prev);
-            painter.rect_filled(
-                r,
-                Rounding::same(6.0),
-                Color32::from_rgba_unmultiplied(10, 10, 12, 215),
-            );
-            painter.rect_stroke(r, Rounding::same(6.0), Stroke::new(1.0, C_BORDER_HOVER));
-            let c = r.center();
-            let tri = vec![
-                Pos2::new(c.x - 3.0, c.y - 5.0),
-                Pos2::new(c.x - 3.0, c.y + 5.0),
-                Pos2::new(c.x + 5.0, c.y),
-            ];
-            painter.add(egui::Shape::convex_polygon(
-                tri,
-                Color32::WHITE,
-                Stroke::NONE,
-            ));
-        }
-    } else if hovered && p.is_local() && matches!(p.state, State::Idle | State::Error(_)) {
-        let c = prev.center();
-        painter.circle_filled(c, 21.0, Color32::from_rgba_unmultiplied(8, 8, 10, 178));
-        painter.circle_stroke(
-            c,
-            21.0,
-            Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 70)),
-        );
-        let tri = vec![
-            Pos2::new(c.x - 5.0, c.y - 8.0),
-            Pos2::new(c.x - 5.0, c.y + 8.0),
-            Pos2::new(c.x + 8.0, c.y),
-        ];
-        painter.add(egui::Shape::convex_polygon(
-            tri,
-            Color32::WHITE,
-            Stroke::NONE,
-        ));
-    } else if hovered && is_cloud {
-        painter.rect_filled(
-            prev,
-            top_round,
-            Color32::from_rgba_unmultiplied(10, 10, 12, 110),
-        );
-        painter.text(
-            prev.center(),
-            Align2::CENTER_CENTER,
-            "Скачать",
-            FontId::proportional(13.0),
-            C_TEXT,
-        );
-    }
-
-    // "Update available" badge over the preview's top-left corner:
-    // blue when a sync can fix it, amber when local changes block it.
-    // Clickable: pulls this copy (branch card) or every behind copy
-    // of the group (gallery card).
-    let badge_rect: Option<Rect> = if info.behind > 0 {
-        let text_color = if info.behind_dirty {
-            Color32::from_rgb(22, 17, 3)
-        } else {
-            Color32::WHITE
+                .to_string(),
+            (_, Some(port)) => format!(":{port}"),
+            _ => "ЗАПУСК…".to_string(),
         };
-        let fill = if info.behind_dirty { C_AMBER } else { C_BLUE };
-        let galley = painter.layout_no_wrap(
-            format!("↓ {}", info.behind),
-            FontId::proportional(11.0),
-            text_color,
-        );
-        let pad = Vec2::new(7.0, 3.0);
-        let badge = Rect::from_min_size(prev.min + Vec2::new(8.0, 8.0), galley.size() + pad * 2.0);
-        painter.rect_filled(badge, Rounding::same(8.0), fill);
-        painter.galley(badge.min + pad, galley, text_color);
-        Some(badge)
-    } else {
-        None
-    };
-
-    // "Last run failed" chip over the preview's bottom-right corner.
-    // Clickable: opens that copy's log panel.
-    let fail_rect: Option<Rect> = if info.failed_id.is_some() && !info.running {
-        let galley = painter.layout_no_wrap(
-            "ошибка".to_string(),
-            FontId::proportional(11.0),
-            Color32::WHITE,
-        );
-        let pad = Vec2::new(7.0, 3.0);
-        let size = galley.size() + pad * 2.0;
-        let chip = Rect::from_min_size(
-            Pos2::new(prev.right() - size.x - 8.0, prev.bottom() - size.y - 8.0),
-            size,
-        );
-        painter.rect_filled(chip, Rounding::same(8.0), C_RED);
-        painter.galley(chip.min + pad, galley, Color32::WHITE);
-        Some(chip)
-    } else {
-        None
-    };
-
-    // "Dependencies stale" pill under the update badge: a sync moved
-    // a lockfile/manifest; the next run reinstalls automatically.
-    if info.deps_stale {
-        let galley = painter.layout_no_wrap(
-            "зависимости".to_string(),
-            FontId::proportional(11.0),
-            Color32::from_rgb(22, 17, 3),
-        );
-        let pad = Vec2::new(7.0, 3.0);
-        let y = badge_rect
-            .map(|r| r.bottom() + 4.0)
-            .unwrap_or(prev.top() + 8.0);
-        let pill = Rect::from_min_size(Pos2::new(prev.left() + 8.0, y), galley.size() + pad * 2.0);
-        painter.rect_filled(pill, Rounding::same(8.0), C_AMBER);
-        painter.galley(pill.min + pad, galley, Color32::from_rgb(22, 17, 3));
+        let g = painter.layout_no_wrap(where_, FontId::monospace(10.0), C_GREEN);
+        if cx + g.size().x <= right {
+            painter.galley(Pos2::new(cx, cy + 2.0), g, C_GREEN);
+        }
     }
 
-    // Interaction
+    // Updated date.
+    if let Some(date) = info.age {
+        painter.text(
+            Pos2::new(left, rect.top() + 128.0),
+            Align2::LEFT_TOP,
+            format!("Обновлено: {date}"),
+            FontId::proportional(10.5),
+            C_DIM,
+        );
+    }
+
+    // Bottom actions: ОТКРЫТЬ (wide) + ▶/■ quick zone + «…» menu.
+    let btn_y = rect.bottom() - pad - 28.0;
+    let menu_zone = Rect::from_min_size(Pos2::new(right - 30.0, btn_y), Vec2::new(30.0, 28.0));
+    let show_run =
+        info.running || (p.is_local() && matches!(p.state, State::Idle | State::Error(_)));
+    let run_zone = Rect::from_min_size(
+        Pos2::new(menu_zone.left() - 36.0, btn_y),
+        Vec2::new(30.0, 28.0),
+    );
+    let open_right = if show_run {
+        run_zone.left() - 6.0
+    } else {
+        menu_zone.left() - 6.0
+    };
+    let open_zone = Rect::from_min_max(Pos2::new(left, btn_y), Pos2::new(open_right, btn_y + 28.0));
+    let zone_btn = |zone: Rect, label: &str| {
+        let hov = hover_pos.is_some_and(|pt| zone.contains(pt));
+        if hov {
+            painter.rect_filled(zone, Rounding::same(2.0), Color32::from_rgb(30, 30, 34));
+        }
+        painter.rect_stroke(
+            zone,
+            Rounding::same(2.0),
+            Stroke::new(1.0, if hov { C_BORDER_HOVER } else { C_BORDER }),
+        );
+        painter.text(
+            zone.center(),
+            Align2::CENTER_CENTER,
+            label,
+            FontId::monospace(10.0),
+            if hov { C_TEXT } else { C_DIM },
+        );
+    };
+    zone_btn(open_zone, "ОТКРЫТЬ");
+    if show_run {
+        zone_btn(run_zone, if info.running { "■" } else { "▶" });
+    }
+
+    // Busy dim over the whole cell.
+    if let State::Busy(label) = &p.state {
+        painter.rect_filled(
+            rect,
+            Rounding::ZERO,
+            Color32::from_rgba_unmultiplied(8, 8, 10, 196),
+        );
+        let dots = ".".repeat(1 + ((info.time * 2.0) as usize % 3));
+        painter.text(
+            rect.center(),
+            Align2::CENTER_CENTER,
+            format!("{label}{dots}"),
+            FontId::monospace(11.0),
+            C_AMBER,
+        );
+    }
+
+    // «…» — a real menu button widget inside its zone.
+    let mut menu_ui = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(menu_zone)
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+    );
+    menu_ui.spacing_mut().button_padding = Vec2::new(7.0, 4.0);
+    menu_ui.menu_button("…", |ui| card_menu(ui, p, &info, actions));
+
+    // Interaction (zones; the «…» widget handles its own clicks).
     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
     let resp = match &p.description {
         Some(d) if !d.trim().is_empty() => resp.on_hover_text(d.as_str()),
         _ => resp,
     };
-
     if resp.clicked() {
         let pos = resp.interact_pointer_pos();
-        let in_stop = pos
-            .map(|pos| info.running && stop_rect(prev).contains(pos))
-            .unwrap_or(false);
-        let in_run = pos
-            .map(|pos| {
-                info.enter.is_some()
-                    && !info.running
-                    && p.is_local()
-                    && stop_rect(prev).contains(pos)
-            })
-            .unwrap_or(false);
-        let in_badge = pos
-            .map(|pos| {
-                badge_rect.is_some_and(|r| r.contains(pos))
-                    && !matches!(p.state, State::Busy(_))
-                    && (info.enter.is_some() || !info.running)
-            })
-            .unwrap_or(false);
-        let in_fail = pos
-            .map(|pos| fail_rect.is_some_and(|r| r.contains(pos)))
-            .unwrap_or(false);
-        if in_fail {
-            if let Some(fid) = info.failed_id {
-                actions.push(Action::ToggleLogs(fid.to_string()));
-            }
-        } else if in_badge {
+        let in_zone = |z: Rect| pos.is_some_and(|pt| z.contains(pt));
+        if in_zone(menu_zone) {
+            // handled by the MenuButton widget above
+        } else if gh_zone.is_some_and(|z| in_zone(z)) {
+            actions.push(Action::OpenGitHub(p.id.clone()));
+        } else if badge_rect.is_some_and(|z| in_zone(z))
+            && !matches!(p.state, State::Busy(_))
+            && (info.enter.is_some() || !info.running)
+        {
             if let Some(base) = info.enter {
                 actions.push(Action::PullGroup(base.to_string()));
             } else {
                 actions.push(Action::Pull(p.id.clone()));
             }
-        } else if in_stop {
-            actions.push(Action::Stop(p.id.clone()));
-        } else if in_run {
-            actions.push(Action::Run(p.id.clone()));
+        } else if fail_rect.is_some_and(|z| in_zone(z)) {
+            if let Some(fid) = info.failed_id {
+                actions.push(Action::ToggleLogs(fid.to_string()));
+            }
+        } else if show_run && in_zone(run_zone) {
+            actions.push(if info.running {
+                Action::Stop(p.id.clone())
+            } else {
+                Action::Run(p.id.clone())
+            });
         } else if let Some(base) = info.enter {
             actions.push(Action::EnterProject(base.to_string()));
         } else {
             actions.push(Action::CardClicked(p.id.clone()));
         }
     }
-
-    resp.context_menu(|ui| {
-        ui.set_min_width(200.0);
-        let id = p.id.clone();
-        if info.running {
-            if ui.button("Открыть в браузере").clicked() {
-                actions.push(Action::OpenBrowser(id.clone()));
-                ui.close_menu();
-            }
-            if let Some(u) = info.url {
-                if ui.button("Копировать URL").clicked() {
-                    ui.ctx().copy_text(u.to_string());
-                    ui.close_menu();
-                }
-            }
-            if ui.button("Перезапустить").clicked() {
-                actions.push(Action::Restart(id.clone()));
-                ui.close_menu();
-            }
-            if ui.button("Остановить").clicked() {
-                actions.push(Action::Stop(id.clone()));
-                ui.close_menu();
-            }
-        } else if p.is_local() {
-            if ui.button("Запустить").clicked() {
-                actions.push(Action::Run(id.clone()));
-                ui.close_menu();
-            }
-        } else if ui.button("Скачать (клонировать)").clicked() {
-            actions.push(Action::Clone(id.clone()));
-            ui.close_menu();
-        }
-        ui.separator();
-        let pin_label = if info.pinned {
-            "Открепить"
-        } else {
-            "Закрепить в начале галереи"
-        };
-        if ui.button(pin_label).clicked() {
-            actions.push(Action::TogglePin(base_of_project(p)));
-            ui.close_menu();
-        }
-        let hide_label = if info.hidden {
-            "Показать в галерее"
-        } else {
-            "Скрыть из галереи"
-        };
-        if ui.button(hide_label).clicked() {
-            actions.push(Action::ToggleHide(base_of_project(p)));
-            ui.close_menu();
-        }
-        if ui.button("Заметка…").clicked() {
-            actions.push(Action::EditNote(base_of_project(p)));
-            ui.close_menu();
-        }
-        if ui.button("README").clicked() {
-            actions.push(Action::ShowReadme(id.clone()));
-            ui.close_menu();
-        }
-        ui.menu_button("Статус", |ui| {
-            let base = base_of_project(p);
-            for (key, label) in [
-                ("work", "В работе"),
-                ("done", "Готово"),
-                ("dead", "Брошено"),
-            ] {
-                if ui
-                    .selectable_label(info.status == Some(key), label)
-                    .clicked()
-                {
-                    actions.push(Action::SetStatus(base.clone(), key));
-                    ui.close_menu();
-                }
-            }
-            ui.separator();
-            if ui
-                .selectable_label(info.status.is_none(), "Без статуса")
-                .clicked()
-            {
-                actions.push(Action::SetStatus(base.clone(), ""));
-                ui.close_menu();
-            }
-        });
-
-        if p.is_local() {
-            ui.separator();
-            if ui.button("Показать логи").clicked() {
-                actions.push(Action::ToggleLogs(id.clone()));
-                ui.close_menu();
-            }
-            if let Some(label) = info.compare_label {
-                if ui.button(label).clicked() {
-                    actions.push(Action::ComparePick(id.clone()));
-                    ui.close_menu();
-                }
-            }
-            if p.is_git && ui.button("Обновить (git pull)").clicked() {
-                actions.push(Action::Pull(id.clone()));
-                ui.close_menu();
-            }
-            if ui.button("Установить зависимости").clicked() {
-                actions.push(Action::Install(id.clone()));
-                ui.close_menu();
-            }
-            if ui
-                .button("Очистить артефакты (node_modules, target…)")
-                .clicked()
-            {
-                actions.push(Action::CleanArtifacts(id.clone()));
-                ui.close_menu();
-            }
-            ui.separator();
-            if ui.button("Открыть папку").clicked() {
-                actions.push(Action::OpenFolder(id.clone()));
-                ui.close_menu();
-            }
-            if ui.button("Открыть в VS Code").clicked() {
-                actions.push(Action::OpenEditor(id.clone()));
-                ui.close_menu();
-            }
-            if ui.button("Обновить превью").clicked() {
-                actions.push(Action::RefreshPreview(id.clone()));
-                ui.close_menu();
-            }
-        }
-        if p.repo.is_some() && ui.button("Открыть на GitHub").clicked() {
-            actions.push(Action::OpenGitHub(id.clone()));
-            ui.close_menu();
-        }
-        if p.is_local() {
-            ui.separator();
-            if ui
-                .button(RichText::new("Удалить локальную копию").color(C_RED))
-                .clicked()
-            {
-                actions.push(Action::AskDelete(id.clone()));
-                ui.close_menu();
-            }
-        }
-    });
-}
-
-fn stop_rect(prev: Rect) -> Rect {
-    Rect::from_min_size(
-        Pos2::new(prev.right() - 34.0, prev.top() + 8.0),
-        Vec2::splat(26.0),
-    )
+    resp.context_menu(|ui| card_menu(ui, p, &info, actions));
 }
 
 /// Dialog width that also fits small windows.
@@ -7220,35 +7177,6 @@ fn status_of(p: &Project, info: &CardInfo) -> (Color32, String, Color32) {
             }
         }
     }
-}
-
-fn placeholder(painter: &egui::Painter, rect: Rect, p: &Project) {
-    painter.rect_filled(
-        rect,
-        Rounding {
-            nw: 7.0,
-            ne: 7.0,
-            sw: 0.0,
-            se: 0.0,
-        },
-        palette_color(&p.name),
-    );
-    let ini = initials(&p.name);
-    painter.text(
-        rect.center() + Vec2::new(0.0, -4.0),
-        Align2::CENTER_CENTER,
-        ini.as_str(),
-        FontId::proportional(40.0),
-        Color32::from_rgba_unmultiplied(255, 255, 255, 48),
-    );
-    let tag = p.display_language().to_uppercase();
-    painter.text(
-        Pos2::new(rect.left() + 12.0, rect.bottom() - 22.0),
-        Align2::LEFT_TOP,
-        tag.as_str(),
-        FontId::proportional(10.0),
-        Color32::from_rgba_unmultiplied(255, 255, 255, 95),
-    );
 }
 
 fn initials(name: &str) -> String {
@@ -7419,31 +7347,40 @@ fn send(tx: &Sender<Msg>, ctx: &egui::Context, m: Msg) {
 }
 
 fn setup_style(ctx: &egui::Context) {
+    // ArtCraft-inspired theme: near-black, hairlines, square corners.
     let mut v = egui::Visuals::dark();
     v.panel_fill = C_BG;
-    v.window_fill = Color32::from_rgb(22, 23, 27);
-    v.extreme_bg_color = Color32::from_rgb(12, 12, 14);
-    v.faint_bg_color = Color32::from_rgb(27, 28, 33);
-    v.code_bg_color = Color32::from_rgb(27, 28, 33);
+    v.window_fill = Color32::from_rgb(15, 15, 17);
+    v.extreme_bg_color = Color32::from_rgb(8, 8, 9);
+    v.faint_bg_color = Color32::from_rgb(20, 20, 23);
+    v.code_bg_color = Color32::from_rgb(20, 20, 23);
     v.hyperlink_color = C_BLUE;
     v.selection.bg_fill = Color32::from_rgb(38, 58, 96);
     v.selection.stroke = Stroke::new(1.0, C_TEXT);
-    let r = Rounding::same(5.0);
+    let r = Rounding::same(2.0);
     v.widgets.noninteractive.rounding = r;
     v.widgets.inactive.rounding = r;
     v.widgets.hovered.rounding = r;
     v.widgets.active.rounding = r;
     v.widgets.open.rounding = r;
-    v.widgets.noninteractive.bg_fill = Color32::from_rgb(22, 23, 27);
-    v.widgets.noninteractive.weak_bg_fill = Color32::from_rgb(22, 23, 27);
-    v.widgets.inactive.bg_fill = Color32::from_rgb(33, 34, 40);
-    v.widgets.inactive.weak_bg_fill = Color32::from_rgb(33, 34, 40);
-    v.widgets.hovered.bg_fill = Color32::from_rgb(45, 47, 56);
-    v.widgets.hovered.weak_bg_fill = Color32::from_rgb(45, 47, 56);
-    v.widgets.active.bg_fill = Color32::from_rgb(53, 56, 68);
-    v.widgets.active.weak_bg_fill = Color32::from_rgb(53, 56, 68);
-    v.window_rounding = Rounding::same(8.0);
-    v.menu_rounding = Rounding::same(6.0);
+    v.widgets.noninteractive.bg_fill = Color32::from_rgb(15, 15, 17);
+    v.widgets.noninteractive.weak_bg_fill = Color32::from_rgb(15, 15, 17);
+    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, C_BORDER);
+    v.widgets.inactive.bg_fill = Color32::from_rgb(18, 18, 20);
+    v.widgets.inactive.weak_bg_fill = Color32::from_rgb(18, 18, 20);
+    v.widgets.inactive.bg_stroke = Stroke::new(1.0, C_BORDER);
+    v.widgets.hovered.bg_fill = Color32::from_rgb(31, 31, 35);
+    v.widgets.hovered.weak_bg_fill = Color32::from_rgb(31, 31, 35);
+    v.widgets.hovered.bg_stroke = Stroke::new(1.0, C_BORDER_HOVER);
+    v.widgets.active.bg_fill = Color32::from_rgb(40, 40, 45);
+    v.widgets.active.weak_bg_fill = Color32::from_rgb(40, 40, 45);
+    v.widgets.active.bg_stroke = Stroke::new(1.0, C_BORDER_HOVER);
+    v.widgets.open.bg_fill = Color32::from_rgb(31, 31, 35);
+    v.widgets.open.weak_bg_fill = Color32::from_rgb(31, 31, 35);
+    v.widgets.open.bg_stroke = Stroke::new(1.0, C_BORDER_HOVER);
+    v.window_rounding = Rounding::same(3.0);
+    v.menu_rounding = Rounding::same(3.0);
+    v.window_stroke = Stroke::new(1.0, C_BORDER);
     ctx.set_visuals(v);
 
     let mut style = (*ctx.style()).clone();
