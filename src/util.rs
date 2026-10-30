@@ -526,6 +526,32 @@ pub fn md_lines(text: &str) -> Vec<(MdLine, String)> {
     out
 }
 
+/// Family key of a repository name: strips trailing version
+/// segments ("proto", "lab", bare numbers, "v2"…) so iterations of
+/// one idea group together: "konigsberg.lab.proto-3" →
+/// "konigsberg", "portable.launcher.proto-1" → "portable.launcher".
+pub fn family_key(name: &str) -> String {
+    let lower = name.to_lowercase();
+    let mut toks: Vec<&str> = lower
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|s| !s.is_empty())
+        .collect();
+    let droppable = |s: &str| {
+        s.chars().all(|c| c.is_ascii_digit())
+            || matches!(s, "proto" | "prototype" | "lab" | "laab" | "v")
+            || (s.len() > 5 && s.starts_with("proto") && s[5..].chars().all(|c| c.is_ascii_digit()))
+            || (s.len() > 1 && s.starts_with('v') && s[1..].chars().all(|c| c.is_ascii_digit()))
+    };
+    while toks.len() > 1 && toks.last().is_some_and(|s| droppable(s)) {
+        toks.pop();
+    }
+    if toks.is_empty() {
+        lower
+    } else {
+        toks.join(".")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -692,5 +718,17 @@ mod tests {
         assert_eq!(v[3], (MdLine::Bullet, "item one".to_string()));
         assert_eq!(v[4], (MdLine::Code, "let x = 1;".to_string()));
         assert_eq!(v[5], (MdLine::Text, "[картинка: shot]".to_string()));
+    }
+    #[test]
+    fn family_key_strips_versions() {
+        assert_eq!(family_key("konigsberg.lab.proto-3"), "konigsberg");
+        assert_eq!(family_key("konigsberg.laab.proto-1"), "konigsberg");
+        assert_eq!(family_key("portable.launcher.proto-1"), "portable.launcher");
+        assert_eq!(family_key("3d.view.proto-1"), "3d.view");
+        assert_eq!(family_key("labs.hub.proto-1"), "labs.hub");
+        assert_eq!(family_key("car.lab.proto-2"), "car");
+        assert_eq!(family_key("LibCDR"), "libcdr");
+        assert_eq!(family_key("my-thing-v2"), "my.thing");
+        assert_eq!(family_key("proto"), "proto");
     }
 }

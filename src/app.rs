@@ -989,6 +989,30 @@ impl App {
     /// Repository groups for the gallery: every repository is ONE card,
     /// its local copies (main + branch variants) live inside, on the
     /// project page. Returns (base, representative index, local copies).
+    /// Other repository bases in the same name family (iterations
+    /// of one idea), freshest first, excluding `base` itself.
+    fn family_siblings(&self, base: &str) -> Vec<String> {
+        let key = crate::util::family_key(base);
+        let mut seen: Vec<(String, i64)> = Vec::new();
+        for p in &self.projects {
+            let b = base_of_project(p);
+            if b == base || crate::util::family_key(&b) != key {
+                continue;
+            }
+            let ts = p.last_commit_ts.unwrap_or(0);
+            match seen.iter_mut().find(|(x, _)| x == &b) {
+                Some((_, t)) => *t = (*t).max(ts),
+                None => seen.push((b, ts)),
+            }
+        }
+        seen.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+        seen.into_iter().map(|(b, _)| b).collect()
+    }
+
+    fn family_count(&self, base: &str) -> usize {
+        self.family_siblings(base).len() + 1
+    }
+
     fn repo_groups(&self) -> Vec<(String, usize, usize)> {
         let mut groups: Vec<(String, usize, usize)> = Vec::new();
         for (i, p) in self.projects.iter().enumerate() {
@@ -3720,6 +3744,7 @@ impl App {
         let pinned = self.cfg.pinned.iter().any(|b| b == base);
         let hidden = self.cfg.hidden.iter().any(|h| h == base);
         let status: Option<String> = self.cfg.statuses.get(base).cloned();
+        let family = self.family_count(base);
         let now_ts = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs() as i64)
@@ -3748,6 +3773,7 @@ impl App {
                     hidden,
                     archived,
                     copies,
+                    family,
                     age: age.as_deref(),
                     size: size.as_deref(),
                 };
@@ -3982,6 +4008,34 @@ impl App {
                         ));
                     }
                 });
+                // Other iterations of the same idea (name family).
+                let siblings = self.family_siblings(&base);
+                if !siblings.is_empty() {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.add_space(14.0);
+                        ui.label(
+                            RichText::new("Другие версии:")
+                                .size(11.5)
+                                .color(C_DIM),
+                        );
+                        for sib in siblings.iter().take(10) {
+                            if ui
+                                .button(RichText::new(sib.as_str()).size(11.5))
+                                .on_hover_text("Открыть эту версию")
+                                .clicked()
+                            {
+                                actions.push(Action::EnterProject(sib.clone()));
+                            }
+                        }
+                        if siblings.len() > 10 {
+                            ui.label(
+                                RichText::new(format!("…и ещё {}", siblings.len() - 10))
+                                    .size(11.5)
+                                    .color(C_DIM),
+                            );
+                        }
+                    });
+                }
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
                     ui.add_space(14.0);
@@ -4282,6 +4336,7 @@ impl App {
             .filter(|q| base_of_project(q) == base_self)
             .any(|q| q.deps_stale);
         let status: Option<String> = self.cfg.statuses.get(base_self.as_str()).cloned();
+        let family = self.family_count(&base_self);
         let me = &self.projects[idx];
         let compare_label: Option<String> = if me.is_local() && me.is_git {
             Some(match &self.compare_from {
@@ -4328,6 +4383,7 @@ impl App {
                 deps_stale,
                 compare_label: compare_label.as_deref(),
                 status: status.as_deref(),
+                family,
                 time,
             };
             card_paint(ui, p, info, actions);
@@ -6148,6 +6204,8 @@ struct CardInfo<'a> {
     compare_label: Option<&'a str>,
     /// User triage status key of this repository ("work"/"done"/"dead").
     status: Option<&'a str>,
+    /// Repositories in this name family, this one included.
+    family: usize,
     time: f64,
 }
 
@@ -6259,6 +6317,7 @@ struct RowInfo<'a> {
     hidden: bool,
     archived: bool,
     copies: usize,
+    family: usize,
     age: Option<&'a str>,
     size: Option<&'a str>,
 }
@@ -6365,6 +6424,14 @@ fn row_paint(ui: &mut egui::Ui, p: &Project, info: RowInfo, actions: &mut Vec<Ac
     }
     if info.copies > 1 {
         seg(&mut x, &format!("копий: {}", info.copies), C_DIM, &dim_font);
+    }
+    if info.family > 1 {
+        seg(
+            &mut x,
+            &format!("версий: {}", info.family),
+            C_DIM,
+            &dim_font,
+        );
     }
     if let Some(s) = info.size {
         seg(&mut x, s, C_DIM, &dim_font);
@@ -6586,6 +6653,9 @@ fn card_paint(ui: &mut egui::Ui, p: &Project, info: CardInfo, actions: &mut Vec<
     }
     if info.copies > 1 {
         sub.push_str(&format!("  ·  копий: {}", info.copies));
+    }
+    if info.family > 1 {
+        sub.push_str(&format!("  ·  версий: {}", info.family));
     }
     if let Some(a) = info.age {
         sub.push_str("  ·  ");
