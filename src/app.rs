@@ -472,8 +472,13 @@ impl App {
                     let txc = tx.clone();
                     let ctxc = ctx.clone();
                     let force = cfg.force_sync;
+                    let auto_update = cfg.auto_update;
                     par_for_each(&checks, 4, |(id, path)| {
-                        let out = git.sync_repo(path, force);
+                        let out = if auto_update {
+                            git.sync_repo(path, force)
+                        } else {
+                            git.fetch_state(path)
+                        };
                         send(
                             &txc,
                             &ctxc,
@@ -3963,6 +3968,17 @@ impl App {
                 ui.label(
                     RichText::new(
                         "Labs Hub — для просмотра и запуска: при обновлении копия приводится точно к GitHub (git reset --hard). Правки, сделанные прямо в папках копий, будут затёрты — редактируйте через GitHub Desktop/CLI и пушьте. Неотслеживаемые git файлы и копии-откаты на коммит не трогаются. Выключено = осторожный режим: грязные копии пропускаются.",
+                    )
+                    .size(11.5)
+                    .color(C_DIM),
+                );
+                ui.checkbox(
+                    &mut self.draft.auto_update,
+                    "Автоматически обновлять все установленные копии до последних версий",
+                );
+                ui.label(
+                    RichText::new(
+                        "Включено: при каждой синхронизации (интервал — ниже) хаб сам приводит все локальные копии к состоянию GitHub. Выключено: синхронизация только проверяет и обновляет бейджи «↓N», а сами обновления применяются вручную — кликом по бейджу или по счётчику «↓ Обновления».",
                     )
                     .size(11.5)
                     .color(C_DIM),

@@ -34,6 +34,11 @@ pub struct Config {
     /// dirty trees.
     #[serde(default = "yes")]
     pub force_sync: bool,
+    /// Update every installed copy to its GitHub state on each sync
+    /// cycle automatically. Off: sync only fetches and refreshes the
+    /// ↓N badges; updates are applied manually (badge/counter click).
+    #[serde(default = "yes")]
+    pub auto_update: bool,
     /// Auto-fetch + fast-forward every N minutes (0 = off).
     #[serde(default = "def_interval")]
     pub update_interval_min: u32,
@@ -103,6 +108,7 @@ impl Default for Config {
             repo_filter: String::new(),
             auto_clone: true,
             force_sync: true,
+            auto_update: true,
             update_interval_min: def_interval(),
             base_port: def_port(),
             package_manager: def_pm(),

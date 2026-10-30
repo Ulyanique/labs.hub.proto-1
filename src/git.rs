@@ -344,6 +344,21 @@ impl Git {
         .unwrap_or_default()
     }
 
+    /// Fetch + measure only (auto-update off): refreshes the ↓N
+    /// badge data without touching HEAD or the working tree.
+    pub fn fetch_state(&self, dir: &Path) -> SyncOutcome {
+        let branch = self.current_branch(dir);
+        let _ = self.fetch(dir);
+        SyncOutcome {
+            branch,
+            dirty: !self.is_clean(dir),
+            updated: false,
+            behind: self.behind_count(dir),
+            discarded: false,
+            deps_changed: false,
+        }
+    }
+
     /// fetch + bring this copy up to date with its upstream.
     ///
     /// Cautious mode (force=false): fast-forward only, and only when
@@ -588,6 +603,13 @@ mod tests {
         let git = Git::new("");
         // Cautious mode: dirty blocks the update, edit survives.
         let out = git.sync_repo(&clone, false);
+        assert!(!out.updated && out.dirty && !out.discarded && out.behind == 1);
+        assert_eq!(
+            std::fs::read_to_string(clone.join("f.txt")).unwrap(),
+            "local edit"
+        );
+        // Fetch-only mode: reports the lag, touches nothing.
+        let out = git.fetch_state(&clone);
         assert!(!out.updated && out.dirty && !out.discarded && out.behind == 1);
         assert_eq!(
             std::fs::read_to_string(clone.join("f.txt")).unwrap(),
