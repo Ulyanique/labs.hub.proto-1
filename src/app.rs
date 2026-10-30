@@ -3139,8 +3139,6 @@ impl App {
     fn top_bar(&mut self, ctx: &egui::Context) {
         let mut do_sync = false;
         let mut open_settings = false;
-        let mut flip_sort = false;
-        let mut flip_view = false;
         let mut bulk_clone = false;
         let mut hide_visible = false;
         let mut bulk_pull = false;
@@ -3186,34 +3184,49 @@ impl App {
                     }
                 }
                 ui.add_space(10.0);
+                ui.label(RichText::new("СОРТИРОВКА").size(9.5).color(C_DIM));
                 let sort_label = if self.cfg.sort_size {
-                    "Сначала: большие"
+                    "По размеру"
                 } else if self.cfg.sort_fresh {
-                    "Сначала: свежие"
+                    "Недавно обновлённые"
                 } else {
-                    "Сначала: по имени"
+                    "По имени"
                 };
-                if ui
-                    .button(RichText::new(sort_label).size(11.5))
-                    .on_hover_text(
-                        "Порядок галереи (клик переключает): свежие → по имени → по размеру на диске",
-                    )
-                    .clicked()
-                {
-                    flip_sort = true;
-                }
+                egui::ComboBox::from_id_salt("sort_combo")
+                    .selected_text(sort_label)
+                    .show_ui(ui, |ui| {
+                        let cur = (self.cfg.sort_fresh, self.cfg.sort_size);
+                        for (label, val) in [
+                            ("Недавно обновлённые", (true, false)),
+                            ("По имени", (false, false)),
+                            ("По размеру", (false, true)),
+                        ] {
+                            if ui.selectable_label(cur == val, label).clicked() {
+                                self.cfg.sort_fresh = val.0;
+                                self.cfg.sort_size = val.1;
+                                self.cfg.save();
+                            }
+                        }
+                    });
                 ui.add_space(6.0);
-                let view_label = if self.cfg.view_list {
-                    "Вид: список"
-                } else {
-                    "Вид: сетка"
-                };
+                ui.label(RichText::new("ВИД").size(9.5).color(C_DIM));
                 if ui
-                    .button(RichText::new(view_label).size(11.5))
-                    .on_hover_text("Как показывать галерею: плитками с превью или компактными строками (удобно при сотнях проектов)")
+                    .selectable_label(!self.cfg.view_list, "Сетка")
+                    .on_hover_text("Галерея ячейками с превью")
                     .clicked()
+                    && self.cfg.view_list
                 {
-                    flip_view = true;
+                    self.cfg.view_list = false;
+                    self.cfg.save();
+                }
+                if ui
+                    .selectable_label(self.cfg.view_list, "Список")
+                    .on_hover_text("Галерея компактными строками (удобно при сотнях проектов)")
+                    .clicked()
+                    && !self.cfg.view_list
+                {
+                    self.cfg.view_list = true;
+                    self.cfg.save();
                 }
                 ui.add_space(6.0);
                 let kind_text = self
@@ -3440,23 +3453,6 @@ impl App {
             });
             ui.add_space(5.0);
         });
-        if flip_view {
-            self.cfg.view_list = !self.cfg.view_list;
-            self.cfg.save();
-        }
-        if flip_sort {
-            // Cycle the three gallery orders through the two flags:
-            // fresh (true,false) → name (false,false) → size (false,true).
-            if self.cfg.sort_size {
-                self.cfg.sort_size = false;
-                self.cfg.sort_fresh = true;
-            } else if self.cfg.sort_fresh {
-                self.cfg.sort_fresh = false;
-            } else {
-                self.cfg.sort_size = true;
-            }
-            self.cfg.save();
-        }
         if open_settings {
             self.draft = self.cfg.clone();
             self.settings_open = true;
@@ -4419,6 +4415,52 @@ impl App {
                 time,
             };
             card_paint(ui, p, info, actions);
+        });
+    }
+
+    /// Bottom hairline status strip (ArtCraft-style): last check
+    /// time on the left, collection counters on the right.
+    fn status_bar(&self, ctx: &egui::Context) {
+        let now_ts = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        let checked = match self.last_sync_ok_ts {
+            Some(ts) => {
+                let age = crate::util::age_string(ts, now_ts);
+                if age == "только что" {
+                    "Проверено только что · через GitHub".to_string()
+                } else {
+                    format!("Проверено {age} назад · через GitHub")
+                }
+            }
+            None => "Ещё не проверялось".to_string(),
+        };
+        let groups = self
+            .projects
+            .iter()
+            .map(base_of_project)
+            .collect::<HashSet<_>>()
+            .len();
+        let copies = self.projects.iter().filter(|p| p.is_local()).count();
+        egui::TopBottomPanel::bottom("status_bar").show(ctx, |ui| {
+            ui.add_space(3.0);
+            ui.horizontal(|ui| {
+                ui.add_space(8.0);
+                ui.label(RichText::new(checked.to_uppercase()).size(9.5).color(C_DIM));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.add_space(8.0);
+                    ui.label(
+                        RichText::new(format!(
+                            "ПРОЕКТОВ: {groups} · КОПИЙ: {copies} · ЗАПУЩЕНО: {}",
+                            self.running.len()
+                        ))
+                        .size(9.5)
+                        .color(C_DIM),
+                    );
+                });
+            });
+            ui.add_space(3.0);
         });
     }
 
@@ -6221,6 +6263,7 @@ impl eframe::App for App {
 
         let mut actions: Vec<Action> = Vec::new();
         self.top_bar(ctx);
+        self.status_bar(ctx);
         self.log_panel(ctx, &mut actions);
         self.gallery(ctx, &mut actions);
         self.settings_window(ctx);
