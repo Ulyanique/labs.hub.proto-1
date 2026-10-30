@@ -197,6 +197,23 @@ pub fn previews_dir() -> PathBuf {
     d
 }
 
+/// Last measured folder sizes (project id → bytes), persisted so
+/// cards and the Disk window have numbers immediately at startup.
+/// Values are re-measured in the background each session anyway.
+pub fn load_sizes() -> std::collections::HashMap<String, u64> {
+    let path = data_dir().join("sizes.json");
+    std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
+}
+
+pub fn save_sizes(sizes: &std::collections::HashMap<String, u64>) {
+    if let Ok(text) = serde_json::to_string(sizes) {
+        let _ = std::fs::write(data_dir().join("sizes.json"), text);
+    }
+}
+
 /// Shared, reusable dependency stores: pnpm store, npm cache, pip cache.
 pub fn shared_dir() -> PathBuf {
     let d = data_dir().join("shared");

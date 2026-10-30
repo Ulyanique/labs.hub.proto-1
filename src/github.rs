@@ -1,7 +1,7 @@
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct RepoInfo {
     pub name: String,
     pub full_name: String,
@@ -35,6 +35,12 @@ fn api_err(e: ureq::Error) -> String {
 }
 
 fn api_get(url: &str, token: &str) -> Result<ureq::Response, String> {
+    api_get_match(url, token, None)
+}
+
+/// api_get with an optional If-None-Match etag (conditional request:
+/// an unchanged resource answers 304 and costs no rate-limit quota).
+fn api_get_match(url: &str, token: &str, etag: Option<&str>) -> Result<ureq::Response, String> {
     let req = ureq::get(url)
         .set("Accept", "application/vnd.github+json")
         .set("X-GitHub-Api-Version", "2022-11-28")
@@ -46,18 +52,58 @@ fn api_get(url: &str, token: &str) -> Result<ureq::Response, String> {
     } else {
         req.set("Authorization", &format!("Bearer {token}"))
     };
+    let req = match etag {
+        Some(e) => req.set("If-None-Match", e),
+        None => req,
+    };
     req.call().map_err(api_err)
+}
+
+/// Result of a repo-list fetch: a fresh list, or "unchanged" when
+/// the cached ETag still matches (one 304, no quota spent).
+pub enum ReposFetch {
+    Fresh {
+        repos: Vec<RepoInfo>,
+        etag: Option<String>,
+        /// (remaining, limit) hourly API quota, when reported.
+        rate: Option<(u32, u32)>,
+    },
+    NotModified {
+        rate: Option<(u32, u32)>,
+    },
+}
+
+fn rate_of(resp: &ureq::Response) -> Option<(u32, u32)> {
+    let rem: u32 = resp.header("x-ratelimit-remaining")?.trim().parse().ok()?;
+    let lim: u32 = resp.header("x-ratelimit-limit")?.trim().parse().ok()?;
+    Some((rem, lim))
 }
 
 /// List all repos visible to the token (owned + collaborations + orgs,
 /// public + private — as far as the token's permissions allow).
-pub fn fetch_repos(token: &str) -> Result<Vec<RepoInfo>, String> {
+/// With an ETag from a previous fetch, an unchanged list comes back
+/// as NotModified. Only page 1 is conditional: the list is sorted by
+/// update time, so any repo change reshapes page 1 first.
+pub fn fetch_repos(token: &str, etag: Option<&str>) -> Result<ReposFetch, String> {
     let mut all = Vec::new();
+    let mut first_etag = None;
+    let mut rate = None;
     for page in 1..=5u32 {
         let url = format!(
             "https://api.github.com/user/repos?per_page=100&sort=updated&visibility=all&affiliation=owner,collaborator,organization_member&page={page}"
         );
-        let resp = api_get(&url, token)?;
+        let resp = if page == 1 {
+            api_get_match(&url, token, etag)?
+        } else {
+            api_get(&url, token)?
+        };
+        rate = rate_of(&resp).or(rate);
+        if page == 1 && resp.status() == 304 {
+            return Ok(ReposFetch::NotModified { rate });
+        }
+        if page == 1 {
+            first_etag = resp.header("etag").map(|h| h.to_string());
+        }
         let repos: Vec<RepoInfo> = resp
             .into_json()
             .map_err(|e| format!("GitHub: не удалось прочитать ответ ({e})"))?;
@@ -67,7 +113,44 @@ pub fn fetch_repos(token: &str) -> Result<Vec<RepoInfo>, String> {
             break;
         }
     }
-    Ok(all)
+    Ok(ReposFetch::Fresh {
+        repos: all,
+        etag: first_etag,
+        rate,
+    })
+}
+
+/// On-disk cache of the last repo list (~/.labshub/repos.json):
+/// paints the cloud gallery instantly at startup, works offline,
+/// and carries the ETag for conditional revalidation.
+#[derive(Serialize, Deserialize)]
+pub struct RepoCache {
+    pub etag: Option<String>,
+    pub fetched_at: i64,
+    pub repos: Vec<RepoInfo>,
+}
+
+fn repo_cache_path() -> std::path::PathBuf {
+    crate::config::data_dir().join("repos.json")
+}
+
+pub fn load_repo_cache() -> Option<RepoCache> {
+    let text = std::fs::read_to_string(repo_cache_path()).ok()?;
+    serde_json::from_str(&text).ok()
+}
+
+pub fn save_repo_cache(etag: Option<String>, repos: &[RepoInfo]) {
+    let cache = RepoCache {
+        etag,
+        fetched_at: std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0),
+        repos: repos.to_vec(),
+    };
+    if let Ok(text) = serde_json::to_string(&cache) {
+        let _ = std::fs::write(repo_cache_path(), text);
+    }
 }
 
 #[derive(Deserialize)]
@@ -340,5 +423,29 @@ mod tests {
         assert!(s.contains("scopes: repo, read:org"));
         // Fine-grained tokens send no scopes header: no scopes suffix.
         assert!(!info(3, &[]).summary().contains("scopes"));
+    }
+
+    #[test]
+    fn repo_cache_roundtrips() {
+        let cache = RepoCache {
+            etag: Some("W/\"abc\"".into()),
+            fetched_at: 42,
+            repos: vec![RepoInfo {
+                name: "x".into(),
+                full_name: "o/x".into(),
+                private: true,
+                archived: false,
+                language: None,
+                description: None,
+                default_branch: Some("main".into()),
+                clone_url: "u".into(),
+                html_url: "h".into(),
+                pushed_at: None,
+            }],
+        };
+        let s = serde_json::to_string(&cache).unwrap();
+        let back: RepoCache = serde_json::from_str(&s).unwrap();
+        assert_eq!(back.repos[0].full_name, "o/x");
+        assert_eq!(back.etag.as_deref(), Some("W/\"abc\""));
     }
 }

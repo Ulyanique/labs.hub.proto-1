@@ -151,6 +151,9 @@ pub struct App {
     logs: HashMap<String, LogBuf>,
     previews: HashMap<String, TextureHandle>,
     preview_tried: HashSet<String>,
+    /// Last frame each loaded preview was on screen (LRU eviction).
+    preview_seen: HashMap<String, u64>,
+    frame_no: u64,
     branches: HashMap<String, Vec<String>>,
     branches_loading: HashSet<String>,
     /// Base name of the repository whose branch page is open (None = gallery).
@@ -170,6 +173,14 @@ pub struct App {
     branch_after_clone: HashMap<String, String>,
     /// project id → measured folder size in bytes.
     dir_sizes: HashMap<String, u64>,
+    /// Ids measured this session (dir_sizes may hold last session's
+    /// persisted values until the background refresh lands).
+    sizes_fresh: HashSet<String>,
+    /// Persisted size cache needs flushing (debounced in update).
+    sizes_dirty: bool,
+    sizes_saved_at: Instant,
+    /// GitHub API quota (remaining, limit) from the last repo fetch.
+    api_rate: Option<(u32, u32)>,
     measuring: HashSet<String>,
     /// Cloud repos whose README preview fetch was attempted this session.
     cloud_preview_tried: HashSet<String>,
@@ -292,6 +303,8 @@ impl App {
             running: HashMap::new(),
             logs: HashMap::new(),
             previews: HashMap::new(),
+            preview_seen: HashMap::new(),
+            frame_no: 0,
             preview_tried: HashSet::new(),
             branches: HashMap::new(),
             branches_loading: HashSet::new(),
@@ -303,7 +316,11 @@ impl App {
             cloud_branches: HashMap::new(),
             cloud_branches_loading: HashSet::new(),
             branch_after_clone: HashMap::new(),
-            dir_sizes: HashMap::new(),
+            dir_sizes: crate::config::load_sizes(),
+            sizes_fresh: HashSet::new(),
+            sizes_dirty: false,
+            sizes_saved_at: Instant::now(),
+            api_rate: None,
             measuring: HashSet::new(),
             cloud_preview_tried: HashSet::new(),
             cloud_preview_queue: Default::default(),
@@ -535,9 +552,32 @@ impl App {
                     crate::self_update::current_branch(),
                 )),
             );
-            match crate::github::fetch_repos(&cfg.token) {
-                Ok(repos) => {
-                    send(&tx, &ctx, Msg::Repos(Ok(repos.clone())));
+            // Conditional revalidation: an unchanged repo list costs
+            // one 304 instead of re-downloading every page.
+            let cache = crate::github::load_repo_cache();
+            let etag = cache.as_ref().and_then(|c| c.etag.clone());
+            match crate::github::fetch_repos(&cfg.token, etag.as_deref()) {
+                Ok(fetch) => {
+                    use crate::github::ReposFetch;
+                    let repos = match fetch {
+                        ReposFetch::Fresh { repos, etag, rate } => {
+                            crate::github::save_repo_cache(etag.clone(), &repos);
+                            send(
+                                &tx,
+                                &ctx,
+                                Msg::Repos(Ok(ReposFetch::Fresh {
+                                    repos: repos.clone(),
+                                    etag,
+                                    rate,
+                                })),
+                            );
+                            repos
+                        }
+                        ReposFetch::NotModified { rate } => {
+                            send(&tx, &ctx, Msg::Repos(Ok(ReposFetch::NotModified { rate })));
+                            cache.map(|c| c.repos).unwrap_or_default()
+                        }
+                    };
                     if cfg.auto_clone {
                         let todo: Vec<&RepoInfo> = repos
                             .iter()
@@ -1098,9 +1138,7 @@ impl App {
             .projects
             .iter()
             .filter(|p| {
-                p.is_local()
-                    && !self.dir_sizes.contains_key(&p.id)
-                    && !self.measuring.contains(&p.id)
+                p.is_local() && !self.sizes_fresh.contains(&p.id) && !self.measuring.contains(&p.id)
             })
             .filter_map(|p| p.path.clone().map(|path| (p.id.clone(), path)))
             .collect();
@@ -1831,7 +1869,7 @@ impl App {
     }
 
     fn do_measure_size(&mut self, id: &str) {
-        if self.measuring.contains(id) || self.dir_sizes.contains_key(id) {
+        if self.measuring.contains(id) || self.sizes_fresh.contains(id) {
             return;
         }
         let path = match self.project(id).and_then(|p| p.path.clone()) {
@@ -2413,12 +2451,20 @@ impl App {
                         self.start_sync();
                     }
                 }
-                Msg::Repos(Ok(repos)) => {
-                    self.last_sync_private = Some(repos.iter().filter(|r| r.private).count());
-                    self.github_names = Some(repos.iter().map(|r| r.full_name.clone()).collect());
-                    self.merge_repos(repos);
-                    self.maybe_private_hint();
-                }
+                Msg::Repos(Ok(fetch)) => match fetch {
+                    crate::github::ReposFetch::Fresh { repos, rate, .. } => {
+                        self.api_rate = rate;
+                        self.last_sync_private = Some(repos.iter().filter(|r| r.private).count());
+                        self.github_names =
+                            Some(repos.iter().map(|r| r.full_name.clone()).collect());
+                        self.merge_repos(repos);
+                        self.maybe_private_hint();
+                    }
+                    crate::github::ReposFetch::NotModified { rate } => {
+                        // The cached list was already merged at startup.
+                        self.api_rate = rate;
+                    }
+                },
                 Msg::Repos(Err(e)) => self.toast(e),
                 Msg::UpdateChecked(res) => {
                     self.update_checking = false;
@@ -2636,11 +2682,15 @@ impl App {
                 }
                 Msg::DirSize { id, bytes } => {
                     self.measuring.remove(&id);
+                    self.sizes_fresh.insert(id.clone());
                     self.dir_sizes.insert(id, bytes);
+                    self.sizes_dirty = true;
                 }
                 Msg::ArtifactsCleaned { id, freed, names } => {
                     self.installed_once.remove(&id);
                     self.dir_sizes.remove(&id);
+                    self.sizes_fresh.remove(&id);
+                    self.sizes_dirty = true;
                     if let Some((left, total)) = &mut self.bulk_clean {
                         *total += freed;
                         *left = left.saturating_sub(1);
@@ -3127,7 +3177,11 @@ impl App {
     }
 
     fn ensure_preview(&mut self, ctx: &egui::Context, id: &str) {
-        if self.previews.contains_key(id) || self.preview_tried.contains(id) {
+        if self.previews.contains_key(id) {
+            self.preview_seen.insert(id.to_string(), self.frame_no);
+            return;
+        }
+        if self.preview_tried.contains(id) {
             return;
         }
         self.preview_tried.insert(id.to_string());
@@ -3137,6 +3191,7 @@ impl App {
         };
         if let Some(tex) = load_texture(ctx, id, &path) {
             self.previews.insert(id.to_string(), tex);
+            self.preview_seen.insert(id.to_string(), self.frame_no);
         }
     }
 
@@ -5617,7 +5672,8 @@ impl App {
             self.do_clean_all_artifacts();
         }
         if remeasure {
-            self.dir_sizes.clear();
+            // Keep showing the old numbers until fresh ones land.
+            self.sizes_fresh.clear();
             self.measure_missing_sizes();
         }
         for base in clean_bases {
@@ -6088,6 +6144,9 @@ impl App {
                 (_, Some(info)) => format!("Токен GitHub: задан (аккаунт {})\n", info.login),
                 _ => "Токен GitHub: задан\n".to_string(),
             });
+            if let Some((rem, lim)) = self.api_rate {
+                out.push_str(&format!("GitHub API: осталось {rem} из {lim} запросов\n"));
+            }
             match &self.diag {
                 Some(tools) => {
                     for tool in tools {
@@ -6242,9 +6301,44 @@ impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         if !self.started {
             self.started = true;
+            // Paint the cloud gallery from the on-disk repo list
+            // right away (and have «нет на GitHub» data offline);
+            // the sync that follows revalidates it.
+            if let Some(cache) = crate::github::load_repo_cache() {
+                self.last_sync_private = Some(cache.repos.iter().filter(|r| r.private).count());
+                self.github_names = Some(cache.repos.iter().map(|r| r.full_name.clone()).collect());
+                self.merge_repos(cache.repos);
+            }
             self.start_scan();
         }
         self.handle_msgs(ctx);
+        self.frame_no += 1;
+        // Keep GPU memory bounded: drop preview textures that have
+        // been off-screen for a while (they reload from disk cache).
+        if self.previews.len() > 240 {
+            let now = self.frame_no;
+            let stale: Vec<String> = self
+                .previews
+                .keys()
+                .filter(|id| {
+                    self.preview_seen
+                        .get(id.as_str())
+                        .map_or(true, |f| *f + 3 < now)
+                })
+                .cloned()
+                .collect();
+            for id in stale {
+                self.previews.remove(&id);
+                self.preview_tried.remove(&id);
+                self.preview_seen.remove(&id);
+            }
+        }
+        // Flush the persisted folder-size cache (debounced).
+        if self.sizes_dirty && self.sizes_saved_at.elapsed() > Duration::from_secs(5) {
+            self.sizes_saved_at = Instant::now();
+            self.sizes_dirty = false;
+            crate::config::save_sizes(&self.dir_sizes);
+        }
         self.maybe_begin_update();
 
         if self.cfg.update_interval_min > 0

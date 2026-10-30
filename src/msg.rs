@@ -1,11 +1,10 @@
-use crate::github::RepoInfo;
 use crate::project::Project;
 use std::path::PathBuf;
 
 /// Everything background threads report back to the UI thread.
 pub enum Msg {
     Scanned(Vec<Project>),
-    Repos(Result<Vec<RepoInfo>, String>),
+    Repos(Result<crate::github::ReposFetch, String>),
     SyncDone,
     /// Sync check-pass progress (copies checked so far / total).
     SyncProgress {
