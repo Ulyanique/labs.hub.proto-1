@@ -37,8 +37,8 @@ const C_RED: Color32 = Color32::from_rgb(248, 81, 73);
 const C_BLUE: Color32 = Color32::from_rgb(88, 166, 255);
 
 const CARD_W: f32 = 292.0;
-const PREVIEW_H: f32 = 120.0;
-const CARD_H: f32 = PREVIEW_H + 58.0;
+const PREVIEW_H: f32 = 128.0;
+const CARD_H: f32 = PREVIEW_H + 180.0;
 const GAP: f32 = 14.0;
 
 #[derive(PartialEq, Clone, Copy)]
@@ -6874,34 +6874,45 @@ fn card_paint(ui: &mut egui::Ui, p: &Project, info: CardInfo, actions: &mut Vec<
         None
     };
 
-    // Icon tile: preview (square-cropped) or monogram.
-    let icon = Rect::from_min_size(Pos2::new(left, rect.top() + 30.0), Vec2::splat(44.0));
+    // Preview band: full-width cover-cropped screenshot, or a
+    // monogram panel in the project palette color.
+    let band = Rect::from_min_max(
+        Pos2::new(rect.left() + 1.0, rect.top() + 26.0),
+        Pos2::new(rect.right() - 1.0, rect.top() + 26.0 + PREVIEW_H),
+    );
     match info.tex {
         Some((tid, tsize)) => {
-            let uv = cover_uv(tsize, icon.size());
+            let uv = cover_uv(tsize, band.size());
             let tint = if is_cloud {
                 Color32::from_gray(140)
             } else {
                 Color32::WHITE
             };
-            painter.image(tid, icon, uv, tint);
+            painter.image(tid, band, uv, tint);
         }
         None => {
-            painter.rect_filled(icon, Rounding::same(6.0), palette_color(&p.name));
+            painter.rect_filled(band, Rounding::ZERO, palette_color(&p.name));
             painter.text(
-                icon.center(),
+                band.center(),
                 Align2::CENTER_CENTER,
                 initials(&p.name).as_str(),
-                FontId::proportional(15.0),
-                Color32::from_rgba_unmultiplied(255, 255, 255, 95),
+                FontId::proportional(42.0),
+                Color32::from_rgba_unmultiplied(255, 255, 255, 80),
             );
         }
     }
+    painter.line_segment(
+        [
+            Pos2::new(rect.left(), band.bottom()),
+            Pos2::new(rect.right(), band.bottom()),
+        ],
+        Stroke::new(1.0, C_BORDER),
+    );
 
     // Name (run state at the right), meta sub-line under it.
     let (dot, status_text, state_color) = status_of(p, &info);
-    let name_y = rect.top() + 31.0;
-    let mut name_x = icon.right() + 10.0;
+    let name_y = band.bottom() + 9.0;
+    let mut name_x = left;
     if info.pinned {
         painter.circle_filled(Pos2::new(name_x + 3.0, name_y + 7.0), 3.2, C_AMBER);
         name_x += 11.0;
@@ -6978,7 +6989,7 @@ fn card_paint(ui: &mut egui::Ui, p: &Project, info: CardInfo, actions: &mut Vec<
         let sub_font = FontId::proportional(11.0);
         let sub = fit(painter, &parts.join("  ·  "), &sub_font, right - name_x);
         painter.text(
-            Pos2::new(name_x, rect.top() + 55.0),
+            Pos2::new(name_x, name_y + 23.0),
             Align2::LEFT_TOP,
             sub.as_str(),
             sub_font,
@@ -6996,7 +7007,7 @@ fn card_paint(ui: &mut egui::Ui, p: &Project, info: CardInfo, actions: &mut Vec<
         let dfont = FontId::proportional(11.5);
         let d = fit(painter, d, &dfont, rect.width() - 2.0 * pad);
         painter.text(
-            Pos2::new(left, rect.top() + 86.0),
+            Pos2::new(left, name_y + 42.0),
             Align2::LEFT_TOP,
             d.as_str(),
             dfont,
@@ -7005,7 +7016,7 @@ fn card_paint(ui: &mut egui::Ui, p: &Project, info: CardInfo, actions: &mut Vec<
     }
 
     // Chips row: updates / failure / stale deps / triage status.
-    let cy = rect.top() + 104.0;
+    let cy = name_y + 61.0;
     let mut cx = left;
     let chip = |cx: &mut f32, text: &str, color: Color32| -> Option<Rect> {
         let g = painter.layout_no_wrap(text.to_string(), FontId::monospace(9.5), color);
@@ -7058,7 +7069,7 @@ fn card_paint(ui: &mut egui::Ui, p: &Project, info: CardInfo, actions: &mut Vec<
     // Updated date.
     if let Some(date) = info.age {
         painter.text(
-            Pos2::new(left, rect.top() + 128.0),
+            Pos2::new(left, name_y + 84.0),
             Align2::LEFT_TOP,
             format!("Обновлено: {date}"),
             FontId::proportional(10.5),
