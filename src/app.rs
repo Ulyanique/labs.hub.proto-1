@@ -1101,6 +1101,7 @@ impl App {
 
     fn merge_scanned(&mut self, list: Vec<Project>) {
         let mut seen: HashSet<String> = HashSet::new();
+        let mut refresh_previews: Vec<String> = Vec::new();
         for np in list {
             seen.insert(np.id.clone());
             if let Some(old) = self.projects.iter_mut().find(|p| p.id == np.id) {
@@ -1112,12 +1113,19 @@ impl App {
                 old.variant_of = np.variant_of;
                 old.is_git = np.is_git;
                 old.name = np.name;
-                if old.preview_path.is_none() {
+                if old.preview_path != np.preview_path {
+                    // A new/changed preview (e.g. preview.png committed to
+                    // the repo) wins over the cached screenshot.
                     old.preview_path = np.preview_path;
+                    refresh_previews.push(np.id.clone());
                 }
             } else {
                 self.projects.push(np);
             }
+        }
+        for id in refresh_previews {
+            self.previews.remove(&id);
+            self.preview_tried.remove(&id);
         }
         let running = &self.running;
         self.projects
