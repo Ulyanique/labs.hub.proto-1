@@ -183,6 +183,11 @@ pub struct App {
     /// Persisted size cache needs flushing (debounced in update).
     sizes_dirty: bool,
     sizes_saved_at: Instant,
+    /// Copy to re-clone right after its deletion lands (diagnostics
+    /// «Скачать заново» repair for broken copies).
+    pending_reclone: Option<String>,
+    /// Artifact autopilot already ran this session.
+    auto_cleaned: bool,
     /// GitHub API quota (remaining, limit) from the last repo fetch.
     api_rate: Option<(u32, u32)>,
     measuring: HashSet<String>,
@@ -328,6 +333,8 @@ impl App {
             sizes_fresh: HashSet::new(),
             sizes_dirty: false,
             sizes_saved_at: Instant::now(),
+            pending_reclone: None,
+            auto_cleaned: false,
             api_rate: None,
             measuring: HashSet::new(),
             cloud_preview_tried: HashSet::new(),
@@ -606,7 +613,7 @@ impl App {
                         par_for_each(&todo, 3, |repo| {
                             let dest = dir.join(&repo.name);
                             let result = git
-                                .clone_repo(&repo.clone_url, &dest)
+                                .clone_repo(&repo.clone_url, &dest, cfg.partial_clone)
                                 .map(|_| attach_repo(load_local(dest.clone(), &git), repo));
                             send(
                                 &txc,
@@ -684,7 +691,7 @@ impl App {
             let result = if dest.exists() {
                 Ok(load_local(dest, &git))
             } else {
-                git.clone_repo(&repo.clone_url, &dest)
+                git.clone_repo(&repo.clone_url, &dest, cfg.partial_clone)
                     .map(|_| load_local(dest, &git))
             };
             let result = result.map(|p| attach_repo(p, &repo));
@@ -1938,6 +1945,85 @@ impl App {
 
     /// Clean build artifacts in every local copy that is not running
     /// or busy. Per-copy results are folded into one summary toast.
+    /// Optional autopilot (Settings): after the first successful
+    /// sync of the session, clean build artifacts from copies that
+    /// have not been launched in over 90 days. One folded toast.
+    fn maybe_auto_clean(&mut self) {
+        if !self.cfg.auto_clean_artifacts || self.auto_cleaned || self.bulk_clean.is_some() {
+            return;
+        }
+        self.auto_cleaned = true;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        let ids: Vec<String> = self
+            .projects
+            .iter()
+            .filter(|p| {
+                p.is_local()
+                    && !self.running.contains_key(&p.id)
+                    && !matches!(p.state, State::Busy(_))
+                    && self
+                        .cfg
+                        .recent_runs
+                        .get(&p.id)
+                        .map_or(true, |ts| now - ts > 90 * 86_400)
+            })
+            .map(|p| p.id.clone())
+            .collect();
+        if ids.is_empty() {
+            return;
+        }
+        self.bulk_clean = Some((ids.len(), 0));
+        for id in &ids {
+            self.do_clean_artifacts(id);
+        }
+    }
+
+    /// Run git gc in every local git copy of a repository group
+    /// (Disk window «Сжать (gc)»), then refresh sizes and report.
+    fn do_gc_base(&mut self, base: &str) {
+        let jobs: Vec<(String, PathBuf)> = self
+            .projects
+            .iter()
+            .filter(|p| base_of_project(p) == base && p.is_local() && p.is_git)
+            .filter_map(|p| p.path.clone().map(|path| (p.id.clone(), path)))
+            .collect();
+        if jobs.is_empty() {
+            return;
+        }
+        let token = self.cfg.token.clone();
+        let base = base.to_string();
+        self.spawn(move |tx, ctx| {
+            let git = Git::new(&token);
+            let mut freed = 0u64;
+            for (id, path) in &jobs {
+                let before = crate::util::dir_size(path);
+                if git.gc(path).is_ok() {
+                    let after = crate::util::dir_size(path);
+                    freed += before.saturating_sub(after);
+                    send(
+                        &tx,
+                        &ctx,
+                        Msg::DirSize {
+                            id: id.clone(),
+                            bytes: after,
+                        },
+                    );
+                }
+            }
+            send(
+                &tx,
+                &ctx,
+                Msg::Toast(format!(
+                    "Сжатие «{base}»: освобождено {}",
+                    crate::util::human_size(freed)
+                )),
+            );
+        });
+    }
+
     fn do_clean_all_artifacts(&mut self) {
         if self.bulk_clean.is_some() {
             return;
@@ -2599,6 +2685,7 @@ impl App {
                             .map(|d| d.as_secs() as i64)
                             .unwrap_or(0),
                     );
+                    self.maybe_auto_clean();
                 }
                 Msg::CloneStarted(key) => self.set_state(&key, State::Busy("Клонирование")),
                 Msg::Cloned { key, result } => match result {
@@ -2804,6 +2891,10 @@ impl App {
                         }
                         self.persist_running();
                         self.sort_projects();
+                        if self.pending_reclone.as_deref() == Some(id.as_str()) {
+                            self.pending_reclone = None;
+                            self.do_clone(&id, false);
+                        }
                         if let Some((left, total)) = &mut self.bulk_delete {
                             *left = left.saturating_sub(1);
                             if *left == 0 {
@@ -5556,6 +5647,7 @@ impl App {
         let mut clean_all = false;
         let mut sort_pick: Option<DiskSort> = None;
         let mut clean_bases: Vec<String> = Vec::new();
+        let mut gc_bases: Vec<String> = Vec::new();
         let mut toggle_sel: Vec<String> = Vec::new();
         let mut preset_dead = false;
         let mut preset_stale = false;
@@ -5716,6 +5808,13 @@ impl App {
                                             {
                                                 clean_bases.push(r.base.clone());
                                             }
+                                            if ui
+                                                .button(RichText::new("Сжать (gc)").size(11.0))
+                                                .on_hover_text("git gc во всех локальных копиях: упаковать объекты и освободить место в папках .git")
+                                                .clicked()
+                                            {
+                                                gc_bases.push(r.base.clone());
+                                            }
                                         },
                                     );
                                 });
@@ -5795,6 +5894,9 @@ impl App {
             self.sizes_fresh.clear();
             self.measure_missing_sizes();
         }
+        for base in gc_bases {
+            self.do_gc_base(&base);
+        }
         for base in clean_bases {
             let ids: Vec<String> = self
                 .projects
@@ -5852,6 +5954,8 @@ impl App {
         let mut clean_caches_click = false;
         let mut diag_click = false;
         let mut diag_open_base: Option<String> = None;
+        let mut diag_delete: Option<String> = None;
+        let mut diag_reclone: Option<String> = None;
         let mut diag_copy_click = false;
 
         // A centered Area, not egui::Window: an Area always hugs its
@@ -5979,6 +6083,28 @@ impl App {
                 ui.label(
                     RichText::new(
                         "Включено: при каждой синхронизации (интервал — ниже) хаб сам приводит все локальные копии к состоянию GitHub. Выключено: синхронизация только проверяет и обновляет бейджи «↓N», а сами обновления применяются вручную — кликом по бейджу или по счётчику «↓ Обновления».",
+                    )
+                    .size(11.5)
+                    .color(C_DIM),
+                );
+                ui.checkbox(
+                    &mut self.draft.auto_clean_artifacts,
+                    "Автоочистка артефактов у давно не запускавшихся копий",
+                );
+                ui.label(
+                    RichText::new(
+                        "После первой синхронизации в запуске хаб сам удалит node_modules, target и dist у копий, которые не запускали больше 90 дней, и покажет одним уведомлением, сколько места освободилось.",
+                    )
+                    .size(11.5)
+                    .color(C_DIM),
+                );
+                ui.checkbox(
+                    &mut self.draft.partial_clone,
+                    "Быстрые частичные клоны (git clone --filter=blob:none)",
+                );
+                ui.label(
+                    RichText::new(
+                        "Скачивание больших репозиториев заметно быстрее и легче по диску: содержимое файлов докачивается по мере надобности. Минус: откат на старые коммиты и сравнение копий в таких клонах потребуют сеть.",
                     )
                     .size(11.5)
                     .color(C_DIM),
@@ -6138,6 +6264,24 @@ impl App {
                                 diag_open_base = Some(base.clone());
                             }
                             ui.label(RichText::new(*what).size(11.0).color(C_DIM));
+                            let can_reclone = self.project(id).is_some_and(|p| {
+                                p.git_broken && p.repo.is_some() && p.variant_of.is_none()
+                            });
+                            if can_reclone
+                                && ui
+                                    .button(RichText::new("Скачать заново").size(11.0))
+                                    .on_hover_text("Удалить повреждённую копию и склонировать репозиторий заново в ту же папку (потребуется подтверждение удаления)")
+                                    .clicked()
+                            {
+                                diag_reclone = Some(id.clone());
+                            }
+                            if ui
+                                .button(RichText::new("Удалить копию").size(11.0))
+                                .on_hover_text("Удалить локальную копию с диска (репозиторий на GitHub не трогается; потребуется подтверждение)")
+                                .clicked()
+                            {
+                                diag_delete = Some(id.clone());
+                            }
                         });
                     }
                     if problems.len() > 10 {
@@ -6240,6 +6384,17 @@ impl App {
         }
         if let Some(base) = diag_open_base {
             self.open_repo = Some(base);
+            self.settings_open = false;
+        }
+        if let Some(id) = diag_delete {
+            self.confirm_delete = Some(id);
+            self.settings_open = false;
+        }
+        if let Some(id) = diag_reclone {
+            // Delete first (with the usual confirmation), then the
+            // Deleted handler re-clones into the same folder.
+            self.pending_reclone = Some(id.clone());
+            self.confirm_delete = Some(id);
             self.settings_open = false;
         }
         if diag_click && !self.diag_busy {

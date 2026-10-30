@@ -39,6 +39,13 @@ pub struct Config {
     /// ↓N badges; updates are applied manually (badge/counter click).
     #[serde(default = "yes")]
     pub auto_update: bool,
+    /// After the first successful sync of a session, clean build
+    /// artifacts from copies not launched in over 90 days.
+    #[serde(default)]
+    pub auto_clean_artifacts: bool,
+    /// Clone with --filter=blob:none (faster; old blobs fetch lazily).
+    #[serde(default)]
+    pub partial_clone: bool,
     /// Auto-fetch + fast-forward every N minutes (0 = off).
     #[serde(default = "def_interval")]
     pub update_interval_min: u32,
@@ -122,6 +129,8 @@ impl Default for Config {
             auto_clone: true,
             force_sync: true,
             auto_update: true,
+            auto_clean_artifacts: false,
+            partial_clone: false,
             update_interval_min: def_interval(),
             base_port: def_port(),
             package_manager: def_pm(),

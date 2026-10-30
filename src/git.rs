@@ -186,9 +186,23 @@ impl Git {
         dir.join(".git").is_file()
     }
 
-    pub fn clone_repo(&self, url: &str, dest: &Path) -> Result<(), String> {
+    /// Clone a repository. With `partial`, blobs are fetched lazily
+    /// (--filter=blob:none): much faster for big repos, but touching
+    /// old history (rollback copies, diffs) then needs the network.
+    pub fn clone_repo(&self, url: &str, dest: &Path, partial: bool) -> Result<(), String> {
         let dest_s = crate::util::git_path_string(dest);
-        self.run(None, &["clone", url, &dest_s]).map(|_| ())
+        if partial {
+            self.run(None, &["clone", "--filter=blob:none", url, &dest_s])
+                .map(|_| ())
+        } else {
+            self.run(None, &["clone", url, &dest_s]).map(|_| ())
+        }
+    }
+
+    /// Compact the object store (git gc) — reclaims space in
+    /// long-lived clones that accumulated loose objects.
+    pub fn gc(&self, dir: &Path) -> Result<(), String> {
+        self.run(Some(dir), &["gc", "--quiet"]).map(|_| ())
     }
 
     /// Unix time of the newest commit in this repo (freshness).
@@ -669,6 +683,22 @@ mod tests {
             "git {args:?}: {}",
             String::from_utf8_lossy(&out.stderr)
         );
+    }
+
+    #[test]
+    fn gc_runs_on_a_real_repo() {
+        let base = std::env::temp_dir().join(format!("labshub-gc-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        git_in(&base, &["init", "-b", "main"]);
+        git_in(&base, &["config", "user.email", "t@t.t"]);
+        git_in(&base, &["config", "user.name", "t"]);
+        std::fs::write(base.join("f.txt"), "v1").unwrap();
+        git_in(&base, &["add", "."]);
+        git_in(&base, &["commit", "-m", "v1"]);
+        let git = Git::new("");
+        assert!(git.gc(&base).is_ok());
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]
