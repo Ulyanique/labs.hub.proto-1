@@ -2880,14 +2880,20 @@ impl App {
         let mut stop_all = false;
         egui::TopBottomPanel::top("top").show(ctx, |ui| {
             ui.add_space(7.0);
-            ui.horizontal(|ui| {
+            // Wrapped rows: on narrow windows the controls flow onto
+            // the next line instead of clipping off-screen.
+            ui.horizontal_wrapped(|ui| {
                 ui.add_space(6.0);
                 ui.label(RichText::new("LABS HUB").size(16.0).strong().color(C_TEXT));
                 ui.add_space(16.0);
                 ui.add(
                     egui::TextEdit::singleline(&mut self.search)
                         .hint_text("Поиск проектов…")
-                        .desired_width(210.0),
+                        .desired_width(if ctx.screen_rect().width() < 900.0 {
+                            120.0
+                        } else {
+                            210.0
+                        }),
                 );
                 ui.add_space(8.0);
                 let fcounts = self.filter_counts();
@@ -3217,7 +3223,7 @@ impl App {
 
         if self.cfg.token.is_empty() {
             egui::TopBottomPanel::top("token_hint").show(ctx, |ui| {
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     ui.add_space(6.0);
                     ui.label(
                         RichText::new(
@@ -4216,8 +4222,8 @@ impl App {
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
                 egui::Frame::window(&ctx.style()).show(ui, |ui| {
-                    ui.set_min_width(420.0);
-                    ui.set_max_width(420.0);
+                    ui.set_min_width(dialog_w(ctx, 420.0));
+                    ui.set_max_width(dialog_w(ctx, 420.0));
                     ui.horizontal(|ui| {
                         ui.label(
                             RichText::new(format!("Заметка — {base}"))
@@ -4316,8 +4322,8 @@ impl App {
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
                 egui::Frame::window(&ctx.style()).show(ui, |ui| {
-                    ui.set_min_width(520.0);
-                    ui.set_max_width(520.0);
+                    ui.set_min_width(dialog_w(ctx, 520.0));
+                    ui.set_max_width(dialog_w(ctx, 520.0));
                     ui.horizontal(|ui| {
                         ui.label(
                             RichText::new("Запущенные серверы")
@@ -4339,51 +4345,61 @@ impl App {
                                 .color(C_DIM),
                         );
                     }
-                    for (id, name, url, port, up) in &rows {
-                        ui.horizontal(|ui| {
-                            ui.label(
-                                RichText::new(name.as_str())
-                                    .size(12.5)
-                                    .strong()
-                                    .color(C_TEXT),
-                            );
-                            match url {
-                                Some(u) => {
-                                    if ui
-                                        .button(RichText::new(u.as_str()).size(11.5).color(C_BLUE))
-                                        .clicked()
-                                    {
-                                        actions.push(Action::OpenBrowser(id.clone()));
-                                    }
-                                }
-                                None => {
+                    egui::ScrollArea::vertical()
+                        .max_height(dialog_scroll_h(ctx, 430.0))
+                        .show(ui, |ui| {
+                            for (id, name, url, port, up) in &rows {
+                                ui.horizontal(|ui| {
                                     ui.label(
-                                        RichText::new(format!(":{port}")).size(11.5).color(C_DIM),
+                                        RichText::new(name.as_str())
+                                            .size(12.5)
+                                            .strong()
+                                            .color(C_TEXT),
                                     );
-                                }
+                                    match url {
+                                        Some(u) => {
+                                            if ui
+                                                .button(
+                                                    RichText::new(u.as_str())
+                                                        .size(11.5)
+                                                        .color(C_BLUE),
+                                                )
+                                                .clicked()
+                                            {
+                                                actions.push(Action::OpenBrowser(id.clone()));
+                                            }
+                                        }
+                                        None => {
+                                            ui.label(
+                                                RichText::new(format!(":{port}"))
+                                                    .size(11.5)
+                                                    .color(C_DIM),
+                                            );
+                                        }
+                                    }
+                                    ui.label(
+                                        RichText::new(format!(
+                                            "работает {}",
+                                            crate::util::format_duration(up.as_secs())
+                                        ))
+                                        .size(11.0)
+                                        .color(C_DIM),
+                                    );
+                                });
+                                ui.horizontal(|ui| {
+                                    if ui.button("Логи").clicked() {
+                                        actions.push(Action::ToggleLogs(id.clone()));
+                                    }
+                                    if ui.button("Перезапустить").clicked() {
+                                        actions.push(Action::Restart(id.clone()));
+                                    }
+                                    if ui.button("Остановить").clicked() {
+                                        actions.push(Action::Stop(id.clone()));
+                                    }
+                                });
+                                ui.separator();
                             }
-                            ui.label(
-                                RichText::new(format!(
-                                    "работает {}",
-                                    crate::util::format_duration(up.as_secs())
-                                ))
-                                .size(11.0)
-                                .color(C_DIM),
-                            );
                         });
-                        ui.horizontal(|ui| {
-                            if ui.button("Логи").clicked() {
-                                actions.push(Action::ToggleLogs(id.clone()));
-                            }
-                            if ui.button("Перезапустить").clicked() {
-                                actions.push(Action::Restart(id.clone()));
-                            }
-                            if ui.button("Остановить").clicked() {
-                                actions.push(Action::Stop(id.clone()));
-                            }
-                        });
-                        ui.separator();
-                    }
                     if rows.len() > 1
                         && ui
                             .button(RichText::new("Остановить все").size(11.5))
@@ -4438,8 +4454,8 @@ impl App {
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
                 egui::Frame::window(&ctx.style()).show(ui, |ui| {
-                    ui.set_min_width(520.0);
-                    ui.set_max_width(520.0);
+                    ui.set_min_width(dialog_w(ctx, 520.0));
+                    ui.set_max_width(dialog_w(ctx, 520.0));
                     ui.horizontal(|ui| {
                         ui.label(
                             RichText::new("Что нового")
@@ -4471,9 +4487,9 @@ impl App {
                         );
                     }
                     egui::ScrollArea::vertical()
-                        .max_height(430.0)
+                        .max_height(dialog_scroll_h(ctx, 430.0))
                         .show(ui, |ui| {
-                            ui.set_min_width(504.0);
+                            ui.set_min_width((dialog_w(ctx, 520.0) - 16.0).max(200.0));
                             for e in &self.whatsnew {
                                 ui.horizontal(|ui| {
                                     if ui
@@ -4572,8 +4588,8 @@ impl App {
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
                 egui::Frame::window(&ctx.style()).show(ui, |ui| {
-                    ui.set_min_width(560.0);
-                    ui.set_max_width(560.0);
+                    ui.set_min_width(dialog_w(ctx, 560.0));
+                    ui.set_max_width(dialog_w(ctx, 560.0));
                     ui.horizontal(|ui| {
                         ui.label(
                             RichText::new("Сравнение копий")
@@ -4634,9 +4650,9 @@ impl App {
                             );
                             ui.add_space(4.0);
                             egui::ScrollArea::vertical()
-                                .max_height(430.0)
+                                .max_height(dialog_scroll_h(ctx, 430.0))
                                 .show(ui, |ui| {
-                                    ui.set_min_width(544.0);
+                                    ui.set_min_width((dialog_w(ctx, 560.0) - 16.0).max(200.0));
                                     for l in lines.iter().take(300) {
                                         ui.horizontal(|ui| {
                                             ui.label(
@@ -4775,8 +4791,8 @@ impl App {
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
                 egui::Frame::window(&ctx.style()).show(ui, |ui| {
-                    ui.set_min_width(640.0);
-                    ui.set_max_width(640.0);
+                    ui.set_min_width(dialog_w(ctx, 640.0));
+                    ui.set_max_width(dialog_w(ctx, 640.0));
                     ui.horizontal(|ui| {
                         ui.label(
                             RichText::new("Использование диска")
@@ -4843,7 +4859,7 @@ impl App {
                         .id_salt("disk_body")
                         .max_height((screen.height() - 230.0).max(240.0))
                         .show(ui, |ui| {
-                            ui.set_min_width(624.0);
+                            ui.set_min_width((dialog_w(ctx, 640.0) - 16.0).max(200.0));
                             if rows.is_empty() {
                                 ui.label(
                                     RichText::new("Локальных копий пока нет")
@@ -4969,8 +4985,8 @@ impl App {
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
                 egui::Frame::window(&ctx.style()).show(ui, |ui| {
-                    ui.set_min_width(552.0);
-                    ui.set_max_width(552.0);
+                    ui.set_min_width(dialog_w(ctx, 552.0));
+                    ui.set_max_width(dialog_w(ctx, 552.0));
                     ui.horizontal(|ui| {
                         ui.label(RichText::new("Настройки").size(14.0).strong().color(C_TEXT));
                         ui.with_layout(
@@ -4987,7 +5003,7 @@ impl App {
                         .id_salt("settings_body")
                         .max_height((screen.height() - 235.0).max(240.0))
                         .show(ui, |ui| {
-                            ui.set_min_width(536.0);
+                            ui.set_min_width((dialog_w(ctx, 552.0) - 16.0).max(200.0));
                             ui.add_space(4.0);
                 ui.label(RichText::new("GITHUB").size(11.0).strong().color(C_DIM));
                 ui.horizontal(|ui| {
@@ -6405,6 +6421,16 @@ fn stop_rect(prev: Rect) -> Rect {
         Pos2::new(prev.right() - 34.0, prev.top() + 8.0),
         Vec2::splat(26.0),
     )
+}
+
+/// Dialog width that also fits small windows.
+fn dialog_w(ctx: &egui::Context, want: f32) -> f32 {
+    want.min((ctx.screen_rect().width() - 24.0).max(280.0))
+}
+
+/// Scroll-area height inside dialogs, clamped to the window height.
+fn dialog_scroll_h(ctx: &egui::Context, want: f32) -> f32 {
+    want.min((ctx.screen_rect().height() - 190.0).max(150.0))
 }
 
 /// User triage status of a repository (cfg key → UI label/color).

@@ -54,7 +54,7 @@ fn main() -> eframe::Result<()> {
     } else {
         None
     };
-    let mut viewport = egui::ViewportBuilder::default().with_min_inner_size([760.0, 520.0]);
+    let mut viewport = egui::ViewportBuilder::default().with_min_inner_size([620.0, 440.0]);
     viewport = match saved_geom {
         Some(g) => {
             let v = viewport
