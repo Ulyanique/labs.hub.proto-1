@@ -6359,7 +6359,7 @@ fn ghost_branch_card(
     let hovered = resp.hovered();
     let painter = ui.painter();
 
-    painter.rect_filled(rect, Rounding::same(8.0), C_CARD);
+    painter.rect_filled(rect, Rounding::ZERO, C_CARD);
     let prev = Rect::from_min_size(
         rect.min + Vec2::new(1.0, 1.0),
         Vec2::new(CARD_W - 2.0, PREVIEW_H),
@@ -6389,7 +6389,7 @@ fn ghost_branch_card(
         Stroke::new(1.0, C_BORDER),
     );
     let border = if hovered { C_BORDER_HOVER } else { C_BORDER };
-    painter.rect_stroke(rect, Rounding::same(8.0), Stroke::new(1.0, border));
+    painter.rect_stroke(rect, Rounding::ZERO, Stroke::new(1.0, border));
 
     let name_font = FontId::proportional(14.5);
     let name = fit(painter, branch, &name_font, CARD_W - 40.0);
@@ -6465,15 +6465,15 @@ fn row_paint(ui: &mut egui::Ui, p: &Project, info: RowInfo, actions: &mut Vec<Ac
     );
     let hovered = resp.hovered();
     let painter = ui.painter();
-    painter.rect_filled(
-        rect,
-        Rounding::same(6.0),
-        if hovered { C_CARD_HOVER } else { C_CARD },
-    );
-    painter.rect_stroke(
-        rect,
-        Rounding::same(6.0),
-        Stroke::new(1.0, if hovered { C_BORDER_HOVER } else { C_BORDER }),
+    if hovered {
+        painter.rect_filled(rect, Rounding::ZERO, C_CARD_HOVER);
+    }
+    painter.line_segment(
+        [
+            Pos2::new(rect.left(), rect.bottom()),
+            Pos2::new(rect.right(), rect.bottom()),
+        ],
+        Stroke::new(1.0, C_BORDER),
     );
     let mid_y = rect.center().y;
     // Run/stop quick zone on the right (local copies only).
