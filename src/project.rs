@@ -47,11 +47,23 @@ pub enum State {
     Error(String),
 }
 
+/// One extra named shell command from hub.json ("commands" list):
+/// one-shot jobs like build/test/lint, run with logs like installs.
+#[derive(Clone, Default, Deserialize)]
+pub struct HubCommand {
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub run: String,
+}
+
 /// Optional per-project override file: `hub.json` in the project root.
 /// Every field is optional:
 /// { "name": "...", "run": "...", "install": "...", "port": 3000,
 ///   "path": "/admin", "root": "public",
 ///   "env": { "DEBUG": "1", "ORIGIN": "http://127.0.0.1:{port}" } }
+/// Plus "commands": [{ "name": "Тесты", "run": "npm test" }] — extra
+/// one-shot commands offered in the card's context menu.
 #[derive(Clone, Default, Deserialize)]
 pub struct HubFile {
     #[serde(default)]
@@ -72,6 +84,9 @@ pub struct HubFile {
     /// `{port}` inside a value is replaced with the assigned port.
     #[serde(default)]
     pub env: Option<std::collections::BTreeMap<String, String>>,
+    /// Extra named one-shot commands (context menu «Команды»).
+    #[serde(default)]
+    pub commands: Vec<HubCommand>,
 }
 
 pub struct Project {

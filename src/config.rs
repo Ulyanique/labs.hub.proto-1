@@ -192,6 +192,57 @@ pub fn home_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("."))
 }
 
+/// Exportable curation metadata (Settings → «Экспорт разметки»):
+/// everything the user marked by hand, keyed by repository base
+/// name, so the curation of a big collection survives ~/.labshub.
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub struct Curation {
+    #[serde(default)]
+    pub hidden: Vec<String>,
+    #[serde(default)]
+    pub pinned: Vec<String>,
+    #[serde(default)]
+    pub statuses: std::collections::BTreeMap<String, String>,
+    #[serde(default)]
+    pub notes: std::collections::BTreeMap<String, String>,
+}
+
+impl Config {
+    pub fn export_curation(&self) -> Curation {
+        Curation {
+            hidden: self.hidden.clone(),
+            pinned: self.pinned.clone(),
+            statuses: self.statuses.clone(),
+            notes: self.notes.clone(),
+        }
+    }
+
+    /// Merge imported curation: lists are unioned, maps overwritten
+    /// per key. Returns (hidden added, pinned added, statuses set,
+    /// notes set).
+    pub fn import_curation(&mut self, c: Curation) -> (usize, usize, usize, usize) {
+        let mut h = 0;
+        for x in c.hidden {
+            if !self.hidden.contains(&x) {
+                self.hidden.push(x);
+                h += 1;
+            }
+        }
+        let mut p = 0;
+        for x in c.pinned {
+            if !self.pinned.contains(&x) {
+                self.pinned.push(x);
+                p += 1;
+            }
+        }
+        let s = c.statuses.len();
+        self.statuses.extend(c.statuses);
+        let n = c.notes.len();
+        self.notes.extend(c.notes);
+        (h, p, s, n)
+    }
+}
+
 /// ~/.labshub — config, preview cache, shared dependency stores.
 pub fn data_dir() -> PathBuf {
     let d = home_dir().join(".labshub");
@@ -235,4 +286,33 @@ pub fn shared_dir() -> PathBuf {
 
 pub fn default_projects_dir() -> PathBuf {
     home_dir().join("LabsHub")
+}
+
+#[cfg(test)]
+mod curation_tests {
+    use super::*;
+
+    #[test]
+    fn curation_import_merges() {
+        let mut cfg = Config::default();
+        cfg.hidden.push("a".into());
+        cfg.statuses.insert("a".into(), "work".into());
+        let mut incoming = Curation::default();
+        incoming.hidden = vec!["a".into(), "b".into()];
+        incoming.pinned = vec!["b".into()];
+        incoming.statuses.insert("a".into(), "done".into());
+        incoming.notes.insert("b".into(), "hi".into());
+        let counts = cfg.import_curation(incoming);
+        assert_eq!(counts, (1, 1, 1, 1));
+        assert_eq!(cfg.hidden, ["a", "b"]);
+        assert_eq!(cfg.statuses.get("a").map(|s| s.as_str()), Some("done"));
+        // Export keeps the merged data (roundtrip).
+        let back = cfg.export_curation();
+        assert_eq!(back.notes.get("b").map(|s| s.as_str()), Some("hi"));
+        assert_eq!(back.pinned, ["b"]);
+        // And it survives JSON.
+        let text = serde_json::to_string(&back).unwrap();
+        let parsed: Curation = serde_json::from_str(&text).unwrap();
+        assert_eq!(parsed.hidden, ["a", "b"]);
+    }
 }

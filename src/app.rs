@@ -143,6 +143,8 @@ enum Action {
     ShowReadme(String),
     /// Set/clear a repository triage status ("" = clear).
     SetStatus(String, &'static str),
+    /// Run an extra hub.json command by index (build/test/…).
+    RunExtra(String, usize),
 }
 
 pub struct App {
@@ -796,6 +798,55 @@ impl App {
         self.spawn(move |tx, ctx| {
             let result = run_captured(&spec, &path, &logs, &[]);
             send(&tx, &ctx, Msg::Installed { id: id2, result });
+        });
+    }
+
+    /// Run one extra hub.json command (build/test/lint…) with live
+    /// logs, mirroring installs. Refuses while the copy is busy.
+    fn do_run_extra(&mut self, id: &str, idx: usize) {
+        let Some(p) = self.project(id) else { return };
+        if matches!(p.state, State::Busy(_)) {
+            self.toast("Копия занята другой операцией");
+            return;
+        }
+        let Some(path) = p.path.clone() else { return };
+        let Some(cmd) = p
+            .hub
+            .commands
+            .get(idx)
+            .filter(|c| !c.run.trim().is_empty())
+            .cloned()
+        else {
+            return;
+        };
+        let env: Vec<(String, String)> = p
+            .hub
+            .env
+            .as_ref()
+            .map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
+            .unwrap_or_default();
+        let label = if cmd.name.trim().is_empty() {
+            cmd.run.clone()
+        } else {
+            cmd.name.clone()
+        };
+        let spec = CmdSpec::Shell(cmd.run.clone());
+        self.log_target = Some(id.to_string());
+        self.set_state(id, State::Busy("Команда"));
+        let logs = self.log_buf(id);
+        push_log(&logs, format!("[labshub] Команда «{label}»: {}", cmd.run));
+        let id2 = id.to_string();
+        self.spawn(move |tx, ctx| {
+            let result = run_captured(&spec, &path, &logs, &env);
+            send(
+                &tx,
+                &ctx,
+                Msg::CommandDone {
+                    id: id2,
+                    label,
+                    result,
+                },
+            );
         });
     }
 
@@ -2544,6 +2595,7 @@ impl App {
                 }
                 self.cfg.save();
             }
+            Action::RunExtra(id, idx) => self.do_run_extra(&id, idx),
             Action::EditNote(base) => {
                 let text = self.cfg.notes.get(&base).cloned().unwrap_or_default();
                 self.note_edit = Some((base, text));
@@ -2789,6 +2841,21 @@ impl App {
                         self.set_state(&id, State::Error("Ошибка установки зависимостей".into()));
                         let logs = self.log_buf(&id);
                         push_log(&logs, format!("[labshub] Ошибка установки: {e}"));
+                        self.log_target = Some(id);
+                    }
+                },
+                Msg::CommandDone { id, label, result } => match result {
+                    Ok(()) => {
+                        self.set_state(&id, State::Idle);
+                        let logs = self.log_buf(&id);
+                        push_log(&logs, format!("[labshub] Команда «{label}» завершена"));
+                        self.toast(format!("Команда «{label}» завершена"));
+                    }
+                    Err(e) => {
+                        self.failed_runs.insert(id.clone());
+                        self.set_state(&id, State::Error(format!("Команда «{label}» упала")));
+                        let logs = self.log_buf(&id);
+                        push_log(&logs, format!("[labshub] Команда «{label}»: {e}"));
                         self.log_target = Some(id);
                     }
                 },
@@ -5688,6 +5755,51 @@ impl App {
                             },
                         );
                     });
+                    // Collection at a glance: stacks, version
+                    // families and recent activity across all repos.
+                    {
+                        let mut langs: std::collections::HashMap<String, usize> =
+                            std::collections::HashMap::new();
+                        let mut bases: std::collections::HashSet<String> =
+                            std::collections::HashSet::new();
+                        for p in &self.projects {
+                            *langs.entry(p.display_language()).or_default() += 1;
+                            bases.insert(base_of_project(p));
+                        }
+                        let mut top: Vec<(String, usize)> = langs.into_iter().collect();
+                        top.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+                        let stacks = top
+                            .iter()
+                            .take(5)
+                            .map(|(l, n)| format!("{l} {n}"))
+                            .collect::<Vec<_>>()
+                            .join(" · ");
+                        let mut fams: std::collections::HashMap<String, usize> =
+                            std::collections::HashMap::new();
+                        for b in &bases {
+                            *fams.entry(crate::util::family_key(b)).or_default() += 1;
+                        }
+                        let fam_n = fams.values().filter(|n| **n > 1).count();
+                        let fresh_n = rows
+                            .iter()
+                            .filter(|r| r.activity > 0 && now_ts - r.activity < 90 * 86_400)
+                            .count();
+                        ui.label(
+                            RichText::new(format!(
+                                "Коллекция: репозиториев {} · семейств версий {fam_n} · активных за 90 дней {fresh_n}",
+                                bases.len()
+                            ))
+                            .size(11.5)
+                            .color(C_DIM),
+                        );
+                        if !stacks.is_empty() {
+                            ui.label(
+                                RichText::new(format!("Стеки: {stacks}"))
+                                    .size(11.5)
+                                    .color(C_DIM),
+                            );
+                        }
+                    }
                     ui.add_space(2.0);
                     ui.horizontal(|ui| {
                         ui.label(
@@ -5956,6 +6068,8 @@ impl App {
         let mut diag_open_base: Option<String> = None;
         let mut diag_delete: Option<String> = None;
         let mut diag_reclone: Option<String> = None;
+        let mut export_click = false;
+        let mut import_click = false;
         let mut diag_copy_click = false;
 
         // A centered Area, not egui::Window: an Area always hugs its
@@ -6208,6 +6322,22 @@ impl App {
                         diag_copy_click = true;
                     }
                 });
+                ui.horizontal(|ui| {
+                    if ui
+                        .button(RichText::new("Экспорт разметки…").size(11.5))
+                        .on_hover_text("Сохранить в файл всё, что вы разметили руками: скрытые, закреплённые, статусы и заметки (по именам репозиториев)")
+                        .clicked()
+                    {
+                        export_click = true;
+                    }
+                    if ui
+                        .button(RichText::new("Импорт разметки…").size(11.5))
+                        .on_hover_text("Подмешать разметку из ранее экспортированного файла: списки объединятся, статусы и заметки по совпадающим именам перезапишутся")
+                        .clicked()
+                    {
+                        import_click = true;
+                    }
+                });
                 match &self.diag {
                     Some(tools) => {
                         for tool in tools {
@@ -6396,6 +6526,48 @@ impl App {
             self.pending_reclone = Some(id.clone());
             self.confirm_delete = Some(id);
             self.settings_open = false;
+        }
+        if export_click {
+            if let Some(path) = rfd::FileDialog::new()
+                .set_title("Экспорт разметки Labs Hub")
+                .set_file_name("labshub-curation.json")
+                .add_filter("JSON", &["json"])
+                .save_file()
+            {
+                match serde_json::to_string_pretty(&self.cfg.export_curation())
+                    .map_err(|e| e.to_string())
+                    .and_then(|text| std::fs::write(&path, text).map_err(|e| e.to_string()))
+                {
+                    Ok(()) => self.toast("Разметка экспортирована"),
+                    Err(e) => self.toast(format!("Не удалось записать файл разметки: {e}")),
+                }
+            }
+            self.settings_open = true;
+        }
+        if import_click {
+            if let Some(path) = rfd::FileDialog::new()
+                .set_title("Импорт разметки Labs Hub")
+                .add_filter("JSON", &["json"])
+                .pick_file()
+            {
+                match std::fs::read_to_string(&path)
+                    .ok()
+                    .and_then(|text| serde_json::from_str::<crate::config::Curation>(&text).ok())
+                {
+                    Some(c) => {
+                        let (h, pi, s, n) = self.cfg.import_curation(c);
+                        self.cfg.save();
+                        // The open Settings draft holds a pre-import
+                        // snapshot; refresh it so Save can't undo this.
+                        self.draft = self.cfg.clone();
+                        self.toast(format!(
+                            "Импортировано: скрытых +{h}, закреплённых +{pi}, статусов {s}, заметок {n}"
+                        ));
+                    }
+                    None => self.toast("Не удалось прочитать файл разметки"),
+                }
+            }
+            self.settings_open = true;
         }
         if diag_click && !self.diag_busy {
             self.diag_busy = true;
@@ -7127,6 +7299,24 @@ fn card_menu(ui: &mut egui::Ui, p: &Project, info: &CardInfo, actions: &mut Vec<
     if ui.button("README").clicked() {
         actions.push(Action::ShowReadme(id.clone()));
         ui.close_menu();
+    }
+    if p.is_local() && p.hub.commands.iter().any(|c| !c.run.trim().is_empty()) {
+        ui.menu_button("Команды", |ui| {
+            for (i, c) in p.hub.commands.iter().enumerate() {
+                if c.run.trim().is_empty() {
+                    continue;
+                }
+                let label = if c.name.trim().is_empty() {
+                    c.run.as_str()
+                } else {
+                    c.name.as_str()
+                };
+                if ui.button(label).clicked() {
+                    actions.push(Action::RunExtra(id.clone(), i));
+                    ui.close_menu();
+                }
+            }
+        });
     }
     ui.menu_button("Статус", |ui| {
         let base = base_of_project(p);

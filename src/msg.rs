@@ -39,6 +39,12 @@ pub enum Msg {
         id: String,
         result: Result<(), String>,
     },
+    /// An extra hub.json command finished (build/test/…).
+    CommandDone {
+        id: String,
+        label: String,
+        result: Result<(), String>,
+    },
     Branches {
         id: String,
         branches: Vec<String>,
