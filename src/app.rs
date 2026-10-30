@@ -65,6 +65,9 @@ enum Action {
     LoadBranches(String),
     RefreshBranches(String),
     LoadCommits(String),
+    LoadCloudBranches(String),
+    /// Download a cloud repo and prepare this branch (no auto-run).
+    CloneBranch(String, String),
     OpenCommit(String, crate::git::CommitInfo),
     MeasureSize(String),
     CleanArtifacts(String),
@@ -96,6 +99,12 @@ pub struct App {
     /// anchor id → recent commits (rollback list).
     commits: HashMap<String, Vec<crate::git::CommitInfo>>,
     commits_loading: HashSet<String>,
+    /// base name → branches of a not-yet-cloned repo (GitHub API).
+    cloud_branches: HashMap<String, Result<Vec<String>, String>>,
+    cloud_branches_loading: HashSet<String>,
+    /// repo name → branch to prepare right after its clone lands
+    /// (a cloud page branch pick).
+    branch_after_clone: HashMap<String, String>,
     /// project id → measured folder size in bytes.
     dir_sizes: HashMap<String, u64>,
     measuring: HashSet<String>,
@@ -177,6 +186,9 @@ impl App {
             gone: HashMap::new(),
             commits: HashMap::new(),
             commits_loading: HashSet::new(),
+            cloud_branches: HashMap::new(),
+            cloud_branches_loading: HashSet::new(),
+            branch_after_clone: HashMap::new(),
             dir_sizes: HashMap::new(),
             measuring: HashSet::new(),
             cloud_preview_tried: HashSet::new(),
@@ -1305,8 +1317,60 @@ impl App {
             self.card_clicked(&sid);
             return;
         }
-        // Otherwise create the variant (it auto-starts when ready).
+        // Otherwise create the variant (it starts when ready only
+        // if "run after install" is enabled in Settings).
         self.do_variant(id, branch);
+    }
+
+    /// Fetch the branch list of a not-yet-cloned repo from GitHub so
+    /// its project page can show branch cards before any download.
+    fn load_cloud_branches(&mut self, base: &str) {
+        if self.cloud_branches_loading.contains(base) {
+            return;
+        }
+        let repo = match self
+            .projects
+            .iter()
+            .find(|p| base_of_project(p) == base)
+            .and_then(|p| p.repo.clone())
+        {
+            Some(r) => r,
+            None => return,
+        };
+        self.cloud_branches_loading.insert(base.to_string());
+        self.cloud_branches.remove(base);
+        let token = self.cfg.token.clone();
+        let base2 = base.to_string();
+        self.spawn(move |tx, ctx| {
+            let result = crate::github::fetch_branches(
+                &token,
+                &repo.full_name,
+                repo.default_branch.as_deref(),
+            );
+            send(
+                &tx,
+                &ctx,
+                Msg::CloudBranches {
+                    base: base2,
+                    result,
+                },
+            );
+        });
+    }
+
+    /// A branch pick on a cloud project page: clone the repository,
+    /// then prepare the chosen branch as its own copy. No auto-run
+    /// (unless the setting says so — handled at VariantCreated).
+    fn do_clone_branch(&mut self, id: &str, branch: &str) {
+        let repo = match self.project(id).and_then(|p| p.repo.clone()) {
+            Some(r) => r,
+            None => return,
+        };
+        if repo.default_branch.as_deref() != Some(branch) {
+            self.branch_after_clone
+                .insert(repo.name.clone(), branch.to_string());
+        }
+        self.do_clone(id, false);
     }
 
     fn load_commits(&mut self, id: &str) {
@@ -1546,6 +1610,8 @@ impl App {
                 self.load_commits(&id);
             }
             Action::LoadCommits(id) => self.load_commits(&id),
+            Action::LoadCloudBranches(base) => self.load_cloud_branches(&base),
+            Action::CloneBranch(id, b) => self.do_clone_branch(&id, &b),
             Action::OpenCommit(id, c) => self.do_commit_variant(&id, &c),
             Action::MeasureSize(id) => self.do_measure_size(&id),
             Action::CleanArtifacts(id) => self.do_clean_artifacts(&id),
@@ -1555,6 +1621,8 @@ impl App {
                 if let Some(anchor) = self.branch_anchor(&base) {
                     self.load_branches(&anchor);
                     self.load_commits(&anchor);
+                } else {
+                    self.load_cloud_branches(&base);
                 }
             }
             Action::RefreshPreview(id) => self.do_refresh_preview(&id),
@@ -1680,14 +1748,27 @@ impl App {
                         self.do_measure_size(&pid);
                         let then_run =
                             self.run_after_clone.remove(&pid) || self.run_after_clone.remove(&key);
-                        if then_run {
+                        if then_run && self.cfg.run_after_install {
                             self.do_run(&pid, true);
                         } else if !self.syncing {
                             self.toast(format!("Скачан: {pname}"));
                         }
+                        // Cloud branch pick: now that the repo is
+                        // here, prepare the chosen branch as a copy
+                        // (unless the clone already sits on it).
+                        if let Some(br) = self.branch_after_clone.remove(&key) {
+                            let already = self
+                                .project(&pid)
+                                .map(|p| p.branch.as_deref() == Some(br.as_str()))
+                                .unwrap_or(false);
+                            if !already {
+                                self.do_variant(&pid, &br);
+                            }
+                        }
                     }
                     Err(e) => {
                         self.run_after_clone.remove(&key);
+                        self.branch_after_clone.remove(&key);
                         self.set_state(&key, State::Error(first_line(&e)));
                         self.toast(format!("Ошибка клонирования: {}", first_line(&e)));
                     }
@@ -1752,6 +1833,10 @@ impl App {
                     self.commits_loading.remove(&id);
                     self.commits.insert(id, commits);
                 }
+                Msg::CloudBranches { base, result } => {
+                    self.cloud_branches_loading.remove(&base);
+                    self.cloud_branches.insert(base, result);
+                }
                 Msg::CacheSizes(v) => {
                     self.cache_sizes = v;
                 }
@@ -1784,11 +1869,13 @@ impl App {
                             let n = p.name.clone();
                             self.upsert(p);
                             self.toast(format!("Создан вариант: {n}"));
-                            // Branch picks mean "get me this version":
-                            // start it right away (the original card
-                            // and its server stay untouched).
-                            let open = self.cfg.open_browser_on_run;
-                            self.do_run(&nid, open);
+                            // Installing a copy must not surprise
+                            // anyone with a starting server: auto-run
+                            // only when the user opted in (Settings).
+                            if self.cfg.run_after_install {
+                                let open = self.cfg.open_browser_on_run;
+                                self.do_run(&nid, open);
+                            }
                         }
                         Err(e) => {
                             self.toast(format!("Не удалось создать вариант: {}", first_line(&e)))
@@ -2444,14 +2531,10 @@ impl App {
                                 for (base, rep, copies) in chunk {
                                     let is_variant = self.projects[*rep].variant_of.is_some();
                                     let title = if is_variant { Some(base.clone()) } else { None };
-                                    // Cloud-only cards keep click-to-clone;
-                                    // anything with a local copy opens as
-                                    // a folder of branch cards.
-                                    let enter = if *copies > 0 {
-                                        Some(base.clone())
-                                    } else {
-                                        None
-                                    };
+                                    // Every repo card opens its branch
+                                    // page — downloading happens there,
+                                    // never straight from the gallery.
+                                    let enter = Some(base.clone());
                                     let commit_ts = self
                                         .projects
                                         .iter()
@@ -2591,6 +2674,45 @@ impl App {
             .cloned()
             .unwrap_or_default();
         let has_local = members.iter().any(|&i| self.projects[i].is_local());
+        // Cloud mode (repo not downloaded yet): show its GitHub
+        // branches as ghost cards right here on the project page.
+        let cloud_id: Option<String> = if has_local {
+            None
+        } else {
+            members
+                .iter()
+                .find(|&&i| self.projects[i].repo.is_some())
+                .map(|&i| self.projects[i].id.clone())
+        };
+        if !has_local && cloud_id.is_some() {
+            if let Some(Ok(list)) = self.cloud_branches.get(&base) {
+                for b in list {
+                    items.push(Item::Ghost(b.clone()));
+                }
+            }
+            if !self.cloud_branches.contains_key(&base)
+                && !self.cloud_branches_loading.contains(&base)
+            {
+                actions.push(Action::LoadCloudBranches(base.clone()));
+            }
+        }
+        let cloud_note: Option<String> = if has_local {
+            None
+        } else {
+            Some(match self.cloud_branches.get(&base) {
+                Some(Ok(list)) if !list.is_empty() => String::new(),
+                Some(Ok(_)) => "На GitHub у этого репозитория веток не нашлось.".to_string(),
+                Some(Err(e)) => {
+                    format!("Не удалось получить ветки с GitHub: {}", first_line(e))
+                }
+                None => "Загрузка веток с GitHub…".to_string(),
+            })
+        };
+        let cloud_can_clone_plain = match self.cloud_branches.get(&base) {
+            Some(Err(_)) => !has_local,
+            Some(Ok(l)) => !has_local && l.is_empty(),
+            None => false,
+        };
         let repo_full = members
             .iter()
             .find_map(|&i| self.projects[i].repo_full_name.clone());
@@ -2628,19 +2750,24 @@ impl App {
                                     actions.push(Action::RefreshBranches(a.clone()));
                                 }
                             }
+                        } else if !has_local {
+                            if ui.button("Обновить ветки").clicked() {
+                                actions.push(Action::LoadCloudBranches(base.clone()));
+                            }
                         }
                     });
                 });
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
                     ui.add_space(14.0);
-                    ui.label(
-                        RichText::new(
-                            "Ветки: свежие сверху. Карточки с превью установлены; пустые — клик создаст копию рядом и запустит её.",
-                        )
-                        .size(12.0)
-                        .color(C_DIM),
-                    );
+                    let subtitle = if !has_local {
+                        "Проект ещё не скачан: ветки показаны с GitHub. Клик по ветке скачает репозиторий и подготовит эту ветку."
+                    } else if self.cfg.run_after_install {
+                        "Ветки: свежие сверху. Карточки с превью установлены; пустые — клик создаст копию рядом и запустит её."
+                    } else {
+                        "Ветки: свежие сверху. Карточки с превью установлены; пустые — клик создаст копию рядом (без запуска)."
+                    };
+                    ui.label(RichText::new(subtitle).size(12.0).color(C_DIM));
                 });
                 ui.add_space(10.0);
                 egui::ScrollArea::vertical()
@@ -2684,7 +2811,23 @@ impl App {
                                         }
                                         Item::Ghost(b) => {
                                             if let Some(a) = &anchor {
-                                                ghost_branch_card(ui, a, b, actions);
+                                                ghost_branch_card(
+                                                    ui,
+                                                    a,
+                                                    b,
+                                                    false,
+                                                    self.cfg.run_after_install,
+                                                    actions,
+                                                );
+                                            } else if let Some(cid) = &cloud_id {
+                                                ghost_branch_card(
+                                                    ui,
+                                                    cid,
+                                                    b,
+                                                    true,
+                                                    self.cfg.run_after_install,
+                                                    actions,
+                                                );
                                             }
                                         }
                                     }
@@ -2693,17 +2836,30 @@ impl App {
                             ui.add_space(GAP);
                         }
                         if !has_local {
-                            ui.add_space(20.0);
-                            ui.horizontal(|ui| {
-                                ui.add_space(14.0);
-                                ui.label(
-                                    RichText::new(
-                                        "Проект ещё не скачан: кликните карточку в галерее, чтобы клонировать — потом здесь появятся ветки.",
-                                    )
-                                    .size(12.5)
-                                    .color(C_DIM),
-                                );
-                            });
+                            if let Some(note) = &cloud_note {
+                                if !note.is_empty() {
+                                    ui.add_space(16.0);
+                                    ui.horizontal(|ui| {
+                                        ui.add_space(14.0);
+                                        ui.label(
+                                            RichText::new(note.as_str())
+                                                .size(12.5)
+                                                .color(C_DIM),
+                                        );
+                                    });
+                                }
+                            }
+                            if cloud_can_clone_plain {
+                                ui.add_space(10.0);
+                                ui.horizontal(|ui| {
+                                    ui.add_space(14.0);
+                                    if ui.button("Скачать репозиторий").clicked() {
+                                        if let Some(cid) = &cloud_id {
+                                            actions.push(Action::Clone(cid.clone()));
+                                        }
+                                    }
+                                });
+                            }
                         } else if branches_loaded.is_none() && anchor_is_git {
                             ui.add_space(12.0);
                             ui.horizontal(|ui| {
@@ -2760,7 +2916,13 @@ impl App {
                                             let title = format!("{}  {}", c.short, subj);
                                             if ui
                                                 .button(RichText::new(title.as_str()).size(12.5))
-                                                .on_hover_text("Создать копию на этом коммите и запустить её")
+                                                .on_hover_text(
+                                                    if self.cfg.run_after_install {
+                                                        "Создать копию на этом коммите и запустить её"
+                                                    } else {
+                                                        "Создать копию на этом коммите (без запуска)"
+                                                    },
+                                                )
                                                 .clicked()
                                             {
                                                 if let Some(a) = &anchor {
@@ -3084,6 +3246,10 @@ impl App {
                     &mut self.draft.resume_running,
                     "Перезапускать серверы после перезапуска Labs Hub (вкл. самообновление)",
                 );
+                ui.checkbox(
+                    &mut self.draft.run_after_install,
+                    "Запускать сразу после установки копии ветки/коммита (по умолчанию — только установка)",
+                );
                 ui.add_space(4.0);
                 ui.label(
                     RichText::new(
@@ -3387,7 +3553,14 @@ struct CardInfo<'a> {
 /// Card for a branch that has no local copy yet (project page).
 /// No preview — just the branch name; a click creates the copy
 /// (worktree) and runs it via the usual OpenBranch flow.
-fn ghost_branch_card(ui: &mut egui::Ui, anchor_id: &str, branch: &str, actions: &mut Vec<Action>) {
+fn ghost_branch_card(
+    ui: &mut egui::Ui,
+    anchor_id: &str,
+    branch: &str,
+    cloud: bool,
+    run_after: bool,
+    actions: &mut Vec<Action>,
+) {
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(CARD_W, CARD_H), Sense::click());
     let hovered = resp.hovered();
     let painter = ui.painter();
@@ -3401,7 +3574,13 @@ fn ghost_branch_card(ui: &mut egui::Ui, anchor_id: &str, branch: &str, actions: 
         prev.center(),
         Align2::CENTER_CENTER,
         if hovered {
-            "Установить и запустить"
+            if cloud {
+                "Скачать ветку"
+            } else if run_after {
+                "Установить и запустить"
+            } else {
+                "Установить копию"
+            }
         } else {
             "не установлена"
         },
@@ -3430,17 +3609,28 @@ fn ghost_branch_card(ui: &mut egui::Ui, anchor_id: &str, branch: &str, actions: 
     painter.text(
         Pos2::new(rect.left() + 26.0, prev.bottom() + 34.0),
         Align2::LEFT_TOP,
-        "ветка · нет локальной копии",
+        if cloud {
+            "ветка на GitHub · репозиторий не скачан"
+        } else {
+            "ветка · нет локальной копии"
+        },
         FontId::proportional(11.5),
         C_DIM,
     );
 
     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
     if resp.clicked() {
-        actions.push(Action::OpenBranch(
-            anchor_id.to_string(),
-            branch.to_string(),
-        ));
+        if cloud {
+            actions.push(Action::CloneBranch(
+                anchor_id.to_string(),
+                branch.to_string(),
+            ));
+        } else {
+            actions.push(Action::OpenBranch(
+                anchor_id.to_string(),
+                branch.to_string(),
+            ));
+        }
     }
 }
 
@@ -3636,9 +3826,9 @@ fn card_paint(ui: &mut egui::Ui, p: &Project, info: CardInfo, actions: &mut Vec<
                 Color32::WHITE,
             );
         }
-    } else if hovered && info.enter.is_some() && p.is_local() {
-        // Repo card: click enters the branch page; the small triangle
-        // in the corner still runs this copy directly.
+    } else if hovered && info.enter.is_some() {
+        // Repo card: click enters the branch page; for local copies
+        // the small triangle in the corner still runs directly.
         painter.text(
             prev.center(),
             Align2::CENTER_CENTER,
@@ -3646,7 +3836,7 @@ fn card_paint(ui: &mut egui::Ui, p: &Project, info: CardInfo, actions: &mut Vec<
             FontId::proportional(13.0),
             C_TEXT,
         );
-        if matches!(p.state, State::Idle | State::Error(_)) {
+        if p.is_local() && matches!(p.state, State::Idle | State::Error(_)) {
             let r = stop_rect(prev);
             painter.rect_filled(
                 r,

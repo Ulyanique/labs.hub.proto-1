@@ -32,14 +32,18 @@ fn api_err(e: ureq::Error) -> String {
 }
 
 fn api_get(url: &str, token: &str) -> Result<ureq::Response, String> {
-    ureq::get(url)
-        .set("Authorization", &format!("Bearer {token}"))
+    let req = ureq::get(url)
         .set("Accept", "application/vnd.github+json")
         .set("X-GitHub-Api-Version", "2022-11-28")
         .set("User-Agent", "labs-hub")
-        .timeout(Duration::from_secs(30))
-        .call()
-        .map_err(api_err)
+        .timeout(Duration::from_secs(30));
+    // No token → no header at all (public endpoints still work).
+    let req = if token.is_empty() {
+        req
+    } else {
+        req.set("Authorization", &format!("Bearer {token}"))
+    };
+    req.call().map_err(api_err)
 }
 
 /// List all repos visible to the token (owned + collaborations + orgs,
@@ -61,6 +65,44 @@ pub fn fetch_repos(token: &str) -> Result<Vec<RepoInfo>, String> {
         }
     }
     Ok(all)
+}
+
+#[derive(Deserialize)]
+struct BranchInfo {
+    name: String,
+}
+
+/// Branch names of a repo (for not-yet-cloned projects): the default
+/// branch first, the rest A–Z. The GitHub API has no "freshest first"
+/// branch order, so this is the most predictable we can offer.
+pub fn fetch_branches(
+    token: &str,
+    full_name: &str,
+    default_branch: Option<&str>,
+) -> Result<Vec<String>, String> {
+    let mut names: Vec<String> = Vec::new();
+    for page in 1..=10u32 {
+        let url =
+            format!("https://api.github.com/repos/{full_name}/branches?per_page=100&page={page}");
+        let resp = api_get(&url, token)?;
+        let list: Vec<BranchInfo> = resp
+            .into_json()
+            .map_err(|e| format!("GitHub: не удалось прочитать ответ ({e})"))?;
+        let n = list.len();
+        names.extend(list.into_iter().map(|b| b.name));
+        if n < 100 {
+            break;
+        }
+    }
+    names.sort();
+    names.dedup();
+    if let Some(d) = default_branch {
+        if let Some(pos) = names.iter().position(|b| b == d) {
+            let d = names.remove(pos);
+            names.insert(0, d);
+        }
+    }
+    Ok(names)
 }
 
 /// What the token can see about its account — used to diagnose

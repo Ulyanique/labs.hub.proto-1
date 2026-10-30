@@ -32,6 +32,11 @@ pub enum Msg {
         id: String,
         commits: Vec<crate::git::CommitInfo>,
     },
+    /// Branch list of a not-yet-cloned repo, fetched from GitHub.
+    CloudBranches {
+        base: String,
+        result: Result<Vec<String>, String>,
+    },
     /// (label, bytes) for the shared dependency caches in Settings.
     CacheSizes(Vec<(String, u64)>),
     DirSize {
