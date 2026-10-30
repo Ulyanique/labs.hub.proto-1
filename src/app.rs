@@ -258,6 +258,9 @@ pub struct App {
     status_filter: Option<&'static str>,
     /// (checked, total) of the running sync check pass, if any.
     sync_progress: Option<(usize, usize)>,
+    /// full_names from the last successful GitHub repo list —
+    /// local copies absent from it count as missing on GitHub.
+    github_names: Option<HashSet<String>>,
     started: bool,
     /// CI screenshot mode (`--screenshot <path> --frames N`).
     shot: Option<Shot>,
@@ -357,6 +360,7 @@ impl App {
             note_edit: None,
             status_filter: None,
             sync_progress: None,
+            github_names: None,
             started: false,
             shot: None,
         }
@@ -1011,6 +1015,19 @@ impl App {
 
     fn family_count(&self, base: &str) -> usize {
         self.family_siblings(base).len() + 1
+    }
+
+    /// Local copy whose GitHub repository vanished (deleted,
+    /// renamed, or the token lost access), judged against the last
+    /// successful repository list. Unknown until one arrives.
+    fn missing_on_github(&self, p: &Project) -> bool {
+        if !p.is_local() {
+            return false;
+        }
+        let (Some(names), Some(full)) = (&self.github_names, &p.repo_full_name) else {
+            return false;
+        };
+        !names.contains(full)
     }
 
     fn repo_groups(&self) -> Vec<(String, usize, usize)> {
@@ -2391,6 +2408,7 @@ impl App {
                 }
                 Msg::Repos(Ok(repos)) => {
                     self.last_sync_private = Some(repos.iter().filter(|r| r.private).count());
+                    self.github_names = Some(repos.iter().map(|r| r.full_name.clone()).collect());
                     self.merge_repos(repos);
                     self.maybe_private_hint();
                 }
@@ -3023,6 +3041,7 @@ impl App {
                 old.repo_full_name = np.repo_full_name;
                 old.variant_of = np.variant_of;
                 old.upstream_gone = np.upstream_gone;
+                old.git_broken = np.git_broken;
                 old.is_git = np.is_git;
                 old.name = np.name;
                 if old.preview_path != np.preview_path {
@@ -3081,6 +3100,7 @@ impl App {
                             behind: 0,
                             upstream_gone: false,
                             deps_stale: false,
+                            git_broken: false,
                             variant_of: None,
                             is_git: false,
                             hub: Default::default(),
@@ -3745,6 +3765,11 @@ impl App {
         let hidden = self.cfg.hidden.iter().any(|h| h == base);
         let status: Option<String> = self.cfg.statuses.get(base).cloned();
         let family = self.family_count(base);
+        let missing_gh = self
+            .projects
+            .iter()
+            .filter(|q| base_of_project(q) == base)
+            .any(|q| self.missing_on_github(q));
         let now_ts = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs() as i64)
@@ -3774,6 +3799,7 @@ impl App {
                     archived,
                     copies,
                     family,
+                    missing_gh,
                     age: age.as_deref(),
                     size: size.as_deref(),
                 };
@@ -4337,6 +4363,11 @@ impl App {
             .any(|q| q.deps_stale);
         let status: Option<String> = self.cfg.statuses.get(base_self.as_str()).cloned();
         let family = self.family_count(&base_self);
+        let missing_gh = self
+            .projects
+            .iter()
+            .filter(|q| base_of_project(q) == base_self)
+            .any(|q| self.missing_on_github(q));
         let me = &self.projects[idx];
         let compare_label: Option<String> = if me.is_local() && me.is_git {
             Some(match &self.compare_from {
@@ -4384,6 +4415,7 @@ impl App {
                 compare_label: compare_label.as_deref(),
                 status: status.as_deref(),
                 family,
+                missing_gh,
                 time,
             };
             card_paint(ui, p, info, actions);
@@ -5594,6 +5626,7 @@ impl App {
         let mut do_update_click = false;
         let mut clean_caches_click = false;
         let mut diag_click = false;
+        let mut diag_open_base: Option<String> = None;
         let mut diag_copy_click = false;
 
         // A centered Area, not egui::Window: an Area always hugs its
@@ -5846,6 +5879,50 @@ impl App {
                         );
                     }
                 }
+                // Collection health: copies whose GitHub repo is gone
+                // or whose git metadata looks empty/damaged.
+                let mut problems: Vec<(String, String, &'static str)> = Vec::new();
+                for p in &self.projects {
+                    if !p.is_local() {
+                        continue;
+                    }
+                    if self.missing_on_github(p) {
+                        problems.push((
+                            base_of_project(p),
+                            p.id.clone(),
+                            "репозиторий не найден на GitHub (удалён, переименован или токен потерял доступ)",
+                        ));
+                    } else if p.git_broken {
+                        problems.push((
+                            base_of_project(p),
+                            p.id.clone(),
+                            "git пустой или повреждён (нет HEAD)",
+                        ));
+                    }
+                }
+                if !problems.is_empty() {
+                    ui.add_space(4.0);
+                    ui.label(
+                        RichText::new(format!("Проблемы с копиями ({})", problems.len()))
+                            .size(11.5)
+                            .color(C_AMBER),
+                    );
+                    for (base, id, what) in problems.iter().take(10) {
+                        ui.horizontal(|ui| {
+                            if ui.button(RichText::new(id.as_str()).size(11.5)).clicked() {
+                                diag_open_base = Some(base.clone());
+                            }
+                            ui.label(RichText::new(*what).size(11.0).color(C_DIM));
+                        });
+                    }
+                    if problems.len() > 10 {
+                        ui.label(
+                            RichText::new(format!("…и ещё {}", problems.len() - 10))
+                                .size(11.5)
+                                .color(C_DIM),
+                        );
+                    }
+                }
 
                 ui.add_space(8.0);
                 ui.separator();
@@ -5936,6 +6013,10 @@ impl App {
         if do_update_click {
             self.start_self_update();
         }
+        if let Some(base) = diag_open_base {
+            self.open_repo = Some(base);
+            self.settings_open = false;
+        }
         if diag_click && !self.diag_busy {
             self.diag_busy = true;
             self.spawn(move |tx, ctx| {
@@ -5969,6 +6050,12 @@ impl App {
                 }
                 None => out.push_str("Окружение: не проверялось\n"),
             }
+            let problems = self
+                .projects
+                .iter()
+                .filter(|p| p.is_local() && (self.missing_on_github(p) || p.git_broken))
+                .count();
+            out.push_str(&format!("Проблемных копий: {problems}\n"));
             ctx.copy_text(out);
             self.toast("Отчёт скопирован в буфер обмена");
         }
@@ -6206,6 +6293,8 @@ struct CardInfo<'a> {
     status: Option<&'a str>,
     /// Repositories in this name family, this one included.
     family: usize,
+    /// A local copy of this group has no matching GitHub repo.
+    missing_gh: bool,
     time: f64,
 }
 
@@ -6318,6 +6407,7 @@ struct RowInfo<'a> {
     archived: bool,
     copies: usize,
     family: usize,
+    missing_gh: bool,
     age: Option<&'a str>,
     size: Option<&'a str>,
 }
@@ -6444,6 +6534,9 @@ fn row_paint(ui: &mut egui::Ui, p: &Project, info: RowInfo, actions: &mut Vec<Ac
     }
     if let Some(key) = info.status {
         seg(&mut x, status_label(key), status_color(key), &dim_font);
+    }
+    if info.missing_gh {
+        seg(&mut x, "нет на GitHub", C_AMBER, &dim_font);
     }
 
     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -6664,6 +6757,9 @@ fn card_paint(ui: &mut egui::Ui, p: &Project, info: CardInfo, actions: &mut Vec<
     if let Some(key) = info.status {
         sub.push_str("  ·  ");
         sub.push_str(status_label(key));
+    }
+    if info.missing_gh {
+        sub.push_str("  ·  нет на GitHub");
     }
     if info.gone {
         sub.push_str("  ·  ветка удалена");

@@ -95,6 +95,9 @@ pub struct Project {
     /// A sync changed a dependency manifest/lockfile after the last
     /// install — the next run reinstalls dependencies first.
     pub deps_stale: bool,
+    /// HEAD does not resolve (empty or damaged repository; detached
+    /// rollback copies resolve fine and are not flagged).
+    pub git_broken: bool,
     /// Some(base folder name) if this folder is a "name@branch" variant.
     pub variant_of: Option<String>,
     pub is_git: bool,
@@ -399,6 +402,7 @@ pub fn load_local(path: PathBuf, git: &Git) -> Project {
     // From the last fetched refs — refreshed properly by the next sync.
     let behind = if is_git { git.behind_count(&path) } else { 0 };
     let upstream_gone = is_git && git.upstream_gone(&path);
+    let git_broken = is_git && branch.is_none() && git.rev_parse(&path, "HEAD").is_none();
     let repo_full_name = if is_git {
         git.remote_url(&path).and_then(|u| parse_full_name(&u))
     } else {
@@ -421,6 +425,7 @@ pub fn load_local(path: PathBuf, git: &Git) -> Project {
         behind,
         upstream_gone,
         deps_stale: false,
+        git_broken,
         variant_of,
         is_git,
         hub,
@@ -1448,6 +1453,7 @@ mod tests {
             behind: 0,
             upstream_gone: false,
             deps_stale: false,
+            git_broken: false,
             variant_of: None,
             is_git: false,
             hub,
