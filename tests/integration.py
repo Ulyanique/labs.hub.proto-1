@@ -209,7 +209,11 @@ def main():
             assert status == 200 and not empty and head_headers["X-Labs-Build"] == build
             if path == "/assets/style.css":
                 assert b"color-scheme:dark" in body and b"--bg:#0b0d0f" in body
-        passed.append("embedded UI freshness, dark theme, build identity and cache busting")
+        app_js = hub.request("/assets/app.js")[1]
+        styles = hub.request("/assets/style.css")[1]
+        assert all(marker in app_js for marker in [b"preview-loading", b"preview-fallback", b"data-card-logs", b"pane-retry", b"if (!logs)"])
+        assert b".card-preview iframe.loaded" in styles and b".preview-pane iframe.loaded" in styles
+        passed.append("embedded UI freshness, dark preview loading, project recovery, build identity and cache busting")
 
         static = root / "static"
         write(static / "index.html", '<html><head><script src="/app.js"></script></head><body><h1>static works</h1></body></html>')

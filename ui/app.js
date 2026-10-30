@@ -203,7 +203,11 @@
     const info = $('.card-info', node);
     const content = `<div class="card-title-row"><h2>${esc(title)}</h2>${p.source === 'demo' ? '<span class="demo-tag">DEMO</span>' : ''}<button class="icon-button card-menu" data-menu="${esc(p.id)}" title="Действия с проектом" aria-label="Действия с проектом">${I('more', 17)}</button></div><p class="card-description">${esc(description)}</p><div class="card-meta"><span class="branch">${I('branch', 12)}<span>${esc(i.branch)}</span></span><span class="language"><i class="language-dot ${languageClass(p.language)}"></i>${esc(p.language)}</span><span class="updated">${relativeTime(p.lastSync || p.createdAt)}</span></div>`;
     if (info._content !== content) { info.innerHTML = content; info._content = content; }
-    const footer = `<span class="card-status"><i class="status-dot ${color}"></i>${esc(label)}${r.port ? ` <span class="mono">:${r.port}</span>` : ''}</span><span class="card-versions" title="Количество версий">${I('layers', 12)} ${p.instances.length}</span>`;
+    const port = r.port ? ` <span class="mono">:${r.port}</span>` : '';
+    const status = r.status === 'error'
+      ? `<button type="button" class="card-status card-error" data-card-logs aria-label="Открыть журнал ошибки проекта ${esc(p.name)}" title="${esc(r.message || 'Открыть журнал ошибки')}"><i class="status-dot ${color}"></i>${esc(label)}${port}<span class="error-log-link">${I('terminal', 11)}Журнал</span></button>`
+      : `<span class="card-status"><i class="status-dot ${color}"></i>${esc(label)}${port}</span>`;
+    const footer = `${status}<span class="card-versions" title="Количество версий">${I('layers', 12)} ${p.instances.length}</span>`;
     if (node.lastElementChild._content !== footer) { node.lastElementChild.innerHTML = footer; node.lastElementChild._content = footer; }
     const preview = $('.card-preview', node);
     const previewKey = `${r.status}:${i.hasPreview}`;
@@ -211,7 +215,20 @@
       preview.dataset.key = previewKey;
       if (r.status === 'running') {
         if (!$('iframe', preview)) {
-          preview.innerHTML = `<iframe title="Превью ${esc(p.name)}" sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-downloads" loading="lazy" referrerpolicy="no-referrer" src="${previewBase(`/preview/${i.id}/`)}"></iframe><span class="preview-live"><i></i>LIVE</span><span class="preview-open">${I('external', 13)}</span>`;
+          const fallback = i.hasPreview
+            ? `<img class="preview-fallback" src="/preview/${i.id}/__labs_preview__" alt="Последнее сохранённое превью ${esc(p.name)}" loading="lazy">`
+            : `<div class="preview-placeholder preview-loading"><span class="placeholder-mark">${languageMark(p.language)}</span><span class="spinner"></span><span>Загрузка превью…</span></div>`;
+          preview.innerHTML = `${fallback}<iframe title="Превью ${esc(p.name)}" sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-downloads" loading="lazy" referrerpolicy="no-referrer"></iframe><span class="preview-live"><i></i>LIVE</span><span class="preview-open">${I('external', 13)}</span>`;
+          const frame = $('iframe', preview);
+          frame.addEventListener('load', () => {
+            frame.classList.add('loaded');
+            $('.preview-fallback, .preview-loading', preview)?.remove();
+          }, { once: true });
+          const fallbackImage = $('.preview-fallback', preview);
+          if (fallbackImage) fallbackImage.onerror = () => {
+            fallbackImage.outerHTML = `<div class="preview-placeholder preview-loading"><span class="placeholder-mark">${languageMark(p.language)}</span><span class="spinner"></span><span>Загрузка превью…</span></div>`;
+          };
+          frame.src = previewBase(`/preview/${i.id}/`);
         }
       } else if (i.hasPreview) {
         preview.innerHTML = `<img src="/preview/${i.id}/__labs_preview__" alt="Превью ${esc(p.name)}" loading="lazy"><span class="preview-open">${I('play', 13)}</span>`;
@@ -453,8 +470,10 @@
     viewer = { projectId, leftId, rightId, compare, logs, versionKey: '', detailKey: '' };
     document.body.style.overflow = 'hidden';
     renderViewer();
-    action(() => startInstance(leftId)).catch(() => {});
-    if (rightId) action(() => startInstance(rightId)).catch(() => {});
+    if (!logs) {
+      action(() => startInstance(leftId)).catch(() => {});
+      if (rightId) action(() => startInstance(rightId)).catch(() => {});
+    }
     loadDetails(leftId);
   }
   function closeViewer() { $('#viewer-root').innerHTML = ''; viewer = null; if (!modal) document.body.style.overflow = ''; sendVisible(); }
@@ -514,35 +533,82 @@
   }
   function updatePane(side, id) {
     const pane = $(`[data-pane="${side}"]`); if (!pane) return;
+    const placeholderNode = $('.pane-placeholder', pane);
+    const clearFrames = () => {
+      $$('iframe', pane).forEach(frame => frame.remove());
+      $('.pane-fallback', pane)?.remove();
+      frameIds.forEach(key => { if (key.startsWith(`${side}:`)) frameIds.delete(key); });
+    };
     const i = instance(id);
     if (!i) {
-      $('iframe', pane)?.remove();
+      clearFrames();
       $('.pane-name', pane).textContent = 'Версия для сравнения';
-      const placeholderNode = $('.pane-placeholder', pane); placeholderNode.hidden = false;
-      if (placeholderNode.dataset.key !== 'empty') { placeholderNode.dataset.key = 'empty'; placeholderNode.innerHTML = `<div class="compare-empty">${I('compare', 28)}<h3>Две версии. Один взгляд.</h3><p>Создайте копию другой ветки или выберите существующую версию в меню выше.</p><button class="button" id="create-comparison">${I('plus', 14)}Создать версию</button></div>`; $('#create-comparison').onclick = () => openBranches(viewer.projectId); }
+      placeholderNode.hidden = false;
+      placeholderNode.classList.remove('error');
+      if (placeholderNode.dataset.key !== 'empty') {
+        placeholderNode.dataset.key = 'empty';
+        placeholderNode.innerHTML = `<div class="compare-empty">${I('compare', 28)}<h3>Две версии. Один взгляд.</h3><p>Создайте копию другой ветки или выберите существующую версию в меню выше.</p><button class="button" id="create-comparison">${I('plus', 14)}Создать версию</button></div>`;
+        $('#create-comparison').onclick = () => openBranches(viewer.projectId);
+      }
       return;
     }
-    const r = i.runtime; const [label, color] = statusInfo(r);
+    const r = i.runtime; const [label] = statusInfo(r);
     $('.pane-name', pane).textContent = i.name;
     const branchLabel = $('.pane-branch', pane); if (branchLabel) branchLabel.textContent = `· ${i.branch}`;
-    const placeholderNode = $('.pane-placeholder', pane);
     if (r.status === 'running') {
-      placeholderNode.hidden = true;
-      if (!frameIds.has(`${side}:${id}`)) {
-        $$('iframe', pane).forEach(frame => frame.remove());
-        const frame = document.createElement('iframe'); frame.title = `${project(i.projectId).name} — ${i.name}`;
+      const frameKey = `${side}:${id}`;
+      let frame = $('iframe', pane);
+      if (!frameIds.has(frameKey) || !frame) {
+        clearFrames();
+        if (i.hasPreview) {
+          const poster = document.createElement('img');
+          poster.className = 'pane-fallback';
+          poster.alt = `Последнее сохранённое превью ${project(i.projectId).name}`;
+          poster.src = `/preview/${id}/__labs_preview__`;
+          poster.onerror = () => poster.remove();
+          pane.append(poster);
+        }
+        frame = document.createElement('iframe');
+        frame.title = `${project(i.projectId).name} — ${i.name}`;
         frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-downloads allow-popups-to-escape-sandbox');
-        frame.setAttribute('referrerpolicy', 'no-referrer'); frame.src = previewBase(`/preview/${id}/`); pane.append(frame);
-        frameIds.forEach(key => { if (key.startsWith(`${side}:`)) frameIds.delete(key); }); frameIds.add(`${side}:${id}`);
+        frame.setAttribute('referrerpolicy', 'no-referrer');
+        frame.addEventListener('load', () => {
+          if (!pane.isConnected || $('iframe', pane) !== frame) return;
+          frame.classList.add('loaded');
+          $('.pane-fallback', pane)?.remove();
+          placeholderNode.hidden = true;
+        }, { once: true });
+        frame.src = previewBase(`/preview/${id}/`);
+        pane.append(frame);
+        frameIds.add(frameKey);
+      }
+      if (frame.classList.contains('loaded')) {
+        placeholderNode.hidden = true;
+      } else {
+        placeholderNode.hidden = false;
+        placeholderNode.classList.remove('error');
+        if (placeholderNode.dataset.key !== `loading:${id}`) {
+          placeholderNode.dataset.key = `loading:${id}`;
+          placeholderNode.innerHTML = `<span class="spinner large"></span><h3>Открываем превью</h3><p>Сервер запущен. Страница загружается…</p>`;
+        }
       }
     } else {
-      $$('iframe', pane).forEach(frame => frame.remove()); frameIds.delete(`${side}:${id}`);
-      placeholderNode.hidden = false; placeholderNode.classList.toggle('error', r.status === 'error');
+      clearFrames();
+      placeholderNode.hidden = false;
+      placeholderNode.classList.toggle('error', r.status === 'error');
       const key = `${id}:${r.status}:${r.message}`;
       if (placeholderNode.dataset.key !== key) {
         placeholderNode.dataset.key = key;
-        placeholderNode.innerHTML = `${['installing', 'starting', 'stopping'].includes(r.status) ? '<span class="spinner large"></span>' : I(r.status === 'error' ? 'help' : 'play', 27)}<h3>${esc(r.status === 'error' ? 'Не удалось запустить проект' : label)}</h3><p>${esc(r.message || 'Запустите проект, чтобы открыть превью.')}</p>${r.status === 'error' ? '<button class="button pane-show-logs">Открыть журнал</button>' : r.status === 'stopped' ? '<button class="button pane-start">Запустить проект</button>' : '<button class="button pane-stop">Отменить</button>'}`;
-        $('.pane-show-logs', placeholderNode)?.addEventListener('click', () => { if (side === 'right') { [viewer.leftId, viewer.rightId] = [viewer.rightId, viewer.leftId]; viewer.versionKey = ''; } viewer.logs = true; $('#logs-panel').hidden = false; loadDetails(viewer.leftId); updateViewer(); });
+        placeholderNode.innerHTML = `${['installing', 'starting', 'stopping'].includes(r.status) ? '<span class="spinner large"></span>' : I(r.status === 'error' ? 'help' : 'play', 27)}<h3>${esc(r.status === 'error' ? 'Не удалось запустить проект' : label)}</h3><p>${esc(r.message || 'Запустите проект, чтобы открыть превью.')}</p>${r.status === 'error' ? '<div class="pane-actions"><button class="button pane-show-logs">Открыть журнал</button><button class="button primary pane-retry">Повторить</button></div>' : r.status === 'stopped' ? '<button class="button pane-start">Запустить проект</button>' : '<button class="button pane-stop">Отменить</button>'}`;
+        $('.pane-show-logs', placeholderNode)?.addEventListener('click', () => {
+          if (side === 'right') { [viewer.leftId, viewer.rightId] = [viewer.rightId, viewer.leftId]; viewer.versionKey = ''; }
+          viewer.logs = true;
+          $('#logs-panel').hidden = false;
+          $('#viewer-logs').classList.add('active');
+          loadDetails(viewer.leftId);
+          updateViewer();
+        });
+        $('.pane-retry', placeholderNode)?.addEventListener('click', event => action(() => startInstance(id), event.currentTarget));
         $('.pane-start', placeholderNode)?.addEventListener('click', event => action(() => startInstance(id), event.currentTarget));
         $('.pane-stop', placeholderNode)?.addEventListener('click', event => action(() => stopInstance(id), event.currentTarget));
       }
@@ -559,7 +625,11 @@
         output.innerHTML = details.runtime.logs.length ? details.runtime.logs.map(line => `<div><span class="log-time">${new Date(line.time * 1000).toLocaleTimeString('ru-RU')}</span>${esc(line.text)}</div>`).join('') : 'Журнал пока пуст. Здесь появятся установка зависимостей и вывод сервера.';
         if (atBottom) output.scrollTop = output.scrollHeight;
       }
-    } catch {}
+    } catch (error) {
+      if (viewer === currentViewer && viewer?.leftId === id && viewer?.logs) {
+        $('#logs-output').textContent = `Не удалось открыть журнал: ${error.message}`;
+      }
+    }
   }
 
   function openHelp() {
@@ -573,6 +643,7 @@
     const card = event.target.closest('.project-card'); if (!card) return;
     const i = instance(card.dataset.instance); if (!i) return;
     if (event.target.closest('.card-menu')) { const rect = event.target.closest('.card-menu').getBoundingClientRect(); projectMenu(i.projectId, rect.right - 220, rect.bottom + 5, i.id); }
+    else if (event.target.closest('[data-card-logs]')) { event.preventDefault(); event.stopPropagation(); openViewer(i.projectId, i.id, false, true); }
     else openViewer(i.projectId, i.id);
   });
   $('#project-grid').addEventListener('contextmenu', event => { const card = event.target.closest('.project-card'); if (!card) return; event.preventDefault(); const i = instance(card.dataset.instance); if (i) projectMenu(i.projectId, event.clientX, event.clientY, i.id); });
