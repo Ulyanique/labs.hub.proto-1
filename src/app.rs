@@ -4,8 +4,8 @@ use crate::github::RepoInfo;
 use crate::msg::Msg;
 use crate::preview;
 use crate::project::{
-    build_plans, has_own_preview, load_local, resolve_preview, scan_dir, CmdSpec, InstallAuto,
-    Kind, Project, ServerPlan, State,
+    build_plans, detect, has_own_preview, load_local, resolve_preview, scan_dir, CmdSpec,
+    InstallAuto, Kind, Project, ServerPlan, State,
 };
 use crate::runner::{
     build_command, free_port, new_log_buf, push_log, run_captured, spawn_server, LogBuf, Running,
