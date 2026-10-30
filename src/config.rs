@@ -1,6 +1,18 @@
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
+/// Saved main-window geometry: outer position + inner size (points),
+/// restored on startup so the hub reopens where it was closed.
+#[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct WindowGeom {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    #[serde(default)]
+    pub maximized: bool,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Config {
     /// GitHub Personal Access Token (classic, scope "repo").
@@ -39,6 +51,13 @@ pub struct Config {
     /// Repository base names pinned to the top of the gallery.
     #[serde(default)]
     pub pinned: Vec<String>,
+    /// Run a branch/commit copy immediately after it is installed
+    /// (created). Off by default: installing only prepares the copy.
+    #[serde(default)]
+    pub run_after_install: bool,
+    /// Last main-window geometry; restored on startup.
+    #[serde(default)]
+    pub window: Option<WindowGeom>,
     /// project id → unix time of the last run (frecency for sorting).
     #[serde(default)]
     pub recent_runs: std::collections::BTreeMap<String, i64>,
@@ -72,6 +91,8 @@ impl Default for Config {
             resume_running: true,
             running_ids: Vec::new(),
             pinned: Vec::new(),
+            run_after_install: false,
+            window: None,
             recent_runs: Default::default(),
         }
     }

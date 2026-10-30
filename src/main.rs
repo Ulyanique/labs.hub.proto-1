@@ -47,10 +47,30 @@ fn main() -> eframe::Result<()> {
         }
     }
 
+    // Restore the window size/position from the previous session
+    // (CI screenshot mode keeps its deterministic CLI size instead).
+    let saved_geom = if shot.is_none() {
+        config::Config::load().window
+    } else {
+        None
+    };
+    let mut viewport = egui::ViewportBuilder::default().with_min_inner_size([760.0, 520.0]);
+    viewport = match saved_geom {
+        Some(g) => {
+            let v = viewport
+                .with_inner_size([g.w.clamp(760.0, 7680.0), g.h.clamp(520.0, 4320.0)])
+                .with_maximized(g.maximized);
+            // Skip a position that looks off-screen (unplugged monitor).
+            if (-100.0..8000.0).contains(&g.x) && (-100.0..8000.0).contains(&g.y) {
+                v.with_position([g.x, g.y])
+            } else {
+                v
+            }
+        }
+        None => viewport.with_inner_size(size),
+    };
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_inner_size(size)
-            .with_min_inner_size([760.0, 520.0]),
+        viewport,
         ..Default::default()
     };
     eframe::run_native(

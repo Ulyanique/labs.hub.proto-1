@@ -108,6 +108,8 @@ pub struct App {
     /// Repository bases visible in the gallery last frame (after
     /// search + filter) — the target set for bulk actions.
     visible_bases: Vec<String>,
+    /// Window geometry waiting to become stable before it is saved.
+    geom_pending: Option<(crate::config::WindowGeom, Instant)>,
     search: String,
     filter: Filter,
     settings_open: bool,
@@ -181,6 +183,7 @@ impl App {
             cache_sizes: Vec::new(),
             resume_done: false,
             visible_bases: Vec::new(),
+            geom_pending: None,
             search: String::new(),
             filter: Filter::All,
             settings_open: first_run,
@@ -923,6 +926,79 @@ impl App {
 
     /// Persist which servers are running right now so they can be
     /// resumed after a restart (including a self-update restart).
+    /// Current OS-window geometry, if sane (not minimized/degenerate).
+    fn current_window_geom(&self, ctx: &egui::Context) -> Option<crate::config::WindowGeom> {
+        if self.shot.is_some() {
+            return None; // CI screenshot size must not overwrite the user's
+        }
+        ctx.input(|i| {
+            let v = i.viewport();
+            if v.minimized == Some(true) {
+                return None;
+            }
+            let maximized = v.maximized == Some(true);
+            let outer = v.outer_rect?;
+            let inner = v.inner_rect?;
+            if !maximized && (inner.width() < 300.0 || inner.height() < 200.0) {
+                return None;
+            }
+            Some(if maximized {
+                // Keep the last windowed rect; remember only the flag.
+                match self.cfg.window {
+                    Some(mut prev) => {
+                        prev.maximized = true;
+                        prev
+                    }
+                    None => crate::config::WindowGeom {
+                        x: outer.left(),
+                        y: outer.top(),
+                        w: inner.width(),
+                        h: inner.height(),
+                        maximized,
+                    },
+                }
+            } else {
+                crate::config::WindowGeom {
+                    x: outer.left(),
+                    y: outer.top(),
+                    w: inner.width(),
+                    h: inner.height(),
+                    maximized,
+                }
+            })
+        })
+    }
+
+    /// Persist the main-window size/position, debounced: write once
+    /// the rect stays unchanged for a moment so drag-resizing does
+    /// not spam config writes.
+    fn track_window_geom(&mut self, ctx: &egui::Context) {
+        match self.current_window_geom(ctx) {
+            Some(g) if Some(g) != self.cfg.window => {
+                let stable = matches!(&self.geom_pending, Some((p, since)) if *p == g && since.elapsed() > Duration::from_millis(600));
+                if stable {
+                    self.cfg.window = Some(g);
+                    self.cfg.save();
+                    self.geom_pending = None;
+                } else if self.geom_pending.as_ref().map(|(p, _)| *p) != Some(g) {
+                    self.geom_pending = Some((g, Instant::now()));
+                    ctx.request_repaint_after(Duration::from_millis(650));
+                }
+            }
+            _ => self.geom_pending = None,
+        }
+    }
+
+    fn save_window_geom_now(&mut self) {
+        let ctx = self.egui_ctx.clone();
+        if let Some(g) = self.current_window_geom(&ctx) {
+            if Some(g) != self.cfg.window {
+                self.cfg.window = Some(g);
+                self.cfg.save();
+            }
+        }
+    }
+
     fn toggle_pin(&mut self, base: &str) {
         if let Some(pos) = self.cfg.pinned.iter().position(|b| b == base) {
             self.cfg.pinned.remove(pos);
@@ -2844,7 +2920,10 @@ impl App {
         if !self.settings_open {
             return;
         }
-        let mut open = self.settings_open;
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.settings_open = false;
+            return;
+        }
         let mut save = false;
         let mut cancel = false;
         let mut browse = false;
@@ -2854,19 +2933,44 @@ impl App {
         let mut do_update_click = false;
         let mut clean_caches_click = false;
 
-        egui::Window::new("Настройки")
-            .open(&mut open)
-            .collapsible(false)
-            .resizable(false)
-            // Always hug the content: without auto_sized egui remembers
-            // whatever rect the window once had (e.g. after a viewport
-            // resize) and the dialog stays stretched full-height.
-            .auto_sized()
+        // A centered Area, not egui::Window: an Area always hugs its
+        // content, while a Window remembers a rect in egui memory —
+        // users kept seeing this dialog stretched full-height.
+        let screen = ctx.screen_rect();
+        ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Middle,
+            egui::Id::new("settings_dim"),
+        ))
+        .rect_filled(
+            screen,
+            Rounding::same(0.0),
+            Color32::from_rgba_unmultiplied(0, 0, 0, 130),
+        );
+        egui::Area::new(egui::Id::new("settings"))
             .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
-            .min_width(580.0)
-            .max_width(580.0)
+            .order(egui::Order::Foreground)
             .show(ctx, |ui| {
-                ui.add_space(4.0);
+                egui::Frame::window(&ctx.style()).show(ui, |ui| {
+                    ui.set_min_width(552.0);
+                    ui.set_max_width(552.0);
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("Настройки").size(14.0).strong().color(C_TEXT));
+                        ui.with_layout(
+                            egui::Layout::right_to_left(egui::Align::Center),
+                            |ui| {
+                                if ui.button("×").clicked() {
+                                    cancel = true;
+                                }
+                            },
+                        );
+                    });
+                    ui.add_space(2.0);
+                    egui::ScrollArea::vertical()
+                        .id_salt("settings_body")
+                        .max_height((screen.height() - 170.0).max(260.0))
+                        .show(ui, |ui| {
+                            ui.set_min_width(536.0);
+                            ui.add_space(4.0);
                 ui.label(RichText::new("GITHUB").size(11.0).strong().color(C_DIM));
                 ui.horizontal(|ui| {
                     ui.add(
@@ -3054,9 +3158,9 @@ impl App {
                     }
                 });
                 ui.add_space(4.0);
+                        });
+                });
             });
-
-        self.settings_open = open;
         if browse {
             let start = if self.draft.projects_dir.trim().is_empty() {
                 Config::default().projects_dir
@@ -3120,19 +3224,26 @@ impl App {
             .project(&id)
             .map(|p| p.name.clone())
             .unwrap_or_else(|| id.clone());
-        let mut open = true;
         let mut confirm = false;
         let mut cancel = false;
-        egui::Window::new("Удалить локальную копию?")
-            .open(&mut open)
-            .collapsible(false)
-            .resizable(false)
-            .auto_sized()
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            cancel = true;
+        }
+        // Centered Area instead of egui::Window — see settings_window.
+        egui::Area::new(egui::Id::new("confirm_delete"))
             .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
-            .min_width(340.0)
-            .max_width(340.0)
+            .order(egui::Order::Foreground)
             .show(ctx, |ui| {
-                ui.add_space(4.0);
+                egui::Frame::window(&ctx.style()).show(ui, |ui| {
+                    ui.set_min_width(316.0);
+                    ui.set_max_width(316.0);
+                    ui.label(
+                        RichText::new("Удалить локальную копию?")
+                            .size(14.0)
+                            .strong()
+                            .color(C_TEXT),
+                    );
+                    ui.add_space(6.0);
                 ui.label(format!("Папка «{name}» будет удалена с диска."));
                 ui.label(
                     RichText::new(
@@ -3153,12 +3264,13 @@ impl App {
                         cancel = true;
                     }
                 });
-                ui.add_space(4.0);
+                    ui.add_space(4.0);
+                });
             });
         if confirm {
             self.confirm_delete = None;
             self.do_delete(&id);
-        } else if cancel || !open {
+        } else if cancel {
             self.confirm_delete = None;
         }
     }
@@ -3231,10 +3343,12 @@ impl eframe::App for App {
         for a in actions {
             self.execute(a);
         }
+        self.track_window_geom(ctx);
         self.screenshot_tick(ctx);
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.save_window_geom_now();
         self.persist_running();
         for r in self.running.values() {
             r.stop();
