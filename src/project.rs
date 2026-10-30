@@ -86,6 +86,9 @@ pub struct Project {
     pub language: Option<String>,
     pub branch: Option<String>,
     pub dirty: bool,
+    /// Commits the upstream has that this copy lacks ("update
+    /// available" badge). Refreshed by every sync/pull check.
+    pub behind: usize,
     /// Some(base folder name) if this folder is a "name@branch" variant.
     pub variant_of: Option<String>,
     pub is_git: bool,
@@ -371,6 +374,8 @@ pub fn load_local(path: PathBuf, git: &Git) -> Project {
     } else {
         None
     };
+    // From the last fetched refs — refreshed properly by the next sync.
+    let behind = if is_git { git.behind_count(&path) } else { 0 };
     let repo_full_name = if is_git {
         git.remote_url(&path).and_then(|u| parse_full_name(&u))
     } else {
@@ -390,6 +395,7 @@ pub fn load_local(path: PathBuf, git: &Git) -> Project {
         language: None,
         branch,
         dirty: false,
+        behind,
         variant_of,
         is_git,
         hub,
@@ -1141,6 +1147,7 @@ mod tests {
             language: None,
             branch: None,
             dirty: false,
+            behind: 0,
             variant_of: None,
             is_git: false,
             hub,

@@ -17,6 +17,8 @@ pub enum Msg {
         updated: bool,
         dirty: bool,
         branch: Option<String>,
+        /// Commits the upstream still has that this copy lacks.
+        behind: usize,
     },
     Installed {
         id: String,

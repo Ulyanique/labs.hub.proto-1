@@ -447,6 +447,7 @@ impl App {
                                 updated: out.updated,
                                 dirty: out.dirty,
                                 branch: out.branch,
+                                behind: out.behind,
                             },
                         );
                     });
@@ -726,6 +727,7 @@ impl App {
                     updated: out.updated,
                     dirty: out.dirty,
                     branch: out.branch,
+                    behind: out.behind,
                 },
             );
         });
@@ -1146,6 +1148,7 @@ impl App {
                         updated: out.updated,
                         dirty: out.dirty,
                         branch: out.branch,
+                        behind: out.behind,
                     },
                 );
             });
@@ -1802,11 +1805,13 @@ impl App {
                     updated,
                     dirty,
                     branch,
+                    behind,
                 } => {
                     let mut changed_path: Option<PathBuf> = None;
                     let mut name = String::new();
                     if let Some(p) = self.project_mut(&id) {
                         p.dirty = dirty;
+                        p.behind = behind;
                         if branch.is_some() {
                             p.branch = branch;
                         }
@@ -2279,6 +2284,7 @@ impl App {
                             language: repo.language.clone(),
                             branch: repo.default_branch.clone(),
                             dirty: false,
+                            behind: 0,
                             variant_of: None,
                             is_git: false,
                             hub: Default::default(),
@@ -2399,6 +2405,21 @@ impl App {
                         .size(12.0)
                         .color(C_DIM),
                     );
+                    let updates = self
+                        .projects
+                        .iter()
+                        .filter(|p| p.behind > 0)
+                        .map(base_of_project)
+                        .collect::<HashSet<_>>()
+                        .len();
+                    if updates > 0 {
+                        ui.label(
+                            RichText::new(format!("↓ Обновления: {updates}"))
+                                .size(12.0)
+                                .color(C_BLUE),
+                        )
+                        .on_hover_text("Столько репозиториев отстают от GitHub — на их карточках бейдж ↓N. Чистые обновятся сами при синхронизации; с локальными изменениями (янтарный бейдж) — вручную через «Обновить (git pull)» в контекстном меню.");
+                    }
                 });
             });
             ui.add_space(5.0);
@@ -3038,6 +3059,21 @@ impl App {
             .cfg
             .pinned
             .contains(&base_of_project(&self.projects[idx]));
+        // "Update available" badge data: gallery repo cards aggregate
+        // the whole group (max behind, any dirty); branch cards show
+        // this copy's own state.
+        let (behind, behind_dirty) = if enter.is_some() {
+            let base = base_of_project(&self.projects[idx]);
+            let mut max_b = 0usize;
+            let mut any_dirty = false;
+            for q in self.projects.iter().filter(|q| base_of_project(q) == base) {
+                max_b = max_b.max(q.behind);
+                any_dirty |= q.dirty;
+            }
+            (max_b, any_dirty)
+        } else {
+            (self.projects[idx].behind, self.projects[idx].dirty)
+        };
         let time = ui.ctx().input(|i| i.time);
 
         ui.push_id(&id, |ui| {
@@ -3054,6 +3090,8 @@ impl App {
                 size: size.as_deref(),
                 gone,
                 pinned,
+                behind,
+                behind_dirty,
                 time,
             };
             card_paint(ui, p, info, actions);
@@ -3610,6 +3648,10 @@ struct CardInfo<'a> {
     gone: bool,
     /// Repository pinned to the top of the gallery.
     pinned: bool,
+    /// Commits the upstream has that this copy (group) lacks.
+    behind: usize,
+    /// Behind AND dirty: auto-update cannot fix it by itself.
+    behind_dirty: bool,
     time: f64,
 }
 
@@ -3950,6 +3992,26 @@ fn card_paint(ui: &mut egui::Ui, p: &Project, info: CardInfo, actions: &mut Vec<
             FontId::proportional(13.0),
             C_TEXT,
         );
+    }
+
+    // "Update available" badge over the preview's top-left corner:
+    // blue when a sync can fix it, amber when local changes block it.
+    if info.behind > 0 {
+        let text_color = if info.behind_dirty {
+            Color32::from_rgb(22, 17, 3)
+        } else {
+            Color32::WHITE
+        };
+        let fill = if info.behind_dirty { C_AMBER } else { C_BLUE };
+        let galley = painter.layout_no_wrap(
+            format!("↓ {}", info.behind),
+            FontId::proportional(11.0),
+            text_color,
+        );
+        let pad = Vec2::new(7.0, 3.0);
+        let badge = Rect::from_min_size(prev.min + Vec2::new(8.0, 8.0), galley.size() + pad * 2.0);
+        painter.rect_filled(badge, Rounding::same(8.0), fill);
+        painter.galley(badge.min + pad, galley, text_color);
     }
 
     // Interaction

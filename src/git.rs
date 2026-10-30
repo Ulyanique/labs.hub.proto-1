@@ -46,6 +46,9 @@ pub struct SyncOutcome {
     pub branch: Option<String>,
     pub dirty: bool,
     pub updated: bool,
+    /// Commits the upstream still has that this copy lacks (after the
+    /// sync attempt: >0 only when dirty or the FF pull failed).
+    pub behind: usize,
 }
 
 impl Git {
@@ -257,6 +260,7 @@ impl Git {
             branch,
             dirty,
             updated,
+            behind: self.behind_count(dir),
         }
     }
 }
