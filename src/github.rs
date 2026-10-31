@@ -153,7 +153,7 @@ pub fn save_repo_cache(etag: Option<String>, repos: &[RepoInfo]) {
         repos: repos.to_vec(),
     };
     if let Ok(text) = serde_json::to_string(&cache) {
-        let _ = std::fs::write(repo_cache_path(), text);
+        let _ = crate::config::write_atomic(&repo_cache_path(), &text);
     }
 }
 

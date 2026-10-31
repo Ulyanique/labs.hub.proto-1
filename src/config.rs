@@ -189,19 +189,30 @@ impl Default for Config {
 
 impl Config {
     pub fn load() -> Self {
-        let p = config_path();
-        if let Ok(txt) = std::fs::read_to_string(&p) {
-            if let Ok(mut c) = serde_json::from_str::<Config>(&txt) {
+        Self::load_from(&config_path(), &backup_path())
+    }
+
+    fn load_from(main: &std::path::Path, bak: &std::path::Path) -> Self {
+        // A torn/corrupt main file falls back to the one-generation
+        // backup written by save() instead of losing all curation
+        // (hidden/statuses/notes/pins for the whole collection).
+        match Self::read_at(main).or_else(|| Self::read_at(bak)) {
+            Some(mut c) => {
                 if c.projects_dir.trim().is_empty() {
                     c.projects_dir = Config::default().projects_dir;
                 }
                 if c.package_manager.trim().is_empty() {
                     c.package_manager = def_pm();
                 }
-                return c;
+                c
             }
+            None => Config::default(),
         }
-        Config::default()
+    }
+
+    fn read_at(p: &std::path::Path) -> Option<Self> {
+        let txt = std::fs::read_to_string(p).ok()?;
+        serde_json::from_str(&txt).ok()
     }
 
     pub fn save(&self) {
@@ -210,7 +221,13 @@ impl Config {
             let _ = std::fs::create_dir_all(parent);
         }
         if let Ok(txt) = serde_json::to_string_pretty(self) {
-            let _ = std::fs::write(&p, txt);
+            // Rotate the previous good config into the backup slot,
+            // then replace atomically: a crash mid-write can no
+            // longer truncate the only copy of the user's curation.
+            if Self::read_at(&p).is_some() {
+                let _ = std::fs::copy(&p, backup_path());
+            }
+            let _ = write_atomic(&p, &txt);
         }
     }
 
@@ -297,6 +314,19 @@ pub fn previews_dir() -> PathBuf {
 /// Last measured folder sizes (project id → bytes), persisted so
 /// cards and the Disk window have numbers immediately at startup.
 /// Values are re-measured in the background each session anyway.
+/// One-generation backup of the main config (see Config::save/load).
+pub fn backup_path() -> PathBuf {
+    data_dir().join("config.json.bak")
+}
+
+/// Write via a sibling temp file + rename, so a crash mid-write
+/// can never truncate the previous good file.
+pub fn write_atomic(path: &std::path::Path, text: &str) -> std::io::Result<()> {
+    let tmp = path.with_extension("tmp");
+    std::fs::write(&tmp, text)?;
+    std::fs::rename(&tmp, path)
+}
+
 pub fn load_sizes() -> std::collections::HashMap<String, u64> {
     let path = data_dir().join("sizes.json");
     std::fs::read_to_string(&path)
@@ -307,7 +337,7 @@ pub fn load_sizes() -> std::collections::HashMap<String, u64> {
 
 pub fn save_sizes(sizes: &std::collections::HashMap<String, u64>) {
     if let Ok(text) = serde_json::to_string(sizes) {
-        let _ = std::fs::write(data_dir().join("sizes.json"), text);
+        let _ = write_atomic(&data_dir().join("sizes.json"), &text);
     }
 }
 
@@ -404,5 +434,49 @@ mod store_tests {
             assert!(parsed.auto_self_update);
             assert!(!parsed.auto_clone);
         }
+    }
+}
+
+#[cfg(test)]
+mod io_tests {
+    use super::*;
+
+    fn temp_file(name: &str) -> PathBuf {
+        std::env::temp_dir().join(format!("labshub-io-{}-{name}", std::process::id()))
+    }
+
+    #[test]
+    fn write_atomic_replaces_and_leaves_no_tmp() {
+        let p = temp_file("atomic.json");
+        let _ = std::fs::remove_file(&p);
+        write_atomic(&p, "one").unwrap();
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "one");
+        write_atomic(&p, "two").unwrap();
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "two");
+        assert!(!p.with_extension("tmp").exists());
+        let _ = std::fs::remove_file(&p);
+    }
+
+    #[test]
+    fn load_falls_back_to_backup_when_main_is_corrupt() {
+        let main = temp_file("config.json");
+        let bak = temp_file("config.json.bak");
+        let good = Config {
+            repo_filter: "keepme".into(),
+            ..Config::default()
+        };
+        std::fs::write(&bak, serde_json::to_string(&good).unwrap()).unwrap();
+        std::fs::write(&main, "{ torn write").unwrap();
+        let loaded = Config::load_from(&main, &bak);
+        assert_eq!(loaded.repo_filter, "keepme");
+        // A readable main file wins over the backup.
+        let newer = Config {
+            repo_filter: "main".into(),
+            ..Config::default()
+        };
+        std::fs::write(&main, serde_json::to_string(&newer).unwrap()).unwrap();
+        assert_eq!(Config::load_from(&main, &bak).repo_filter, "main");
+        let _ = std::fs::remove_file(&main);
+        let _ = std::fs::remove_file(&bak);
     }
 }

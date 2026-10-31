@@ -82,3 +82,38 @@ pub(crate) fn send(tx: &Sender<Msg>, ctx: &egui::Context, m: Msg) {
 pub(crate) fn want_partial_clone(cfg: &Config, repo: &RepoInfo) -> bool {
     cfg.partial_clone || repo.size > 500_000
 }
+
+/// Clone into a sibling `.name.part` folder and rename into place
+/// on success: a failed or interrupted clone never leaves a
+/// half-cloned directory where a real copy is expected (scans skip
+/// dot-folders, so the temp dir stays invisible while cloning).
+pub(crate) fn clone_atomic(git: &Git, url: &str, dest: &Path, partial: bool) -> Result<(), String> {
+    let folder = dest
+        .file_name()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_else(|| "repo".into());
+    let Some(tmp) = dest.parent().map(|p| p.join(format!(".{folder}.part"))) else {
+        return git.clone_repo(url, dest, partial);
+    };
+    let _ = std::fs::remove_dir_all(&tmp);
+    match git.clone_repo(url, &tmp, partial) {
+        Ok(()) => {
+            // An empty leftover dir at the destination would block
+            // the rename on Windows; clear it out of the way.
+            if dest.is_dir()
+                && std::fs::read_dir(dest)
+                    .map(|mut d| d.next().is_none())
+                    .unwrap_or(false)
+            {
+                let _ = std::fs::remove_dir(dest);
+            }
+            std::fs::rename(&tmp, dest).map_err(|e| {
+                format!("Не удалось переместить склонированный репозиторий на место: {e}")
+            })
+        }
+        Err(e) => {
+            let _ = std::fs::remove_dir_all(&tmp);
+            Err(e)
+        }
+    }
+}

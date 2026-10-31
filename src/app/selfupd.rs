@@ -129,7 +129,8 @@ impl App {
                             let _ = std::fs::create_dir_all(parent);
                         }
                         if !clone_dest.join(".git").exists() {
-                            git.clone_repo(
+                            clone_atomic(
+                                &git,
                                 &format!(
                                     "https://github.com/{}.git",
                                     crate::self_update::SELF_REPO

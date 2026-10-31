@@ -21,8 +21,13 @@ impl App {
             let result = if dest.exists() {
                 Ok(load_local(dest, &git))
             } else {
-                git.clone_repo(&repo.clone_url, &dest, want_partial_clone(&cfg, &repo))
-                    .map(|_| load_local(dest, &git))
+                clone_atomic(
+                    &git,
+                    &repo.clone_url,
+                    &dest,
+                    want_partial_clone(&cfg, &repo),
+                )
+                .map(|_| load_local(dest, &git))
             };
             let result = result.map(|p| attach_repo(p, &repo));
             send(
@@ -156,7 +161,7 @@ impl App {
                 let result = if dest.exists() {
                     Ok(load_local(dest, &git))
                 } else {
-                    git.clone_repo(&repo.clone_url, &dest, want_partial_clone(&cfg, repo))
+                    clone_atomic(&git, &repo.clone_url, &dest, want_partial_clone(&cfg, repo))
                         .map(|_| load_local(dest, &git))
                 };
                 if result.is_ok() {
@@ -546,7 +551,7 @@ impl App {
                     .or_else(|_| -> Result<(), String> {
                         // Fallback: local clone pinned at the commit.
                         let src = path.to_string_lossy().to_string();
-                        git.clone_repo(&src, &dest, false)?;
+                        clone_atomic(&git, &src, &dest, false)?;
                         if let Some(url) = git.remote_url(&path) {
                             let _ = git.set_remote(&dest, &url);
                         }
@@ -592,7 +597,7 @@ impl App {
                     // Fallback: local clone (works even if the branch is
                     // already checked out in the main copy).
                     let src = path.to_string_lossy().to_string();
-                    git.clone_repo(&src, &dest, false)?;
+                    clone_atomic(&git, &src, &dest, false)?;
                     if let Some(url) = git.remote_url(&path) {
                         let _ = git.set_remote(&dest, &url);
                     }

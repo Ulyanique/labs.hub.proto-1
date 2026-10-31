@@ -380,6 +380,30 @@ impl App {
                 ui.add_space(3.0);
             });
         }
+        if let Some(err) = self.token_broken.clone() {
+            egui::TopBottomPanel::top("token_broken").show(ctx, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.add_space(6.0);
+                    ui.label(
+                        RichText::new(format!(
+                            "Проблема с доступом к GitHub: {err} — синхронизация и загрузки на паузе{}",
+                            if self.op_queue.is_empty() {
+                                String::new()
+                            } else {
+                                format!(" (в очереди: {})", self.op_queue.len())
+                            }
+                        ))
+                        .size(12.5)
+                        .color(C_AMBER),
+                    );
+                    if ui.button("Открыть настройки").clicked() {
+                        self.draft = self.cfg.clone();
+                        self.settings_open = true;
+                    }
+                });
+                ui.add_space(3.0);
+            });
+        }
     }
 
     /// Bottom hairline status strip (ArtCraft-style): last check
@@ -422,6 +446,16 @@ impl App {
                         .size(9.5)
                         .color(C_DIM),
                     );
+                    if self.offline || !self.op_queue.is_empty() {
+                        ui.label(
+                            RichText::new(format!(
+                                "НЕТ СЕТИ · В ОЧЕРЕДИ: {}   ",
+                                self.op_queue.len()
+                            ))
+                            .size(9.5)
+                            .color(C_AMBER),
+                        );
+                    }
                 });
             });
             ui.add_space(3.0);

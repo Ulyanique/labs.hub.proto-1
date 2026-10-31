@@ -3,7 +3,47 @@
 use super::*;
 
 impl App {
+    /// Park a network operation until GitHub is reachable again.
+    pub(crate) fn queue_op(&mut self, op: QueuedOp) {
+        if self.op_queue.is_empty() {
+            self.toast("Нет связи с GitHub — поставлю в очередь и выполню при подключении");
+        }
+        self.op_queue.push(op);
+    }
+
+    /// Replay everything queued while offline (connectivity is back).
+    pub(crate) fn drain_op_queue(&mut self) {
+        if self.op_queue.is_empty() {
+            return;
+        }
+        let ops: Vec<QueuedOp> = std::mem::take(&mut self.op_queue);
+        self.toast(format!(
+            "Сеть появилась — выполняю отложенные операции: {}",
+            ops.len()
+        ));
+        for op in ops {
+            match op {
+                QueuedOp::Clone(id) => self.execute(Action::Clone(id)),
+                QueuedOp::CloneBranch(id, br) => self.execute(Action::CloneBranch(id, br)),
+                QueuedOp::Pull(id) => self.execute(Action::Pull(id)),
+                QueuedOp::PullGroup(base) => self.execute(Action::PullGroup(base)),
+            }
+        }
+    }
+
     pub(crate) fn execute(&mut self, a: Action) {
+        // Offline: downloads/pulls queue up instead of failing.
+        if self.offline {
+            match &a {
+                Action::Clone(id) => return self.queue_op(QueuedOp::Clone(id.clone())),
+                Action::CloneBranch(id, br) => {
+                    return self.queue_op(QueuedOp::CloneBranch(id.clone(), br.clone()))
+                }
+                Action::Pull(id) => return self.queue_op(QueuedOp::Pull(id.clone())),
+                Action::PullGroup(base) => return self.queue_op(QueuedOp::PullGroup(base.clone())),
+                _ => {}
+            }
+        }
         match a {
             Action::CardClicked(id) => self.card_clicked(&id),
             Action::Run(id) => self.do_run(&id, true),
@@ -163,7 +203,10 @@ impl App {
                         self.api_rate = rate;
                     }
                 },
-                Msg::Repos(Err(e)) => self.toast(e),
+                Msg::Repos(Err(e)) => {
+                    self.offline = true;
+                    self.toast(e);
+                }
                 Msg::UpdateChecked(res) => {
                     self.update_checking = false;
                     match res {
@@ -264,11 +307,21 @@ impl App {
                             self.token_status = Some(info.summary());
                             self.token_info = Some(info);
                             self.maybe_private_hint();
+                            if !was_manual {
+                                self.token_broken = None;
+                                if self.offline {
+                                    self.offline = false;
+                                    self.drain_op_queue();
+                                }
+                            }
                         }
                         Err(e) => {
                             self.token_status = Some(e.clone());
                             if was_manual {
                                 self.toast(e);
+                            } else {
+                                self.offline = true;
+                                self.token_broken = Some(first_line(&e));
                             }
                         }
                     }

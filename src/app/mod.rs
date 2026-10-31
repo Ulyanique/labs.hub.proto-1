@@ -156,6 +156,15 @@ pub(crate) enum Action {
     SelectGhost(String, String),
 }
 
+/// A network operation requested while GitHub was unreachable;
+/// replayed automatically once a sync succeeds again.
+enum QueuedOp {
+    Clone(String),
+    CloneBranch(String, String),
+    Pull(String),
+    PullGroup(String),
+}
+
 pub struct App {
     cfg: Config,
     egui_ctx: egui::Context,
@@ -204,6 +213,14 @@ pub struct App {
     /// (anchor project id, branch). Selection alone downloads
     /// nothing — the card's button does.
     ghost_sel: Option<(String, String)>,
+    /// Last sync probe could not reach GitHub (or the token
+    /// failed): network operations queue instead of erroring out.
+    offline: bool,
+    /// Operations waiting for connectivity (drained on next OK sync).
+    op_queue: Vec<QueuedOp>,
+    /// Human-readable GitHub access problem from the last sync
+    /// probe; shown as a slim banner while it lasts.
+    token_broken: Option<String>,
     /// Artifact autopilot already ran this session.
     auto_cleaned: bool,
     /// First-run wizard dialog state.
@@ -358,6 +375,9 @@ impl App {
             pending_reclone: None,
             install_pnpm: HashSet::new(),
             ghost_sel: None,
+            offline: false,
+            op_queue: Vec::new(),
+            token_broken: None,
             auto_cleaned: false,
             welcome_open: false,
             welcome_dir: String::new(),
