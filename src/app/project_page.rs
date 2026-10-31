@@ -229,6 +229,51 @@ impl App {
                         ));
                     }
                 });
+                // Free-form user tags for this repository.
+                if self.tag_draft.0 != base {
+                    self.tag_draft = (base.clone(), String::new());
+                }
+                let mut add_tag = false;
+                let mut remove_tag: Option<String> = None;
+                ui.horizontal_wrapped(|ui| {
+                    ui.add_space(14.0);
+                    ui.label(RichText::new("Теги:").size(11.5).color(C_DIM));
+                    if let Some(tags) = self.cfg.tags.get(&base) {
+                        for tag in tags {
+                            if ui
+                                .button(RichText::new(format!("#{tag} ×")).size(11.5))
+                                .on_hover_text("Убрать тег")
+                                .clicked()
+                            {
+                                remove_tag = Some(tag.clone());
+                            }
+                        }
+                    }
+                    let tag_resp = ui.add(
+                        egui::TextEdit::singleline(&mut self.tag_draft.1)
+                            .hint_text("новый тег")
+                            .desired_width(120.0),
+                    );
+                    if tag_resp.lost_focus()
+                        && ui.input(|i| i.key_pressed(egui::Key::Enter))
+                    {
+                        add_tag = true;
+                    }
+                    if ui.button(RichText::new("Добавить").size(11.5)).clicked() {
+                        add_tag = true;
+                    }
+                });
+                if add_tag {
+                    let raw = std::mem::take(&mut self.tag_draft.1);
+                    if self.cfg.add_tag(&base, &raw) {
+                        self.cfg.save();
+                    }
+                }
+                if let Some(tag) = remove_tag {
+                    if self.cfg.remove_tag(&base, &tag) {
+                        self.cfg.save();
+                    }
+                }
                 // Other iterations of the same idea (name family).
                 let siblings = self.family_siblings(&base);
                 if !siblings.is_empty() {

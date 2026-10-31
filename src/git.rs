@@ -364,6 +364,21 @@ impl Git {
             .filter(|s| !s.is_empty())
     }
 
+    /// The root (first) commit of the repo's history — identical
+    /// for clones/forks of the same origin, handy to spot duplicate
+    /// repositories. The smallest hash wins when a history has
+    /// several roots (deterministic across copies).
+    pub fn root_commit(&self, dir: &Path) -> Option<String> {
+        let out = self
+            .run(Some(dir), &["rev-list", "--max-parents=0", "HEAD"])
+            .ok()?;
+        out.lines()
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .min()
+            .map(|s| s.to_string())
+    }
+
     /// Per-file added/deleted line counts between two revisions
     /// (how copy B differs from copy A; both must be reachable from
     /// this repo's object store — true for a clone and its
@@ -698,6 +713,40 @@ mod tests {
         git_in(&base, &["commit", "-m", "v1"]);
         let git = Git::new("");
         assert!(git.gc(&base).is_ok());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn root_commit_shared_by_clones_only() {
+        let base = std::env::temp_dir().join(format!("labshub-root-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let origin = base.join("origin");
+        std::fs::create_dir_all(&origin).unwrap();
+        git_in(&origin, &["init", "-b", "main"]);
+        git_in(&origin, &["config", "user.email", "t@t.t"]);
+        git_in(&origin, &["config", "user.name", "t"]);
+        std::fs::write(origin.join("f.txt"), "v1").unwrap();
+        git_in(&origin, &["add", "."]);
+        git_in(&origin, &["commit", "-m", "v1"]);
+        std::fs::write(origin.join("f.txt"), "v2").unwrap();
+        git_in(&origin, &["commit", "-am", "v2"]);
+        let clone = base.join("clone");
+        git_in(
+            &base,
+            &["clone", origin.to_str().unwrap(), clone.to_str().unwrap()],
+        );
+        let other = base.join("other");
+        std::fs::create_dir_all(&other).unwrap();
+        git_in(&other, &["init", "-b", "main"]);
+        git_in(&other, &["config", "user.email", "t@t.t"]);
+        git_in(&other, &["config", "user.name", "t"]);
+        std::fs::write(other.join("g.txt"), "x").unwrap();
+        git_in(&other, &["add", "."]);
+        git_in(&other, &["commit", "-m", "x"]);
+        let git = Git::new("");
+        let r_origin = git.root_commit(&origin).expect("root of origin");
+        assert_eq!(git.root_commit(&clone).as_deref(), Some(r_origin.as_str()));
+        assert_ne!(git.root_commit(&other).as_deref(), Some(r_origin.as_str()));
         let _ = std::fs::remove_dir_all(&base);
     }
 

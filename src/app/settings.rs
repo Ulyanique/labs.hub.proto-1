@@ -335,7 +335,7 @@ impl App {
                 }
                 // Collection health: copies whose GitHub repo is gone
                 // or whose git metadata looks empty/damaged.
-                let mut problems: Vec<(String, String, &'static str)> = Vec::new();
+                let mut problems: Vec<(String, String, String)> = Vec::new();
                 for p in &self.projects {
                     if !p.is_local() {
                         continue;
@@ -344,14 +344,55 @@ impl App {
                         problems.push((
                             base_of_project(p),
                             p.id.clone(),
-                            "репозиторий не найден на GitHub (удалён, переименован или токен потерял доступ)",
+                            "репозиторий не найден на GitHub (удалён, переименован или токен потерял доступ)".to_string(),
                         ));
                     } else if p.git_broken {
                         problems.push((
                             base_of_project(p),
                             p.id.clone(),
-                            "git пустой или повреждён (нет HEAD)",
+                            "git пустой или повреждён (нет HEAD)".to_string(),
                         ));
+                    }
+                }
+                // Possible duplicates: different repositories sharing
+                // one root commit (clones/forks of the same origin).
+                {
+                    let mut by_root: std::collections::HashMap<&str, Vec<(String, String)>> =
+                        std::collections::HashMap::new();
+                    for p in &self.projects {
+                        if !p.is_local() {
+                            continue;
+                        }
+                        if let Some(root) = p.root_commit.as_deref() {
+                            by_root
+                                .entry(root)
+                                .or_default()
+                                .push((base_of_project(p), p.id.clone()));
+                        }
+                    }
+                    for group in by_root.values() {
+                        let mut bases: Vec<&str> =
+                            group.iter().map(|(b, _)| b.as_str()).collect();
+                        bases.sort();
+                        bases.dedup();
+                        if bases.len() < 2 {
+                            continue;
+                        }
+                        for (base, id) in group {
+                            let others: Vec<&str> = bases
+                                .iter()
+                                .copied()
+                                .filter(|b| *b != base.as_str())
+                                .collect();
+                            problems.push((
+                                base.clone(),
+                                id.clone(),
+                                format!(
+                                    "возможный дубль: общий корневой коммит с {}",
+                                    others.join(", ")
+                                ),
+                            ));
+                        }
                     }
                 }
                 if !problems.is_empty() {
@@ -366,7 +407,7 @@ impl App {
                             if ui.button(RichText::new(id.as_str()).size(11.5)).clicked() {
                                 diag_open_base = Some(base.clone());
                             }
-                            ui.label(RichText::new(*what).size(11.0).color(C_DIM));
+                            ui.label(RichText::new(what.as_str()).size(11.0).color(C_DIM));
                             let can_reclone = self.project(id).is_some_and(|p| {
                                 p.git_broken && p.repo.is_some() && p.variant_of.is_none()
                             });
@@ -537,13 +578,13 @@ impl App {
                     .and_then(|text| serde_json::from_str::<crate::config::Curation>(&text).ok())
                 {
                     Some(c) => {
-                        let (h, pi, s, n) = self.cfg.import_curation(c);
+                        let (h, pi, s, n, tg) = self.cfg.import_curation(c);
                         self.cfg.save();
                         // The open Settings draft holds a pre-import
                         // snapshot; refresh it so Save can't undo this.
                         self.draft = self.cfg.clone();
                         self.toast(format!(
-                            "Импортировано: скрытых +{h}, закреплённых +{pi}, статусов {s}, заметок {n}"
+                            "Импортировано: скрытых +{h}, закреплённых +{pi}, статусов {s}, заметок {n}, с тегами {tg}"
                         ));
                     }
                     None => self.toast("Не удалось прочитать файл разметки"),

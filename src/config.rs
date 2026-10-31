@@ -120,6 +120,10 @@ pub struct Config {
     /// "done" (Готово), "dead" (Брошено). Absent = no status.
     #[serde(default)]
     pub statuses: std::collections::BTreeMap<String, String>,
+    /// Free-form user tags per repository base ("ui", "parser"…):
+    /// normalized lowercase, sorted, deduplicated (see add_tag).
+    #[serde(default)]
+    pub tags: std::collections::BTreeMap<String, Vec<String>>,
     /// Gallery rendering: compact list rows instead of the card grid.
     #[serde(default)]
     pub view_list: bool,
@@ -179,6 +183,7 @@ impl Default for Config {
             stale_deps: Vec::new(),
             notes: Default::default(),
             statuses: Default::default(),
+            tags: Default::default(),
             view_list: false,
             run_after_install: false,
             window: None,
@@ -256,6 +261,8 @@ pub struct Curation {
     pub statuses: std::collections::BTreeMap<String, String>,
     #[serde(default)]
     pub notes: std::collections::BTreeMap<String, String>,
+    #[serde(default)]
+    pub tags: std::collections::BTreeMap<String, Vec<String>>,
 }
 
 impl Config {
@@ -265,13 +272,14 @@ impl Config {
             pinned: self.pinned.clone(),
             statuses: self.statuses.clone(),
             notes: self.notes.clone(),
+            tags: self.tags.clone(),
         }
     }
 
     /// Merge imported curation: lists are unioned, maps overwritten
-    /// per key. Returns (hidden added, pinned added, statuses set,
-    /// notes set).
-    pub fn import_curation(&mut self, c: Curation) -> (usize, usize, usize, usize) {
+    /// per key, tags unioned per repo. Returns (hidden added,
+    /// pinned added, statuses set, notes set, repos tagged).
+    pub fn import_curation(&mut self, c: Curation) -> (usize, usize, usize, usize, usize) {
         let mut h = 0;
         for x in c.hidden {
             if !self.hidden.contains(&x) {
@@ -290,7 +298,64 @@ impl Config {
         self.statuses.extend(c.statuses);
         let n = c.notes.len();
         self.notes.extend(c.notes);
-        (h, p, s, n)
+        // Tags union per repository (re-normalized defensively:
+        // the file may have been hand-edited).
+        let mut tg = 0;
+        for (base, list) in c.tags {
+            let mut changed = false;
+            for raw in &list {
+                if self.add_tag(&base, raw) {
+                    changed = true;
+                }
+            }
+            if changed {
+                tg += 1;
+            }
+        }
+        (h, p, s, n, tg)
+    }
+}
+
+/// Canonical tag form: trimmed, lowercase, no leading '#', first
+/// whitespace-separated token, at most 32 bytes. None = unusable.
+pub fn normalize_tag(raw: &str) -> Option<String> {
+    let t = raw.trim().trim_start_matches('#').trim().to_lowercase();
+    let t = t.split_whitespace().next().unwrap_or("");
+    if t.is_empty() || t.len() > 32 {
+        None
+    } else {
+        Some(t.to_string())
+    }
+}
+
+impl Config {
+    /// Add a tag to a repo (normalized, deduped, kept sorted).
+    /// Returns true when the set actually changed.
+    pub fn add_tag(&mut self, base: &str, raw: &str) -> bool {
+        let Some(tag) = normalize_tag(raw) else {
+            return false;
+        };
+        let list = self.tags.entry(base.to_string()).or_default();
+        if list.contains(&tag) {
+            return false;
+        }
+        list.push(tag);
+        list.sort();
+        true
+    }
+
+    /// Remove a tag; empty entries are dropped. True when changed.
+    pub fn remove_tag(&mut self, base: &str, tag: &str) -> bool {
+        let Some(list) = self.tags.get_mut(base) else {
+            return false;
+        };
+        let before = list.len();
+        list.retain(|t| t != tag);
+        let changed = list.len() != before;
+        if list.is_empty() {
+            self.tags.remove(base);
+        }
+        changed
     }
 }
 
@@ -386,18 +451,40 @@ mod curation_tests {
         incoming.pinned = vec!["b".into()];
         incoming.statuses.insert("a".into(), "done".into());
         incoming.notes.insert("b".into(), "hi".into());
+        incoming
+            .tags
+            .insert("b".into(), vec!["Ui".into(), "ui".into()]);
         let counts = cfg.import_curation(incoming);
-        assert_eq!(counts, (1, 1, 1, 1));
+        assert_eq!(counts, (1, 1, 1, 1, 1));
         assert_eq!(cfg.hidden, ["a", "b"]);
         assert_eq!(cfg.statuses.get("a").map(|s| s.as_str()), Some("done"));
         // Export keeps the merged data (roundtrip).
         let back = cfg.export_curation();
         assert_eq!(back.notes.get("b").map(|s| s.as_str()), Some("hi"));
+        // Tags were normalized + deduplicated on import.
+        assert_eq!(back.tags.get("b"), Some(&vec!["ui".to_string()]));
         assert_eq!(back.pinned, ["b"]);
         // And it survives JSON.
         let text = serde_json::to_string(&back).unwrap();
         let parsed: Curation = serde_json::from_str(&text).unwrap();
         assert_eq!(parsed.hidden, ["a", "b"]);
+    }
+
+    #[test]
+    fn tags_normalize_sort_dedup() {
+        let mut cfg = Config::default();
+        assert!(cfg.add_tag("repo", "  #UI "));
+        assert!(!cfg.add_tag("repo", "ui")); // duplicate after normalize
+        assert!(cfg.add_tag("repo", "Parser"));
+        assert!(!cfg.add_tag("repo", "   "));
+        assert!(!cfg.add_tag("repo", "#"));
+        assert_eq!(cfg.tags["repo"], ["parser", "ui"]);
+        assert!(cfg.remove_tag("repo", "ui"));
+        assert!(!cfg.remove_tag("repo", "ui"));
+        assert!(cfg.remove_tag("repo", "parser"));
+        assert!(!cfg.tags.contains_key("repo")); // empty entry dropped
+        assert_eq!(normalize_tag("  #Two Words "), Some("two".to_string()));
+        assert_eq!(normalize_tag(""), None);
     }
 }
 

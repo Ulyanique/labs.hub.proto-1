@@ -760,3 +760,44 @@ mod tests {
         assert_eq!(format_date(ts), "29 фев. 2024");
     }
 }
+
+/// Recursively copy a directory tree (drag-and-drop project
+/// import). Symlinks are skipped so the copy can't escape the
+/// source tree. Returns the number of files copied.
+pub fn copy_dir_recursive(src: &std::path::Path, dst: &std::path::Path) -> std::io::Result<u64> {
+    let mut count = 0u64;
+    std::fs::create_dir_all(dst)?;
+    for entry in std::fs::read_dir(src)? {
+        let entry = entry?;
+        let from = entry.path();
+        let to = dst.join(entry.file_name());
+        let ft = entry.file_type()?;
+        if ft.is_dir() {
+            count += copy_dir_recursive(&from, &to)?;
+        } else if ft.is_file() {
+            std::fs::copy(&from, &to)?;
+            count += 1;
+        }
+    }
+    Ok(count)
+}
+
+#[cfg(test)]
+mod copy_tests {
+    use super::*;
+
+    #[test]
+    fn copy_dir_recursive_copies_tree() {
+        let base = std::env::temp_dir().join(format!("labshub-copy-{}", std::process::id()));
+        let src = base.join("src");
+        let dst = base.join("dst");
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(src.join("sub")).unwrap();
+        std::fs::write(src.join("a.txt"), "a").unwrap();
+        std::fs::write(src.join("sub/b.txt"), "b").unwrap();
+        let n = copy_dir_recursive(&src, &dst).unwrap();
+        assert_eq!(n, 2);
+        assert_eq!(std::fs::read_to_string(dst.join("sub/b.txt")).unwrap(), "b");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+}

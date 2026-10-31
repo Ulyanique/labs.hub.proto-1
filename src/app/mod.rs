@@ -227,6 +227,10 @@ pub struct App {
     auto_restarts: HashMap<String, (u8, Instant)>,
     /// Log panel: show only error lines.
     log_errors_only: bool,
+    /// Active gallery tag filter.
+    tag_filter: Option<String>,
+    /// Project-page tag input draft: (repo base it belongs to, text).
+    tag_draft: (String, String),
     /// Artifact autopilot already ran this session.
     auto_cleaned: bool,
     /// First-run wizard dialog state.
@@ -387,6 +391,8 @@ impl App {
             pending_restarts: Vec::new(),
             auto_restarts: HashMap::new(),
             log_errors_only: false,
+            tag_filter: None,
+            tag_draft: (String::new(), String::new()),
             auto_cleaned: false,
             welcome_open: false,
             welcome_dir: String::new(),
@@ -738,6 +744,22 @@ impl eframe::App for App {
         }
         self.maybe_begin_update();
         self.tick_restarts(ctx);
+        // Ctrl+F / Cmd+F jumps into the gallery search.
+        if ctx.input(|i| (i.modifiers.ctrl || i.modifiers.command) && i.key_pressed(egui::Key::F)) {
+            ctx.memory_mut(|m| m.request_focus(egui::Id::new("hub_search")));
+        }
+        // Drag-and-drop: dropped folders are copied into the
+        // projects folder in the background.
+        let dropped: Vec<PathBuf> = ctx.input(|i| {
+            i.raw
+                .dropped_files
+                .iter()
+                .filter_map(|f| f.path.clone())
+                .collect()
+        });
+        if !dropped.is_empty() {
+            self.handle_dropped(dropped);
+        }
 
         if self.cfg.update_interval_min > 0
             && !self.cfg.token.is_empty()

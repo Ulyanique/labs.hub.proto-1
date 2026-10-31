@@ -51,6 +51,8 @@ pub(crate) struct CardInfo<'a> {
     /// Cell height in points (the gallery adapts it to the width).
     pub(crate) cell_h: f32,
     pub(crate) time: f64,
+    /// Preformatted user tags ("#ui #parser") for the sub-line.
+    pub(crate) tag_line: Option<&'a str>,
 }
 
 /// Card for a branch that has no local copy yet (project page).
@@ -768,6 +770,9 @@ pub(crate) fn card_paint(
     }
     if info.archived {
         parts.push("архив".to_string());
+    }
+    if let Some(tags) = info.tag_line {
+        parts.push(tags.to_string());
     }
     if !parts.is_empty() {
         let sub_font = FontId::proportional(11.0);

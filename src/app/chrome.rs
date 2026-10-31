@@ -26,15 +26,21 @@ impl App {
                 ui.add_space(6.0);
                 ui.label(RichText::new("LABS HUB").size(16.0).strong().color(C_TEXT));
                 ui.add_space(16.0);
-                ui.add(
+                let search_resp = ui.add(
                     egui::TextEdit::singleline(&mut self.search)
-                        .hint_text("Поиск проектов…")
+                        .id(egui::Id::new("hub_search"))
+                        .hint_text("Поиск проектов… (Ctrl+F)")
                         .desired_width(if ctx.screen_rect().width() < 900.0 {
                             120.0
                         } else {
                             210.0
                         }),
                 );
+                if search_resp.has_focus()
+                    && ui.input(|i| i.key_pressed(egui::Key::Escape))
+                {
+                    self.search.clear();
+                }
                 ui.add_space(8.0);
                 let fcounts = self.filter_counts();
                 for (i, (f, label)) in FILTERS.iter().enumerate() {
@@ -146,6 +152,38 @@ impl App {
                             }
                         }
                     });
+                if !self.cfg.tags.is_empty() || self.tag_filter.is_some() {
+                    ui.add_space(6.0);
+                    let tag_text = match &self.tag_filter {
+                        Some(t) => format!("#{t}"),
+                        None => "Тег: все".to_string(),
+                    };
+                    egui::ComboBox::from_id_salt("tag_filter")
+                        .selected_text(tag_text)
+                        .show_ui(ui, |ui| {
+                            if ui
+                                .selectable_label(self.tag_filter.is_none(), "Любой тег")
+                                .clicked()
+                            {
+                                self.tag_filter = None;
+                            }
+                            let mut all: Vec<&String> =
+                                self.cfg.tags.values().flatten().collect();
+                            all.sort();
+                            all.dedup();
+                            for t in all {
+                                if ui
+                                    .selectable_label(
+                                        self.tag_filter.as_deref() == Some(t.as_str()),
+                                        format!("#{t}"),
+                                    )
+                                    .clicked()
+                                {
+                                    self.tag_filter = Some(t.clone());
+                                }
+                            }
+                        });
+                }
                 if !self.cfg.statuses.is_empty() || self.status_filter.is_some() {
                     ui.add_space(6.0);
                     let status_text = self

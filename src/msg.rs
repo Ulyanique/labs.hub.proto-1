@@ -123,4 +123,6 @@ pub enum Msg {
         result: Result<Vec<crate::git::NumStat>, String>,
     },
     Toast(String),
+    /// Folders dropped onto the window finished copying in (count).
+    Dropped(usize),
 }

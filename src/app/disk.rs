@@ -73,6 +73,7 @@ impl App {
         let mut close = false;
         let mut remeasure = false;
         let mut clean_all = false;
+        let mut clean_stale = false;
         let mut sort_pick: Option<DiskSort> = None;
         let mut clean_bases: Vec<String> = Vec::new();
         let mut gc_bases: Vec<String> = Vec::new();
@@ -159,6 +160,93 @@ impl App {
                                     .size(11.5)
                                     .color(C_DIM),
                             );
+                        }
+                    }
+                    // Smart cleanup plan: what the one-click actions
+                    // below would reclaim, computed read-only.
+                    {
+                        let stale_copies = self
+                            .projects
+                            .iter()
+                            .filter(|p| {
+                                p.is_local()
+                                    && !self.running.contains_key(&p.id)
+                                    && !matches!(p.state, State::Busy(_))
+                                    && self.cfg.recent_runs.get(&p.id).map_or(true, |ts| {
+                                        now_ts - ts > 90 * 86_400
+                                    })
+                            })
+                            .count();
+                        let mut big: Vec<(u64, &str)> = rows
+                            .iter()
+                            .filter(|r| r.measured && r.total > 200_000_000 && r.copies > 0)
+                            .map(|r| (r.total, r.base.as_str()))
+                            .collect();
+                        big.sort_by(|a, b| b.0.cmp(&a.0));
+                        big.truncate(5);
+                        let (old_rollbacks, rollback_bytes) = self
+                            .projects
+                            .iter()
+                            .filter(|p| {
+                                p.is_local()
+                                    && p.branch
+                                        .as_deref()
+                                        .is_some_and(|b| b.starts_with('@'))
+                                    && self.cfg.recent_runs.get(&p.id).map_or(true, |ts| {
+                                        now_ts - ts > 180 * 86_400
+                                    })
+                            })
+                            .fold((0usize, 0u64), |(n, bytes), p| {
+                                (
+                                    n + 1,
+                                    bytes + self.dir_sizes.get(&p.id).copied().unwrap_or(0),
+                                )
+                            });
+                        if stale_copies > 0 || !big.is_empty() || old_rollbacks > 0 {
+                            ui.add_space(4.0);
+                            ui.label(
+                                RichText::new("УМНАЯ ОЧИСТКА")
+                                    .size(9.5)
+                                    .strong()
+                                    .color(C_DIM),
+                            );
+                            ui.horizontal_wrapped(|ui| {
+                                if stale_copies > 0
+                                    && ui
+                                        .button(
+                                            RichText::new(format!(
+                                                "Очистить артефакты у давно не запускавшихся ({stale_copies})"
+                                            ))
+                                            .size(11.5),
+                                        )
+                                        .clicked()
+                                {
+                                    clean_stale = true;
+                                }
+                                if !big.is_empty()
+                                    && ui
+                                        .button(
+                                            RichText::new(format!(
+                                                "Сжать (gc) самые большие ({})",
+                                                big.len()
+                                            ))
+                                            .size(11.5),
+                                        )
+                                        .clicked()
+                                {
+                                    gc_bases.extend(big.iter().map(|(_, b)| b.to_string()));
+                                }
+                            });
+                            if old_rollbacks > 0 {
+                                ui.label(
+                                    RichText::new(format!(
+                                        "Старых копий-откатов: {old_rollbacks} ≈ {} — удаляются по одной со страницы проекта",
+                                        crate::util::human_size(rollback_bytes)
+                                    ))
+                                    .size(11.5)
+                                    .color(C_DIM),
+                                );
+                            }
                         }
                     }
                     ui.add_space(2.0);
@@ -361,6 +449,9 @@ impl App {
         }
         if clean_all {
             self.do_clean_all_artifacts();
+        }
+        if clean_stale {
+            self.run_stale_artifact_clean();
         }
         if remeasure {
             // Keep showing the old numbers until fresh ones land.

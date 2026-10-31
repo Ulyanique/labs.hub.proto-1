@@ -204,6 +204,14 @@ impl App {
                     None => true,
                     Some(k) => self.cfg.statuses.get(base.as_str()).map(|v| v.as_str()) == Some(k),
                 };
+                let t_ok = match &self.tag_filter {
+                    None => true,
+                    Some(tag) => self
+                        .cfg
+                        .tags
+                        .get(base.as_str())
+                        .is_some_and(|ts| ts.contains(tag)),
+                };
                 let q_ok = q.is_empty()
                     || self.search_extra.contains(base.as_str())
                     || crate::util::fuzzy_score(&q, base).is_some()
@@ -216,7 +224,7 @@ impl App {
                                 .contains(&q)
                     });
                 let _ = rep;
-                f_ok && k_ok && s_ok && q_ok
+                f_ok && k_ok && s_ok && t_ok && q_ok
             })
             .collect();
         // Order: search → best fuzzy score; otherwise freshest group
@@ -635,6 +643,12 @@ impl App {
                     .iter()
                     .filter(|q| base_of_project(q) == base_self)
                     .any(|q| q.upstream_gone));
+        let tag_line: Option<String> = self.cfg.tags.get(base_self.as_str()).map(|ts| {
+            ts.iter()
+                .map(|t| format!("#{t}"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        });
         let time = ui.ctx().input(|i| i.time);
 
         ui.push_id(&id, |ui| {
@@ -664,6 +678,7 @@ impl App {
                 cell_w,
                 cell_h,
                 time,
+                tag_line: tag_line.as_deref(),
             };
             card_paint(ui, p, info, actions);
         });

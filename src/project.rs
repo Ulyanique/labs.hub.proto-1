@@ -119,6 +119,8 @@ pub struct Project {
     pub hub: HubFile,
     /// Newest activity we know of: local HEAD commit or GitHub pushed_at.
     pub last_commit_ts: Option<i64>,
+    /// Root commit hash (duplicate-repo detection), local git copies only.
+    pub root_commit: Option<String>,
     pub state: State,
     pub preview_path: Option<PathBuf>,
 }
@@ -447,6 +449,7 @@ pub fn load_local(path: PathBuf, git: &Git) -> Project {
     } else {
         None
     };
+    let root_commit = if is_git { git.root_commit(&path) } else { None };
     // From the last fetched refs — refreshed properly by the next sync.
     let behind = if is_git { git.behind_count(&path) } else { 0 };
     let upstream_gone = is_git && git.upstream_gone(&path);
@@ -478,6 +481,7 @@ pub fn load_local(path: PathBuf, git: &Git) -> Project {
         is_git,
         hub,
         last_commit_ts,
+        root_commit,
         state: State::Idle,
         preview_path,
     }
@@ -1700,6 +1704,7 @@ mod tests {
             is_git: false,
             hub,
             last_commit_ts: None,
+            root_commit: None,
             state: State::Idle,
             preview_path: None,
         }

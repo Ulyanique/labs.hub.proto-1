@@ -150,6 +150,15 @@ impl App {
             return;
         }
         self.auto_cleaned = true;
+        self.run_stale_artifact_clean();
+    }
+
+    /// Clean build artifacts from copies not launched in 90+ days
+    /// (the auto-pilot above and the Disk window's smart-clean plan).
+    pub(crate) fn run_stale_artifact_clean(&mut self) {
+        if self.bulk_clean.is_some() {
+            return;
+        }
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs() as i64)

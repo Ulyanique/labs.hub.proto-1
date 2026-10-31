@@ -206,6 +206,7 @@ impl App {
                 old.upstream_gone = np.upstream_gone;
                 old.git_broken = np.git_broken;
                 old.is_git = np.is_git;
+                old.root_commit = np.root_commit;
                 old.name = np.name;
                 if old.preview_path != np.preview_path {
                     // A new/changed preview (e.g. preview.png committed to
@@ -271,6 +272,7 @@ impl App {
                                 .pushed_at
                                 .as_deref()
                                 .and_then(crate::util::parse_github_time),
+                            root_commit: None,
                             state: State::Idle,
                             preview_path: crate::project::cached_preview(&repo.name),
                             repo: Some(repo),
@@ -280,5 +282,57 @@ impl App {
             }
         }
         self.sort_projects();
+    }
+
+    /// Folders dropped onto the window are copied into the projects
+    /// folder (existing names are skipped, never overwritten),
+    /// then a rescan picks them up.
+    pub(crate) fn handle_dropped(&mut self, paths: Vec<PathBuf>) {
+        let root = self.cfg.projects_path();
+        let todo: Vec<(PathBuf, PathBuf)> = paths
+            .into_iter()
+            .filter(|p| p.is_dir() && !p.starts_with(&root))
+            .filter_map(|p| {
+                let name = p.file_name()?.to_string_lossy().to_string();
+                if name.starts_with('.') {
+                    return None;
+                }
+                let dest = root.join(&name);
+                if dest.exists() {
+                    None
+                } else {
+                    Some((p, dest))
+                }
+            })
+            .collect();
+        if todo.is_empty() {
+            self.toast("Перетащенные папки уже есть в проектах (или это не папки)");
+            return;
+        }
+        self.toast(format!("Копирую папок в проекты: {}…", todo.len()));
+        self.spawn(move |tx, ctx| {
+            let mut done = 0usize;
+            for (src, dest) in &todo {
+                // Copy via a .part sibling, like clones: an
+                // interrupted copy never poses as a project.
+                let name = dest
+                    .file_name()
+                    .map(|s| s.to_string_lossy().to_string())
+                    .unwrap_or_default();
+                let Some(tmp) = dest.parent().map(|p| p.join(format!(".{name}.part"))) else {
+                    continue;
+                };
+                let _ = std::fs::remove_dir_all(&tmp);
+                let ok = crate::util::copy_dir_recursive(src, &tmp)
+                    .and_then(|_| std::fs::rename(&tmp, dest))
+                    .is_ok();
+                if ok {
+                    done += 1;
+                } else {
+                    let _ = std::fs::remove_dir_all(&tmp);
+                }
+            }
+            send(&tx, &ctx, Msg::Dropped(done));
+        });
     }
 }

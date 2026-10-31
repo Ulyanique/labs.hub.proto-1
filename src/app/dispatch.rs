@@ -694,6 +694,14 @@ impl App {
                     self.diag_busy = false;
                 }
                 Msg::Toast(t) => self.toast(t),
+                Msg::Dropped(n) => {
+                    if n > 0 {
+                        self.toast(format!("Добавлено проектов из перетаскивания: {n}"));
+                        self.start_scan();
+                    } else {
+                        self.toast("Не удалось скопировать перетащенные папки");
+                    }
+                }
             }
         }
     }
