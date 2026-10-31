@@ -469,6 +469,46 @@ pub fn free_port(base: u16, used: &HashSet<u16>) -> Option<u16> {
     None
 }
 
+/// Rough severity of one log line, for tinting/filtering in the
+/// log panel. Substring heuristics over the lowercased line —
+/// deliberately small and predictable, English + Russian.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum LogKind {
+    Normal,
+    Warn,
+    Error,
+}
+
+pub fn log_line_kind(line: &str) -> LogKind {
+    let l = line.to_lowercase();
+    const ERR: &[&str] = &[
+        "error",
+        "panic",
+        "failed",
+        "failure",
+        "exception",
+        "traceback",
+        "eaddrinuse",
+        "address already in use",
+        "fatal",
+        "denied",
+        "refused",
+        "cannot",
+        "could not",
+        "npm err",
+        "ошибка",
+        "не удалось",
+    ];
+    if ERR.iter().any(|k| l.contains(k)) {
+        return LogKind::Error;
+    }
+    const WARN: &[&str] = &["warn", "deprecated", "предупреж"];
+    if WARN.iter().any(|k| l.contains(k)) {
+        return LogKind::Warn;
+    }
+    LogKind::Normal
+}
+
 pub fn strip_ansi(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut chars = s.chars();
@@ -646,5 +686,22 @@ mod tests {
         let e2 = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
         let s2 = spawn_err("сервер", &spec, &e2);
         assert!(s2.starts_with("Не удалось запустить сервер"), "{s2}");
+    }
+
+    #[test]
+    fn log_line_kinds_classify() {
+        assert_eq!(log_line_kind("[vite] ready in 300 ms"), LogKind::Normal);
+        assert_eq!(log_line_kind("npm WARN deprecated foo@1.0"), LogKind::Warn);
+        assert_eq!(
+            log_line_kind("Error: listen EADDRINUSE: 5173"),
+            LogKind::Error
+        );
+        assert_eq!(log_line_kind("thread 'main' panicked at x"), LogKind::Error);
+        assert_eq!(
+            log_line_kind("[labshub] Ошибка установки: сеть"),
+            LogKind::Error
+        );
+        assert_eq!(log_line_kind("Предупреждение: порт занят"), LogKind::Warn);
+        assert_eq!(log_line_kind("GET / 200 in 12ms"), LogKind::Normal);
     }
 }

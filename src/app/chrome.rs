@@ -473,18 +473,20 @@ impl App {
             .unwrap_or_else(|| id.clone());
         let url = self.running.get(&id).and_then(|r| r.url());
         let is_running = self.running.contains_key(&id);
-        let logs_text = match self.logs.get(&id) {
+        let logs_lines: Vec<String> = match self.logs.get(&id) {
             Some(b) => match b.lock() {
-                Ok(g) => g.iter().cloned().collect::<Vec<String>>().join("\n"),
-                Err(_) => String::new(),
+                Ok(g) => g.iter().cloned().collect(),
+                Err(_) => Vec::new(),
             },
-            None => String::new(),
+            None => Vec::new(),
         };
+        let logs_text = logs_lines.join("\n");
 
         let mut close = false;
         let mut clear = false;
         let mut copy = false;
         let mut save = false;
+        let mut toggle_errors = false;
         egui::TopBottomPanel::bottom("logs")
             .resizable(true)
             .default_height(230.0)
@@ -516,6 +518,15 @@ impl App {
                         if ui.button("Сохранить…").clicked() {
                             save = true;
                         }
+                        if ui
+                            .selectable_label(
+                                self.log_errors_only,
+                                RichText::new("Только ошибки").size(11.5),
+                            )
+                            .clicked()
+                        {
+                            toggle_errors = true;
+                        }
                         if is_running {
                             if ui.button("Остановить").clicked() {
                                 actions.push(Action::Stop(id.clone()));
@@ -531,14 +542,43 @@ impl App {
                     .stick_to_bottom(true)
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
-                        ui.add(egui::Label::new(
-                            RichText::new(logs_text.as_str())
-                                .monospace()
+                        // Per-line labels so error lines can stand out
+                        // (and be filtered to); was one joined label.
+                        let mut shown = 0usize;
+                        for line in &logs_lines {
+                            let kind = crate::runner::log_line_kind(line);
+                            if self.log_errors_only && kind != crate::runner::LogKind::Error {
+                                continue;
+                            }
+                            shown += 1;
+                            let color = match kind {
+                                crate::runner::LogKind::Error => C_RED,
+                                crate::runner::LogKind::Warn => C_AMBER,
+                                crate::runner::LogKind::Normal => Color32::from_rgb(190, 195, 205),
+                            };
+                            ui.add(egui::Label::new(
+                                RichText::new(line.as_str())
+                                    .monospace()
+                                    .size(12.0)
+                                    .color(color),
+                            ));
+                        }
+                        if shown == 0 {
+                            ui.label(
+                                RichText::new(if self.log_errors_only {
+                                    "Ошибок в логе нет"
+                                } else {
+                                    "Лог пуст"
+                                })
                                 .size(12.0)
-                                .color(Color32::from_rgb(190, 195, 205)),
-                        ));
+                                .color(C_DIM),
+                            );
+                        }
                     });
             });
+        if toggle_errors {
+            self.log_errors_only = !self.log_errors_only;
+        }
         if close {
             self.log_target = None;
         }

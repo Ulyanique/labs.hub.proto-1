@@ -46,9 +46,13 @@ impl App {
         }
         match a {
             Action::CardClicked(id) => self.card_clicked(&id),
-            Action::Run(id) => self.do_run(&id, true),
+            Action::Run(id) => {
+                self.auto_restarts.remove(&id);
+                self.do_run(&id, true);
+            }
             Action::Stop(id) => self.do_stop(&id),
             Action::Restart(id) => {
+                self.auto_restarts.remove(&id);
                 self.do_stop(&id);
                 self.do_run(&id, false);
             }
@@ -620,14 +624,21 @@ impl App {
                 } => {
                     let ran = self.running.remove(&id);
                     let was_tracked = ran.is_some();
+                    let uptime = ran
+                        .as_ref()
+                        .map(|r| r.started_at.elapsed())
+                        .unwrap_or_default();
                     if was_tracked {
                         self.persist_running();
                     }
-                    self.open_when_ready.remove(&id);
+                    let want_open = self.open_when_ready.remove(&id);
                     if was_tracked {
                         if requested || code == Some(0) {
                             self.failed_runs.remove(&id);
                             self.set_state(&id, State::Idle);
+                        } else if self.maybe_restart_crashed(&id, uptime, want_open) {
+                            // Auto-restart scheduled: no error state,
+                            // no failure chip (tick_restarts fires it).
                         } else {
                             self.failed_runs.insert(id.clone());
                             self.set_state(

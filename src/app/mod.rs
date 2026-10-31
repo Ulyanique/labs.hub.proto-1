@@ -221,6 +221,12 @@ pub struct App {
     /// Human-readable GitHub access problem from the last sync
     /// probe; shown as a slim banner while it lasts.
     token_broken: Option<String>,
+    /// Crashed servers waiting for an automatic restart: (id, when).
+    pending_restarts: Vec<(String, Instant)>,
+    /// Auto-restart attempts spent per server: id -> (count, last try).
+    auto_restarts: HashMap<String, (u8, Instant)>,
+    /// Log panel: show only error lines.
+    log_errors_only: bool,
     /// Artifact autopilot already ran this session.
     auto_cleaned: bool,
     /// First-run wizard dialog state.
@@ -378,6 +384,9 @@ impl App {
             offline: false,
             op_queue: Vec::new(),
             token_broken: None,
+            pending_restarts: Vec::new(),
+            auto_restarts: HashMap::new(),
+            log_errors_only: false,
             auto_cleaned: false,
             welcome_open: false,
             welcome_dir: String::new(),
@@ -728,6 +737,7 @@ impl eframe::App for App {
             crate::config::save_sizes(&self.dir_sizes);
         }
         self.maybe_begin_update();
+        self.tick_restarts(ctx);
 
         if self.cfg.update_interval_min > 0
             && !self.cfg.token.is_empty()

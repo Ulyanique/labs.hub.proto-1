@@ -41,6 +41,17 @@ impl App {
                 return;
             }
         };
+        if hub_port.is_some() && std::net::TcpListener::bind(("127.0.0.1", port)).is_err() {
+            // A fixed hub.json port is the user's explicit choice —
+            // don't silently move, just warn where they'll look.
+            let logs = self.log_buf(id);
+            push_log(
+                &logs,
+                format!(
+                    "[labshub] Внимание: порт {port} из hub.json уже занят — сервер может не подняться"
+                ),
+            );
+        }
         let plans = match self
             .project(id)
             .map(|p| build_plans(p, &self.cfg, &crate::config::store_root(&self.cfg), port))
@@ -148,6 +159,63 @@ impl App {
 
     /// Run one extra hub.json command (build/test/lint…) with live
     /// logs, mirroring installs. Refuses while the copy is busy.
+    /// A tracked server died on its own. If it genuinely ran for a
+    /// while (>=10 s), schedule up to two automatic restarts; an
+    /// instant crash (bad config/port) is not retried — it would
+    /// just loop. Attempts older than 10 minutes are forgiven.
+    /// Returns true when a restart was scheduled.
+    pub(crate) fn maybe_restart_crashed(&mut self, id: &str, uptime: Duration, open: bool) -> bool {
+        let tries = match self.auto_restarts.get(id) {
+            Some(&(n, at)) if at.elapsed() < Duration::from_secs(600) => n,
+            _ => 0,
+        };
+        if uptime < Duration::from_secs(10) || tries >= 2 {
+            return false;
+        }
+        self.auto_restarts
+            .insert(id.to_string(), (tries + 1, Instant::now()));
+        self.set_state(id, State::Idle);
+        let logs = self.log_buf(id);
+        push_log(
+            &logs,
+            format!(
+                "[labshub] Процесс упал после {} с — автоперезапуск {}/2 через 3 с",
+                uptime.as_secs(),
+                tries + 1
+            ),
+        );
+        self.toast("Сервер упал — перезапускаю автоматически");
+        if open {
+            self.open_when_ready.insert(id.to_string());
+        }
+        self.pending_restarts
+            .push((id.to_string(), Instant::now() + Duration::from_secs(3)));
+        true
+    }
+
+    /// Fire due auto-restarts; keeps repainting while any are pending.
+    pub(crate) fn tick_restarts(&mut self, ctx: &egui::Context) {
+        if self.pending_restarts.is_empty() {
+            return;
+        }
+        let now = Instant::now();
+        let mut due: Vec<String> = Vec::new();
+        self.pending_restarts.retain(|(id, at)| {
+            if *at <= now {
+                due.push(id.clone());
+                false
+            } else {
+                true
+            }
+        });
+        for id in due {
+            self.do_run(&id, false);
+        }
+        if !self.pending_restarts.is_empty() {
+            ctx.request_repaint_after(Duration::from_millis(500));
+        }
+    }
+
     pub(crate) fn do_run_extra(&mut self, id: &str, idx: usize) {
         let Some(p) = self.project(id) else { return };
         if matches!(p.state, State::Busy(_)) {
