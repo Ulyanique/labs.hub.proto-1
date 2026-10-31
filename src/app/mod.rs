@@ -158,7 +158,7 @@ pub(crate) enum Action {
 
 /// A network operation requested while GitHub was unreachable;
 /// replayed automatically once a sync succeeds again.
-enum QueuedOp {
+pub(crate) enum QueuedOp {
     Clone(String),
     CloneBranch(String, String),
     Pull(String),
