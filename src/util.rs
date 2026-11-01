@@ -1028,6 +1028,60 @@ pub fn search_filenames(
     out
 }
 
+/// YYYYMMDD (UTC) for a unix timestamp — daily backup file names.
+pub fn date_stamp(unix_secs: i64) -> String {
+    let days = unix_secs.div_euclid(86_400);
+    let (y, m, d) = civil_from_days(days);
+    format!("{y:04}{m:02}{d:02}")
+}
+
+/// Howard Hinnant's civil-from-days (public-domain algorithm).
+fn civil_from_days(z: i64) -> (i64, u32, u32) {
+    let z = z + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097; // [0, 146096]
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365; // [0, 399]
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100); // [0, 365]
+    let mp = (5 * doy + 2) / 153; // [0, 11]
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32; // [1, 31]
+    let m = (if mp < 10 { mp + 3 } else { mp - 9 }) as u32; // [1, 12]
+    (if m <= 2 { y + 1 } else { y }, m, d)
+}
+
+/// Given daily-snapshot file names, which to delete so only the
+/// newest `keep` stay (names sort by date by construction).
+pub fn prune_daily(mut names: Vec<String>, keep: usize) -> Vec<String> {
+    names.sort();
+    let excess = names.len().saturating_sub(keep);
+    names.into_iter().take(excess).collect()
+}
+
+/// Cheap fingerprint of the entry names directly inside the given
+/// roots (folder-watch change detection; contents are irrelevant).
+/// Fixed FNV-1a: the value must be stable across calls/processes.
+pub fn roots_signature(roots: &[std::path::PathBuf]) -> u64 {
+    let mut names: Vec<String> = Vec::new();
+    for root in roots {
+        if let Ok(rd) = std::fs::read_dir(root) {
+            for e in rd.flatten() {
+                names.push(e.file_name().to_string_lossy().to_string());
+            }
+        }
+    }
+    names.sort();
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for name in &names {
+        for b in name.as_bytes() {
+            h ^= *b as u64;
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        h ^= 0xff;
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    h
+}
+
 #[cfg(test)]
 mod copy_tests {
     use super::*;
@@ -1130,6 +1184,44 @@ mod copy_tests {
         assert_eq!(search_filenames(&roots, "src/ma", 10, 100).len(), 1);
         assert!(search_filenames(&roots, "auth", 0, 100).is_empty());
         assert!(search_filenames(&roots, " ", 10, 100).is_empty());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn date_stamp_known_days() {
+        assert_eq!(date_stamp(0), "19700101");
+        assert_eq!(date_stamp(951_782_400), "20000229");
+        assert_eq!(date_stamp(1_761_955_200), "20251101");
+        // Negative (pre-epoch) still formats sanely.
+        assert_eq!(date_stamp(-86_400), "19691231");
+    }
+
+    #[test]
+    fn prune_daily_keeps_newest() {
+        let names: Vec<String> = (1..=10)
+            .map(|d| format!("config-202501{d:02}.json"))
+            .collect();
+        let del = prune_daily(names.clone(), 7);
+        assert_eq!(del.len(), 3);
+        assert_eq!(del[0], "config-20250101.json");
+        assert!(prune_daily(names[..3].to_vec(), 7).is_empty());
+    }
+
+    #[test]
+    fn roots_signature_changes_with_names() {
+        let base = std::env::temp_dir().join(format!("labshub-sig-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(base.join("a")).unwrap();
+        let s1 = roots_signature(&[base.clone()]);
+        std::fs::create_dir_all(base.join("b")).unwrap();
+        let s2 = roots_signature(&[base.clone()]);
+        assert_ne!(s1, s2);
+        // Deterministic across calls (no random hasher state).
+        assert_eq!(s2, roots_signature(&[base.clone()]));
+        assert_eq!(
+            roots_signature(&[]),
+            roots_signature(&[base.join("missing")])
+        );
         let _ = std::fs::remove_dir_all(&base);
     }
 }

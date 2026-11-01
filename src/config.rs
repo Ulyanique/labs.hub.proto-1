@@ -232,7 +232,17 @@ impl Default for Config {
 
 impl Config {
     pub fn load() -> Self {
-        Self::load_from(&config_path(), &backup_path())
+        let main = config_path();
+        if Self::read_at(&main).is_some() || Self::read_at(&backup_path()).is_some() {
+            return Self::load_from(&main, &backup_path());
+        }
+        // Both unreadable: last resort is the newest daily snapshot.
+        if let Some(p) = newest_daily_backup() {
+            if let Some(c) = Self::read_at(&p) {
+                return Self::fixup(c);
+            }
+        }
+        Config::default()
     }
 
     fn load_from(main: &std::path::Path, bak: &std::path::Path) -> Self {
@@ -240,17 +250,19 @@ impl Config {
         // backup written by save() instead of losing all curation
         // (hidden/statuses/notes/pins for the whole collection).
         match Self::read_at(main).or_else(|| Self::read_at(bak)) {
-            Some(mut c) => {
-                if c.projects_dir.trim().is_empty() {
-                    c.projects_dir = Config::default().projects_dir;
-                }
-                if c.package_manager.trim().is_empty() {
-                    c.package_manager = def_pm();
-                }
-                c
-            }
+            Some(c) => Self::fixup(c),
             None => Config::default(),
         }
+    }
+
+    fn fixup(mut c: Self) -> Self {
+        if c.projects_dir.trim().is_empty() {
+            c.projects_dir = Config::default().projects_dir;
+        }
+        if c.package_manager.trim().is_empty() {
+            c.package_manager = def_pm();
+        }
+        c
     }
 
     fn read_at(p: &std::path::Path) -> Option<Self> {
@@ -269,6 +281,29 @@ impl Config {
             // longer truncate the only copy of the user's curation.
             if Self::read_at(&p).is_some() {
                 let _ = std::fs::copy(&p, backup_path());
+                // One snapshot per day (the state being replaced),
+                // last 7 kept: covers slow corruption a single
+                // .bak generation cannot.
+                let stamp = crate::util::date_stamp(
+                    std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_secs() as i64)
+                        .unwrap_or(0),
+                );
+                let daily = backups_dir().join(format!("config-{stamp}.json"));
+                if !daily.exists() {
+                    let _ = std::fs::copy(&p, &daily);
+                }
+                if let Ok(rd) = std::fs::read_dir(backups_dir()) {
+                    let names: Vec<String> = rd
+                        .flatten()
+                        .map(|e| e.file_name().to_string_lossy().to_string())
+                        .filter(|n| n.starts_with("config-") && n.ends_with(".json"))
+                        .collect();
+                    for old in crate::util::prune_daily(names, 7) {
+                        let _ = std::fs::remove_file(backups_dir().join(old));
+                    }
+                }
             }
             let _ = write_atomic(&p, &txt);
         }
@@ -472,6 +507,21 @@ pub fn config_path() -> PathBuf {
     data_dir().join("config.json")
 }
 
+/// Daily config snapshots (config-YYYYMMDD.json, last 7 kept).
+pub fn backups_dir() -> PathBuf {
+    let d = data_dir().join("backups");
+    let _ = std::fs::create_dir_all(&d);
+    d
+}
+
+/// Insurance patches saved just before a mirror reset threw
+/// local work away (see Git::sync_repo_keep).
+pub fn discarded_dir() -> PathBuf {
+    let d = data_dir().join("discarded");
+    let _ = std::fs::create_dir_all(&d);
+    d
+}
+
 pub fn previews_dir() -> PathBuf {
     let d = data_dir().join("previews");
     let _ = std::fs::create_dir_all(&d);
@@ -492,6 +542,22 @@ pub fn write_atomic(path: &std::path::Path, text: &str) -> std::io::Result<()> {
     let tmp = path.with_extension("tmp");
     std::fs::write(&tmp, text)?;
     std::fs::rename(&tmp, path)
+}
+
+/// Newest daily config snapshot, if any.
+fn newest_daily_backup() -> Option<PathBuf> {
+    let rd = std::fs::read_dir(backups_dir()).ok()?;
+    rd.flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.file_name()
+                .map(|n| {
+                    let n = n.to_string_lossy();
+                    n.starts_with("config-") && n.ends_with(".json")
+                })
+                .unwrap_or(false)
+        })
+        .max()
 }
 
 pub fn load_sizes() -> std::collections::HashMap<String, u64> {

@@ -30,6 +30,7 @@ impl App {
         let mut diag_hide_base: Option<String> = None;
         let mut diag_hide_archives = false;
         let mut archive_bases: Vec<String> = Vec::new();
+        let mut open_discarded = false;
         let mut export_click = false;
         let mut import_click = false;
         let mut diag_copy_click = false;
@@ -560,6 +561,60 @@ impl App {
                         }
                     }
                 }
+                // Insurance patches saved before mirror resets.
+                {
+                    let dir = crate::config::discarded_dir();
+                    let mut patches: Vec<(String, u64)> = std::fs::read_dir(&dir)
+                        .map(|rd| {
+                            rd.flatten()
+                                .filter(|e| e.file_name().to_string_lossy().ends_with(".patch"))
+                                .map(|e| {
+                                    let size = e.metadata().map(|m| m.len()).unwrap_or(0);
+                                    (e.file_name().to_string_lossy().to_string(), size)
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    patches.sort();
+                    patches.reverse();
+                    if !patches.is_empty() {
+                        ui.add_space(4.0);
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new(format!(
+                                    "Сброшенные правки ({})",
+                                    patches.len()
+                                ))
+                                .size(11.5)
+                                .color(C_DIM),
+                            );
+                            if ui
+                                .button(RichText::new("Открыть папку").size(11.0))
+                                .on_hover_text("Патчи изменений, которые зеркальная синхронизация сбросила при обновлении копий; вернуть можно вручную через git apply")
+                                .clicked()
+                            {
+                                open_discarded = true;
+                            }
+                        });
+                        for (name, size) in patches.iter().take(10) {
+                            ui.label(
+                                RichText::new(format!(
+                                    "{name} · {}",
+                                    crate::util::human_size(*size)
+                                ))
+                                .size(11.0)
+                                .color(C_DIM),
+                            );
+                        }
+                        if patches.len() > 10 {
+                            ui.label(
+                                RichText::new(format!("…и ещё {}", patches.len() - 10))
+                                    .size(11.5)
+                                    .color(C_DIM),
+                            );
+                        }
+                    }
+                }
                 if !self.scan_collisions.is_empty() {
                     ui.add_space(4.0);
                     ui.label(
@@ -752,6 +807,9 @@ impl App {
         }
         if let Some((base, full)) = diag_archive_github {
             self.do_archive_on_github(&base, &full);
+        }
+        if open_discarded {
+            let _ = open::that(crate::config::discarded_dir());
         }
         if let Some(base) = diag_hide_base {
             self.toggle_hide(&base);

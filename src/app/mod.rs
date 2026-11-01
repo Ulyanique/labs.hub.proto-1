@@ -288,6 +288,10 @@ pub struct App {
     tray_tried: bool,
     /// Running-server count last pushed into the tray tooltip.
     tray_count: usize,
+    /// Folder-watch fingerprint of the scan roots (names only).
+    roots_sig: u64,
+    /// Last folder-watch poll.
+    last_roots_poll: Instant,
     /// Artifact autopilot already ran this session.
     auto_cleaned: bool,
     /// First-run wizard dialog state.
@@ -474,6 +478,8 @@ impl App {
             tray: None,
             tray_tried: false,
             tray_count: usize::MAX,
+            roots_sig: 0,
+            last_roots_poll: Instant::now(),
             auto_cleaned: false,
             welcome_open: false,
             welcome_dir: String::new(),
@@ -838,6 +844,18 @@ impl eframe::App for App {
         }
         self.maybe_begin_update();
         self.tick_restarts(ctx);
+        // Folder watch: notice projects added/removed externally
+        // (e.g. cloned via GitHub Desktop) between syncs.
+        if self.last_roots_poll.elapsed() > Duration::from_secs(20) {
+            self.last_roots_poll = Instant::now();
+            let sig = crate::util::roots_signature(&self.cfg.projects_paths());
+            if self.roots_sig == 0 {
+                self.roots_sig = sig;
+            } else if sig != self.roots_sig {
+                self.roots_sig = sig;
+                self.start_scan();
+            }
+        }
         // Ctrl+K / Cmd+K toggles the command palette.
         if ctx.input(|i| (i.modifiers.ctrl || i.modifiers.command) && i.key_pressed(egui::Key::K)) {
             self.palette_open = !self.palette_open;

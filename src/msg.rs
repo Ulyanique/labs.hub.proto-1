@@ -28,6 +28,8 @@ pub enum Msg {
         /// Local tracked changes/commits were discarded by a forced
         /// reset to the GitHub state.
         discarded: bool,
+        /// Insurance patch saved before a forced reset discarded work.
+        saved_patch: Option<String>,
         /// The sync changed a dependency manifest/lockfile.
         deps_changed: bool,
         /// Subjects of commits the sync brought in (digest).

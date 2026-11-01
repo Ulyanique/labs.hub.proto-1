@@ -423,6 +423,7 @@ impl App {
                     branch,
                     behind,
                     discarded,
+                    saved_patch,
                     deps_changed,
                     new_commits,
                     new_count,
@@ -458,10 +459,24 @@ impl App {
                             }
                         }
                         self.toast(if discarded {
-                            format!("Обновлён с GitHub, локальные изменения сброшены: {name}")
+                            match &saved_patch {
+                                Some(f) => format!(
+                                    "Обновлён с GitHub, локальные изменения сброшены (патч сохранён: {f}): {name}"
+                                ),
+                                None => format!(
+                                    "Обновлён с GitHub, локальные изменения сброшены: {name}"
+                                ),
+                            }
                         } else {
                             format!("Обновлён: {name}")
                         });
+                    }
+                    if !updated {
+                        if let Some(f) = &saved_patch {
+                            self.toast(format!(
+                                "Локальные изменения сброшены по зеркалу; патч сохранён: {f}"
+                            ));
+                        }
                     }
                 }
                 Msg::Installed { id, result } => match result {

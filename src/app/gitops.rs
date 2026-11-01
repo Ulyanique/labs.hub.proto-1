@@ -58,7 +58,15 @@ impl App {
         let id2 = id.to_string();
         self.spawn(move |tx, ctx| {
             let git = Git::new(&token);
-            let out = git.sync_repo(&path, force);
+            let out = git.sync_repo_keep(
+                &path,
+                force,
+                Some(&crate::config::discarded_dir()),
+                path.file_name()
+                    .map(|s| s.to_string_lossy())
+                    .as_deref()
+                    .unwrap_or("repo"),
+            );
             let msg = if out.discarded {
                 "Сброшено к состоянию GitHub (локальные изменения удалены)"
             } else if out.dirty {
@@ -79,6 +87,7 @@ impl App {
                     branch: out.branch,
                     behind: out.behind,
                     discarded: out.discarded,
+                    saved_patch: out.saved_patch,
                     deps_changed: out.deps_changed,
                     new_commits: out.new_commits,
                     new_count: out.new_count,
@@ -237,7 +246,15 @@ impl App {
             let ctx = &ctx;
             crate::util::par_for_each(&items, 4, |(id, path)| {
                 let git = Git::new(&token);
-                let out = git.sync_repo(path, force);
+                let out = git.sync_repo_keep(
+                    path,
+                    force,
+                    Some(&crate::config::discarded_dir()),
+                    path.file_name()
+                        .map(|s| s.to_string_lossy())
+                        .as_deref()
+                        .unwrap_or("repo"),
+                );
                 if out.updated {
                     updated.fetch_add(1, Ordering::Relaxed);
                 }

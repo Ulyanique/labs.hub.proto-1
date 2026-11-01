@@ -53,6 +53,9 @@ pub struct SyncOutcome {
     /// Local tracked changes and/or local commits were thrown away
     /// by a forced reset to the upstream (GitHub) state.
     pub discarded: bool,
+    /// File name (in the discarded-patches dir) of the insurance
+    /// patch saved just before the reset threw local work away.
+    pub saved_patch: Option<String>,
     /// The sync changed a dependency manifest/lockfile — installed
     /// dependencies may be stale and should be reinstalled.
     pub deps_changed: bool,
@@ -468,10 +471,66 @@ impl Git {
             updated: false,
             behind: self.behind_count(dir),
             discarded: false,
+            saved_patch: None,
             deps_changed: false,
             new_commits: Vec::new(),
             new_count: 0,
         }
+    }
+
+    /// sync_repo without an insurance patch (tests, internal use).
+    pub fn sync_repo(&self, dir: &Path, force: bool) -> SyncOutcome {
+        self.sync_repo_keep(dir, force, None, "")
+    }
+
+    /// Human-recoverable snapshot of what a forced reset is about
+    /// to throw away: local commit subjects + uncommitted diff +
+    /// the diff of local commits vs upstream. Best-effort text;
+    /// the diff sections apply with git apply in the common cases.
+    fn discard_patch_text(
+        &self,
+        dir: &Path,
+        head_before: &Option<String>,
+        up_sha: &Option<String>,
+        branch: Option<&str>,
+    ) -> String {
+        let mut out = String::new();
+        out.push_str(&format!(
+            "# Labs Hub: сброшено зеркальной синхронизацией\n# Папка: {}\n# Ветка: {}\n# HEAD был: {}\n# Upstream: {}\n",
+            dir.display(),
+            branch.unwrap_or("—"),
+            head_before.as_deref().unwrap_or("—"),
+            up_sha.as_deref().unwrap_or("—"),
+        ));
+        if let Ok(log) = self.run(Some(dir), &["log", "--oneline", "@{u}..HEAD"]) {
+            if !log.trim().is_empty() {
+                out.push_str("\n# Локальные коммиты, которых нет в upstream:\n");
+                for line in log.lines() {
+                    out.push_str(&format!("# {line}\n"));
+                }
+            }
+        }
+        if let Ok(diff) = self.run(Some(dir), &["diff", "HEAD"]) {
+            if !diff.trim().is_empty() {
+                out.push_str("\n# Незакоммиченные изменения (git diff HEAD):\n");
+                out.push_str(&diff);
+                if !diff.ends_with('\n') {
+                    out.push('\n');
+                }
+            }
+        }
+        if head_before.is_some() && up_sha.is_some() {
+            if let Ok(diff) = self.run(Some(dir), &["diff", "@{u}...HEAD"]) {
+                if !diff.trim().is_empty() {
+                    out.push_str("\n# Разница локальных коммитов (git diff @{{u}}...HEAD):\n");
+                    out.push_str(&diff);
+                    if !diff.ends_with('\n') {
+                        out.push('\n');
+                    }
+                }
+            }
+        }
+        out
     }
 
     /// fetch + bring this copy up to date with its upstream.
@@ -485,7 +544,13 @@ impl Git {
     /// commits and tracked modifications are DISCARDED (reported via
     /// `discarded`). Untracked files are left alone, and copies
     /// without an upstream are never reset.
-    pub fn sync_repo(&self, dir: &Path, force: bool) -> SyncOutcome {
+    pub fn sync_repo_keep(
+        &self,
+        dir: &Path,
+        force: bool,
+        patch_dir: Option<&Path>,
+        label: &str,
+    ) -> SyncOutcome {
         let branch = self.current_branch(dir);
         let _ = self.fetch(dir);
         let head_before = self.head_sha(dir);
@@ -499,6 +564,7 @@ impl Git {
         };
         let mut updated = false;
         let mut discarded = false;
+        let mut saved_patch: Option<String> = None;
         if force {
             if self.has_upstream(dir) {
                 let up_sha = self
@@ -511,11 +577,23 @@ impl Git {
                     (Some(h), Some(u)) => h != u && !self.is_ancestor(dir, h, "@{u}"),
                     _ => false,
                 };
-                if (was_dirty || head_before != up_sha)
-                    && self.run(Some(dir), &["reset", "--hard", "@{u}"]).is_ok()
-                {
-                    updated = head_before != up_sha;
-                    discarded = was_dirty || diverged;
+                if was_dirty || head_before != up_sha {
+                    // Insurance: capture what the reset would throw
+                    // away BEFORE throwing it away.
+                    let patch_text = if (was_dirty || diverged) && patch_dir.is_some() {
+                        Some(self.discard_patch_text(dir, &head_before, &up_sha, branch.as_deref()))
+                    } else {
+                        None
+                    };
+                    if self.run(Some(dir), &["reset", "--hard", "@{u}"]).is_ok() {
+                        updated = head_before != up_sha;
+                        discarded = was_dirty || diverged;
+                        if discarded {
+                            if let (Some(pd), Some(text)) = (patch_dir, patch_text) {
+                                saved_patch = save_discard_patch(pd, label, &head_before, &text);
+                            }
+                        }
+                    }
                 }
             }
         } else if !was_dirty && self.behind_count(dir) > 0 {
@@ -555,11 +633,35 @@ impl Git {
             updated,
             behind: self.behind_count(dir),
             discarded,
+            saved_patch,
             deps_changed,
             new_commits,
             new_count,
         }
     }
+}
+
+/// Write an insurance patch into the discarded-patches dir;
+/// returns the file name on success.
+fn save_discard_patch(
+    dir: &Path,
+    label: &str,
+    head_before: &Option<String>,
+    text: &str,
+) -> Option<String> {
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let head7: String = head_before
+        .as_deref()
+        .unwrap_or("nohead")
+        .chars()
+        .take(7)
+        .collect();
+    let name = format!("{label}-{ts}-{head7}.patch");
+    let _ = std::fs::create_dir_all(dir);
+    std::fs::write(dir.join(&name), text).ok().map(|_| name)
 }
 
 /// Parse `git branch -a --format=%(refname)` output (already sorted by
@@ -698,6 +800,49 @@ mod tests {
             "git {args:?}: {}",
             String::from_utf8_lossy(&out.stderr)
         );
+    }
+
+    #[test]
+    fn sync_repo_keep_saves_insurance_patch() {
+        let base = std::env::temp_dir().join(format!("labshub-patch-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let origin = base.join("origin");
+        let clone = base.join("clone");
+        std::fs::create_dir_all(&origin).unwrap();
+        git_in(&origin, &["init", "-b", "main"]);
+        git_in(&origin, &["config", "user.email", "t@t.t"]);
+        git_in(&origin, &["config", "user.name", "t"]);
+        std::fs::write(origin.join("f.txt"), "v1").unwrap();
+        git_in(&origin, &["add", "."]);
+        git_in(&origin, &["commit", "-m", "v1"]);
+        git_in(
+            &base,
+            &["clone", origin.to_str().unwrap(), clone.to_str().unwrap()],
+        );
+        // Upstream moves; the clone gains a local edit + a local commit.
+        std::fs::write(origin.join("f.txt"), "v2").unwrap();
+        git_in(&origin, &["commit", "-am", "v2"]);
+        std::fs::write(clone.join("f.txt"), "local edit").unwrap();
+        std::fs::write(clone.join("mine.txt"), "mine").unwrap();
+        git_in(&clone, &["config", "user.email", "t@t.t"]);
+        git_in(&clone, &["config", "user.name", "t"]);
+        git_in(&clone, &["add", "mine.txt"]);
+        git_in(&clone, &["commit", "-m", "local work"]);
+        let git = Git::new("");
+        let patch_dir = base.join("patches");
+        let out = git.sync_repo_keep(&clone, true, Some(&patch_dir), "clone");
+        assert!(out.discarded);
+        let name = out.saved_patch.expect("patch saved");
+        let text = std::fs::read_to_string(patch_dir.join(&name)).unwrap();
+        assert!(text.contains("local edit"), "{text}");
+        assert!(text.contains("local work"), "{text}");
+        // The copy itself now mirrors upstream.
+        assert_eq!(std::fs::read_to_string(clone.join("f.txt")).unwrap(), "v2");
+        // A clean sync afterwards discards nothing and saves no patch.
+        let out2 = git.sync_repo_keep(&clone, true, Some(&patch_dir), "clone");
+        assert!(!out2.discarded);
+        assert!(out2.saved_patch.is_none());
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]

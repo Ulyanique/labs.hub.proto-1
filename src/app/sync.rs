@@ -137,6 +137,7 @@ impl App {
                         });
                     }
                     let (locals, _) = scan_all_roots(&cfg, &git);
+                    let patch_dir = crate::config::discarded_dir();
                     let checks: Vec<(String, PathBuf)> = locals
                         .iter()
                         .filter_map(|lp| {
@@ -155,7 +156,7 @@ impl App {
                     let done_counter = std::sync::atomic::AtomicUsize::new(0);
                     par_for_each(&checks, 4, |(id, path)| {
                         let out = if auto_update {
-                            git.sync_repo(path, force)
+                            git.sync_repo_keep(path, force, Some(&patch_dir), id)
                         } else {
                             git.fetch_state(path)
                         };
@@ -171,6 +172,7 @@ impl App {
                                 branch: out.branch,
                                 behind: out.behind,
                                 discarded: out.discarded,
+                                saved_patch: out.saved_patch,
                                 deps_changed: out.deps_changed,
                                 new_commits: out.new_commits,
                                 new_count: out.new_count,
