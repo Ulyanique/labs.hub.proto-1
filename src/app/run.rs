@@ -10,9 +10,16 @@ impl App {
         if matches!(self.project(id).map(|p| &p.state), Some(State::Busy(_))) {
             return;
         }
-        let snap = self
-            .project(id)
-            .map(|p| (p.path.clone(), p.hub.port, p.name.clone()));
+        let snap = self.project(id).map(|p| {
+            // Local override port beats hub.json's (machine-local fix).
+            let port = self
+                .cfg
+                .overrides
+                .get(&base_of_project(p))
+                .and_then(|o| o.port)
+                .or(p.hub.port);
+            (p.path.clone(), port, p.name.clone())
+        });
         let (path_opt, hub_port, name) = match snap {
             Some(s) => s,
             None => return,
@@ -48,7 +55,7 @@ impl App {
             push_log(
                 &logs,
                 format!(
-                    "[labshub] Внимание: порт {port} из hub.json уже занят — сервер может не подняться"
+                    "[labshub] Внимание: фиксированный порт {port} уже занят — сервер может не подняться"
                 ),
             );
         }
@@ -214,6 +221,48 @@ impl App {
         if !self.pending_restarts.is_empty() {
             ctx.request_repaint_after(Duration::from_millis(500));
         }
+    }
+
+    /// Start every project of a scene (best local copy per base;
+    /// a cloud base goes through the usual clone-then-run path).
+    pub(crate) fn run_scene(&mut self, name: &str) {
+        let Some(bases) = self.cfg.scenes.get(name).cloned() else {
+            return;
+        };
+        let groups = self.repo_groups();
+        let mut started = 0usize;
+        for base in &bases {
+            if let Some((_, rep, _)) = groups.iter().find(|(b, _, _)| b == base) {
+                let id = self.projects[*rep].id.clone();
+                if !self.running.contains_key(&id) {
+                    self.auto_restarts.remove(&id);
+                    self.do_run(&id, false);
+                    started += 1;
+                }
+            }
+        }
+        self.toast(format!("Сцена «{name}»: запускаю проектов: {started}"));
+    }
+
+    /// Stop every running server whose repo belongs to a scene.
+    pub(crate) fn stop_scene(&mut self, name: &str) {
+        let Some(bases) = self.cfg.scenes.get(name).cloned() else {
+            return;
+        };
+        let ids: Vec<String> = self
+            .running
+            .keys()
+            .filter(|id| {
+                self.project(id)
+                    .is_some_and(|p| bases.contains(&base_of_project(p)))
+            })
+            .cloned()
+            .collect();
+        let n = ids.len();
+        for id in ids {
+            self.do_stop(&id);
+        }
+        self.toast(format!("Сцена «{name}»: остановлено серверов: {n}"));
     }
 
     pub(crate) fn do_run_extra(&mut self, id: &str, idx: usize) {

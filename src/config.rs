@@ -124,6 +124,13 @@ pub struct Config {
     /// normalized lowercase, sorted, deduplicated (see add_tag).
     #[serde(default)]
     pub tags: std::collections::BTreeMap<String, Vec<String>>,
+    /// Machine-local run overrides per repository base (command,
+    /// port, env) — win over hub.json, never touch the repo.
+    #[serde(default)]
+    pub overrides: std::collections::BTreeMap<String, RunOverride>,
+    /// Launch scenes: scene name -> repository bases run together.
+    #[serde(default)]
+    pub scenes: std::collections::BTreeMap<String, Vec<String>>,
     /// Gallery rendering: compact list rows instead of the card grid.
     #[serde(default)]
     pub view_list: bool,
@@ -184,6 +191,8 @@ impl Default for Config {
             notes: Default::default(),
             statuses: Default::default(),
             tags: Default::default(),
+            overrides: Default::default(),
+            scenes: Default::default(),
             view_list: false,
             run_after_install: false,
             window: None,
@@ -246,6 +255,40 @@ pub fn home_dir() -> PathBuf {
         .or_else(|| std::env::var_os("HOME"))
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("."))
+}
+
+/// Machine-local run overrides for one repository (Settings are
+/// never committed to the repo): each non-empty field beats the
+/// corresponding hub.json value when plans are built.
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub struct RunOverride {
+    #[serde(default)]
+    pub run: Option<String>,
+    #[serde(default)]
+    pub install: Option<String>,
+    #[serde(default)]
+    pub port: Option<u16>,
+    #[serde(default)]
+    pub env: std::collections::BTreeMap<String, String>,
+}
+
+/// Parse "KEY=value" lines (the override editor's env field).
+/// Blank lines and #-comments are skipped; Err names the bad line.
+pub fn parse_env_lines(text: &str) -> Result<std::collections::BTreeMap<String, String>, String> {
+    let mut out = std::collections::BTreeMap::new();
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        match line.split_once('=') {
+            Some((k, v)) if !k.trim().is_empty() => {
+                out.insert(k.trim().to_string(), v.trim().to_string());
+            }
+            _ => return Err(line.to_string()),
+        }
+    }
+    Ok(out)
 }
 
 /// Exportable curation metadata (Settings → «Экспорт разметки»):
@@ -502,6 +545,16 @@ mod store_tests {
         // A bare relative folder has no usable parent: fall back.
         let rel = std::path::Path::new("LabsHub");
         assert_eq!(store_root_for(rel), shared_dir());
+    }
+
+    #[test]
+    fn env_lines_parse() {
+        let m = parse_env_lines("A=1\n# comment\n\n B = two \n").unwrap();
+        assert_eq!(m.len(), 2);
+        assert_eq!(m["B"], "two");
+        assert!(parse_env_lines("NOPE").is_err());
+        assert!(parse_env_lines("=v").is_err());
+        assert!(parse_env_lines("").unwrap().is_empty());
     }
 
     #[test]

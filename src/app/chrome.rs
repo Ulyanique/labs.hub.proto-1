@@ -18,6 +18,9 @@ impl App {
             .map(|d| d.as_secs() as i64)
             .unwrap_or(0);
         let mut stop_all = false;
+        let mut run_scene: Option<String> = None;
+        let mut stop_scene: Option<String> = None;
+        let mut delete_scene: Option<String> = None;
         egui::TopBottomPanel::top("top").show(ctx, |ui| {
             ui.add_space(7.0);
             // Wrapped rows: on narrow windows the controls flow onto
@@ -183,6 +186,41 @@ impl App {
                                 }
                             }
                         });
+                }
+                if !self.cfg.scenes.is_empty() {
+                    ui.menu_button(RichText::new("Сцены").size(11.5), |ui| {
+                        for (name, members) in &self.cfg.scenes {
+                            ui.horizontal(|ui| {
+                                if ui
+                                    .button(
+                                        RichText::new(format!("▶ {name} ({})", members.len()))
+                                            .size(11.5),
+                                    )
+                                    .on_hover_text("Запустить все проекты сцены")
+                                    .clicked()
+                                {
+                                    run_scene = Some(name.clone());
+                                    ui.close_menu();
+                                }
+                                if ui
+                                    .button("■")
+                                    .on_hover_text("Остановить серверы сцены")
+                                    .clicked()
+                                {
+                                    stop_scene = Some(name.clone());
+                                    ui.close_menu();
+                                }
+                                if ui
+                                    .button("×")
+                                    .on_hover_text("Удалить сцену")
+                                    .clicked()
+                                {
+                                    delete_scene = Some(name.clone());
+                                    ui.close_menu();
+                                }
+                            });
+                        }
+                    });
                 }
                 if !self.cfg.statuses.is_empty() || self.status_filter.is_some() {
                     ui.add_space(6.0);
@@ -397,6 +435,17 @@ impl App {
                 self.do_stop(&id);
             }
             self.toast(format!("Остановлено серверов: {n}"));
+        }
+        if let Some(name) = run_scene {
+            self.run_scene(&name);
+        }
+        if let Some(name) = stop_scene {
+            self.stop_scene(&name);
+        }
+        if let Some(name) = delete_scene {
+            self.cfg.scenes.remove(&name);
+            self.cfg.save();
+            self.toast(format!("Сцена «{name}» удалена"));
         }
 
         if self.cfg.token.is_empty() {

@@ -145,6 +145,8 @@ pub(crate) enum Action {
     ComparePick(String),
     /// Open the note editor for a repository (by base name).
     EditNote(String),
+    /// Open the local run-override editor for a repository.
+    EditOverride(String),
     /// Open the built-in README viewer for a project id.
     ShowReadme(String),
     /// Set/clear a repository triage status ("" = clear).
@@ -163,6 +165,15 @@ pub(crate) enum QueuedOp {
     CloneBranch(String, String),
     Pull(String),
     PullGroup(String),
+}
+
+/// Draft of the local run-override editor (all text; parsed on save).
+#[derive(Clone)]
+struct OverrideDraft {
+    run: String,
+    install: String,
+    port: String,
+    env: String,
 }
 
 pub struct App {
@@ -227,6 +238,14 @@ pub struct App {
     auto_restarts: HashMap<String, (u8, Instant)>,
     /// Log panel: show only error lines.
     log_errors_only: bool,
+    /// Active gallery tag filter.
+    tag_filter: Option<String>,
+    /// Project-page tag input draft: (repo base it belongs to, text).
+    tag_draft: (String, String),
+    /// Open local run-override editor: (repo base, draft).
+    override_edit: Option<(String, OverrideDraft)>,
+    /// Project-page "new scene" name input.
+    scene_draft: String,
     /// Active gallery tag filter.
     tag_filter: Option<String>,
     /// Project-page tag input draft: (repo base it belongs to, text).
@@ -391,6 +410,10 @@ impl App {
             pending_restarts: Vec::new(),
             auto_restarts: HashMap::new(),
             log_errors_only: false,
+            tag_filter: None,
+            tag_draft: (String::new(), String::new()),
+            override_edit: None,
+            scene_draft: String::new(),
             tag_filter: None,
             tag_draft: (String::new(), String::new()),
             auto_cleaned: false,
@@ -798,6 +821,7 @@ impl eframe::App for App {
         self.compare_window(ctx);
         self.servers_window(ctx, &mut actions);
         self.note_window(ctx);
+        self.override_window(ctx);
         self.readme_window(ctx);
         self.welcome_window(ctx);
         self.draw_toasts(ctx);

@@ -228,6 +228,21 @@ impl App {
                             anchor.clone().unwrap_or_else(|| base.clone()),
                         ));
                     }
+                    let has_override = self.cfg.overrides.contains_key(&base);
+                    if ui
+                        .button(
+                            RichText::new(if has_override {
+                                "Локальный запуск •"
+                            } else {
+                                "Локальный запуск…"
+                            })
+                            .size(11.5),
+                        )
+                        .on_hover_text("Свои команда/порт/env только для этой машины: хранятся в конфиге хаба, в репозиторий не попадают и перекрывают hub.json")
+                        .clicked()
+                    {
+                        actions.push(Action::EditOverride(base.clone()));
+                    }
                 });
                 // Free-form user tags for this repository.
                 if self.tag_draft.0 != base {
@@ -271,6 +286,56 @@ impl App {
                 }
                 if let Some(tag) = remove_tag {
                     if self.cfg.remove_tag(&base, &tag) {
+                        self.cfg.save();
+                    }
+                }
+                // Launch-scene membership for this repository.
+                let mut scene_toggle: Option<String> = None;
+                let mut scene_create = false;
+                ui.horizontal_wrapped(|ui| {
+                    ui.add_space(14.0);
+                    ui.label(RichText::new("Сцены:").size(11.5).color(C_DIM));
+                    for (name, members) in &self.cfg.scenes {
+                        let member = members.iter().any(|b| b == &base);
+                        if ui
+                            .selectable_label(member, RichText::new(name.as_str()).size(11.5))
+                            .on_hover_text("Включить/исключить проект из сцены запуска")
+                            .clicked()
+                        {
+                            scene_toggle = Some(name.clone());
+                        }
+                    }
+                    let scene_resp = ui.add(
+                        egui::TextEdit::singleline(&mut self.scene_draft)
+                            .hint_text("новая сцена")
+                            .desired_width(110.0),
+                    );
+                    if scene_resp.lost_focus()
+                        && ui.input(|i| i.key_pressed(egui::Key::Enter))
+                    {
+                        scene_create = true;
+                    }
+                    if ui.button(RichText::new("Создать").size(11.5)).clicked() {
+                        scene_create = true;
+                    }
+                });
+                if let Some(name) = scene_toggle {
+                    let list = self.cfg.scenes.entry(name).or_default();
+                    if let Some(pos) = list.iter().position(|b| b == &base) {
+                        list.remove(pos);
+                    } else {
+                        list.push(base.clone());
+                    }
+                    self.cfg.save();
+                }
+                if scene_create {
+                    let name = self.scene_draft.trim().to_string();
+                    if !name.is_empty() {
+                        let list = self.cfg.scenes.entry(name).or_default();
+                        if !list.contains(&base) {
+                            list.push(base.clone());
+                        }
+                        self.scene_draft.clear();
                         self.cfg.save();
                     }
                 }

@@ -706,10 +706,21 @@ fn build_plans_inner(p: &Project, cfg: &Config, shared: &Path, port: u16) -> Res
         .as_ref()
         .ok_or_else(|| "Проект ещё не скачан".to_string())?;
 
-    // hub.json commands always win.
-    let mut plans = if let Some(run) = &p.hub.run {
+    // Effective run/install: hub.json, overridden field-by-field
+    // by the machine-local override (cfg.overrides, never in repo).
+    let base = folder_base(root);
+    let ov = cfg.overrides.get(&base);
+    let eff_run = ov
+        .and_then(|o| o.run.clone())
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| p.hub.run.clone());
+    let eff_install = ov
+        .and_then(|o| o.install.clone())
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| p.hub.install.clone());
+    let mut plans = if let Some(run) = &eff_run {
         Plans {
-            install: p.hub.install.clone().map(CmdSpec::Shell),
+            install: eff_install.clone().map(CmdSpec::Shell),
             auto: InstallAuto::OncePerSession,
             server: ServerPlan::Cmd(CmdSpec::Shell(run.clone())),
             env: Vec::new(),
@@ -750,11 +761,27 @@ fn build_plans_inner(p: &Project, cfg: &Config, shared: &Path, port: u16) -> Res
         }
     };
 
+    // A local install override replaces the detected one too
+    // (custom commands run once per session, like hub.json's).
+    if eff_run.is_none() {
+        if let Some(inst) = &eff_install {
+            plans.install = Some(CmdSpec::Shell(inst.clone()));
+            plans.auto = InstallAuto::OncePerSession;
+        }
+    }
     // hub.json "env" applies to every kind and overrides plan defaults.
     if let Some(env) = &p.hub.env {
         plans
             .env
             .extend(env.iter().map(|(k, v)| (k.clone(), v.clone())));
+    }
+    // Local override env wins over hub.json (later entries win).
+    if let Some(ov) = ov {
+        if !ov.env.is_empty() {
+            plans
+                .env
+                .extend(ov.env.iter().map(|(k, v)| (k.clone(), v.clone())));
+        }
     }
     Ok(plans)
 }
@@ -1578,6 +1605,41 @@ mod tests {
             joined.contains("pip-cache") || joined.contains("uv-cache"),
             "{joined}"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn local_override_beats_hub_and_detection() {
+        let dir = tmp_proj(&[
+            ("package.json", "{\"scripts\":{\"dev\":\"vite\"}}"),
+            ("hub.json", "{\"env\":{\"K\":\"hub\"}}"),
+        ]);
+        let p = proj_at(&dir);
+        let base = dir.file_name().unwrap().to_string_lossy().to_string();
+        let mut cfg = Config::default();
+        cfg.overrides.insert(
+            base,
+            crate::config::RunOverride {
+                run: Some("my cmd".into()),
+                install: Some("my inst".into()),
+                port: None,
+                env: [("K".to_string(), "ov".to_string())].into_iter().collect(),
+            },
+        );
+        let plans = build_plans(&p, &cfg, &dir, 4321).expect("plans");
+        match &plans.server {
+            ServerPlan::Cmd(CmdSpec::Shell(s)) => assert_eq!(s, "my cmd"),
+            _ => panic!("override run must win"),
+        }
+        assert!(matches!(&plans.install, Some(CmdSpec::Shell(s)) if s == "my inst"));
+        // Override env is appended after hub.env: last value wins.
+        let last_k = plans
+            .env
+            .iter()
+            .rev()
+            .find(|(k, _)| k == "K")
+            .map(|(_, v)| v.as_str());
+        assert_eq!(last_k, Some("ov"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

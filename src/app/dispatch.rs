@@ -159,6 +159,27 @@ impl App {
                 let text = self.cfg.notes.get(&base).cloned().unwrap_or_default();
                 self.note_edit = Some((base, text));
             }
+            Action::EditOverride(base) => {
+                let ov = self.cfg.overrides.get(&base);
+                let draft = OverrideDraft {
+                    run: ov.and_then(|o| o.run.clone()).unwrap_or_default(),
+                    install: ov.and_then(|o| o.install.clone()).unwrap_or_default(),
+                    port: ov
+                        .and_then(|o| o.port)
+                        .map(|p| p.to_string())
+                        .unwrap_or_default(),
+                    env: ov
+                        .map(|o| {
+                            o.env
+                                .iter()
+                                .map(|(k, v)| format!("{k}={v}"))
+                                .collect::<Vec<_>>()
+                                .join("\n")
+                        })
+                        .unwrap_or_default(),
+                };
+                self.override_edit = Some((base, draft));
+            }
         }
     }
 

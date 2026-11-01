@@ -326,6 +326,167 @@ impl App {
         }
     }
 
+    /// Local run-override editor: machine-local run/install/port/env
+    /// for one repository, stored in the hub config (never in the repo).
+    pub(crate) fn override_window(&mut self, ctx: &egui::Context) {
+        let Some((base, _)) = self.override_edit.clone() else {
+            return;
+        };
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.override_edit = None;
+            return;
+        }
+        let mut save = false;
+        let mut reset = false;
+        let mut cancel = false;
+        let screen = ctx.screen_rect();
+        ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Middle,
+            egui::Id::new("override_dim"),
+        ))
+        .rect_filled(
+            screen,
+            Rounding::same(0.0),
+            Color32::from_rgba_unmultiplied(0, 0, 0, 130),
+        );
+        egui::Area::new(egui::Id::new("override_edit"))
+            .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+            .order(egui::Order::Foreground)
+            .show(ctx, |ui| {
+                egui::Frame::window(&ctx.style()).show(ui, |ui| {
+                    ui.set_min_width(dialog_w(ctx, 520.0));
+                    ui.set_max_width(dialog_w(ctx, 520.0));
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new(format!("Локальный запуск — {base}"))
+                                .size(14.0)
+                                .strong()
+                                .color(C_TEXT),
+                        );
+                        ui.with_layout(
+                            egui::Layout::right_to_left(egui::Align::Center),
+                            |ui| {
+                                if ui.button("×").clicked() {
+                                    cancel = true;
+                                }
+                            },
+                        );
+                    });
+                    ui.add_space(4.0);
+                    ui.label(
+                        RichText::new("Хранится только в конфиге хаба на этой машине и перекрывает hub.json поле за полем. В репозиторий не попадает; пустые поля = как обычно.")
+                            .size(11.5)
+                            .color(C_DIM),
+                    );
+                    ui.add_space(8.0);
+                    if let Some((_, d)) = &mut self.override_edit {
+                        ui.label(
+                            RichText::new("Команда запуска").size(11.0).strong().color(C_DIM),
+                        );
+                        ui.add(
+                            egui::TextEdit::singleline(&mut d.run)
+                                .hint_text("например: npm run dev -- --host")
+                                .desired_width(f32::INFINITY),
+                        );
+                        ui.add_space(6.0);
+                        ui.label(
+                            RichText::new("Команда установки").size(11.0).strong().color(C_DIM),
+                        );
+                        ui.add(
+                            egui::TextEdit::singleline(&mut d.install)
+                                .hint_text("например: pnpm install --frozen-lockfile")
+                                .desired_width(f32::INFINITY),
+                        );
+                        ui.add_space(6.0);
+                        ui.label(
+                            RichText::new("Порт (пусто = авто)").size(11.0).strong().color(C_DIM),
+                        );
+                        ui.add(
+                            egui::TextEdit::singleline(&mut d.port)
+                                .hint_text("5173")
+                                .desired_width(120.0),
+                        );
+                        ui.add_space(6.0);
+                        ui.label(
+                            RichText::new("Переменные окружения (КЛЮЧ=значение, по строке)")
+                                .size(11.0)
+                                .strong()
+                                .color(C_DIM),
+                        );
+                        ui.add(
+                            egui::TextEdit::multiline(&mut d.env)
+                                .desired_rows(3)
+                                .desired_width(f32::INFINITY),
+                        );
+                    }
+                    ui.add_space(10.0);
+                    ui.horizontal(|ui| {
+                        if ui.button("Сохранить").clicked() {
+                            save = true;
+                        }
+                        if ui.button("Сбросить всё").clicked() {
+                            reset = true;
+                        }
+                        if ui.button("Отмена").clicked() {
+                            cancel = true;
+                        }
+                    });
+                });
+            });
+        if cancel {
+            self.override_edit = None;
+            return;
+        }
+        if reset {
+            self.cfg.overrides.remove(&base);
+            self.cfg.save();
+            self.override_edit = None;
+            self.toast("Локальные настройки запуска сброшены");
+            return;
+        }
+        if save {
+            let Some((_, d)) = self.override_edit.take() else {
+                return;
+            };
+            let port: Option<u16> = {
+                let t = d.port.trim();
+                if t.is_empty() {
+                    None
+                } else {
+                    match t.parse::<u16>() {
+                        Ok(p) => Some(p),
+                        Err(_) => {
+                            self.toast("Порт должен быть числом 0–65535");
+                            self.override_edit = Some((base, d));
+                            return;
+                        }
+                    }
+                }
+            };
+            let env = match crate::config::parse_env_lines(&d.env) {
+                Ok(m) => m,
+                Err(line) => {
+                    self.toast(format!("Строка env без '=': {line}"));
+                    self.override_edit = Some((base, d));
+                    return;
+                }
+            };
+            let ov = crate::config::RunOverride {
+                run: Some(d.run.trim().to_string()).filter(|s| !s.is_empty()),
+                install: Some(d.install.trim().to_string()).filter(|s| !s.is_empty()),
+                port,
+                env,
+            };
+            if ov.run.is_none() && ov.install.is_none() && ov.port.is_none() && ov.env.is_empty() {
+                self.cfg.overrides.remove(&base);
+            } else {
+                self.cfg.overrides.insert(base, ov);
+            }
+            self.cfg.save();
+            self.toast("Локальные настройки запуска сохранены");
+        }
+    }
+
     pub(crate) fn note_window(&mut self, ctx: &egui::Context) {
         let Some((base, _)) = self.note_edit.clone() else {
             return;
