@@ -106,6 +106,8 @@ enum DiskSort {
 /// UI intents collected during rendering, executed afterwards.
 pub(crate) enum Action {
     CardClicked(String),
+    /// Ctrl+click / Space: toggle a gallery group in the multi-selection.
+    ToggleMulti(String),
     Run(String),
     Stop(String),
     Restart(String),
@@ -254,6 +256,10 @@ pub struct App {
     scene_draft: String,
     /// Keyboard-selected gallery group (base), arrows + Enter.
     gallery_sel: Option<String>,
+    /// Multi-selected gallery groups (bases) for bulk actions.
+    gallery_multi: std::collections::HashSet<String>,
+    /// Bulk "add tag" draft in the selection bar.
+    bulk_tag_draft: Option<String>,
     /// Grid columns from the last gallery frame (keyboard math).
     gallery_cols: usize,
     /// Card height from the last gallery frame (scroll stride).
@@ -459,6 +465,8 @@ impl App {
             override_edit: None,
             scene_draft: String::new(),
             gallery_sel: None,
+            gallery_multi: std::collections::HashSet::new(),
+            bulk_tag_draft: None,
             gallery_cols: 1,
             gallery_card_h: CARD_H,
             gallery_scroll: None,

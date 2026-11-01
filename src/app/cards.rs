@@ -55,6 +55,8 @@ pub(crate) struct CardInfo<'a> {
     pub(crate) tag_line: Option<&'a str>,
     /// Keyboard selection ring (arrows + Enter in the gallery).
     pub(crate) selected: bool,
+    /// In the multi-selection set (bulk actions).
+    pub(crate) in_multi: bool,
 }
 
 /// Card for a branch that has no local copy yet (project page).
@@ -210,6 +212,8 @@ pub(crate) struct RowInfo<'a> {
     pub(crate) size: Option<&'a str>,
     /// Keyboard selection highlight (arrows + Enter in the gallery).
     pub(crate) selected: bool,
+    /// In the multi-selection set (bulk actions).
+    pub(crate) in_multi: bool,
 }
 
 pub(crate) fn row_paint(ui: &mut egui::Ui, p: &Project, info: RowInfo, actions: &mut Vec<Action>) {
@@ -229,6 +233,14 @@ pub(crate) fn row_paint(ui: &mut egui::Ui, p: &Project, info: RowInfo, actions: 
             Rect::from_min_max(rect.min, Pos2::new(rect.left() + 3.0, rect.bottom())),
             Rounding::ZERO,
             C_BLUE,
+        );
+    }
+    if info.in_multi && !info.selected {
+        // Multi-select: amber left edge (blue keyboard edge wins).
+        painter.rect_filled(
+            Rect::from_min_max(rect.min, Pos2::new(rect.left() + 3.0, rect.bottom())),
+            Rounding::ZERO,
+            C_AMBER,
         );
     }
     painter.line_segment(
@@ -360,6 +372,8 @@ pub(crate) fn row_paint(ui: &mut egui::Ui, p: &Project, info: RowInfo, actions: 
             } else {
                 Action::Run(p.id.clone())
             });
+        } else if ui.input(|i| i.modifiers.ctrl || i.modifiers.command) {
+            actions.push(Action::ToggleMulti(info.base.to_string()));
         } else {
             actions.push(Action::EnterProject(info.base.to_string()));
         }
@@ -645,6 +659,18 @@ pub(crate) fn card_paint(
     if info.selected {
         // Keyboard selection ring (arrows + Enter in the gallery).
         painter.rect_stroke(rect, Rounding::ZERO, Stroke::new(2.0, C_BLUE));
+    }
+    if info.in_multi {
+        // Multi-select check: filled amber chip over the preview.
+        let chip = Rect::from_min_size(rect.min + Vec2::new(6.0, 30.0), Vec2::splat(16.0));
+        painter.rect_filled(chip, Rounding::ZERO, C_AMBER);
+        painter.text(
+            chip.center(),
+            Align2::CENTER_CENTER,
+            "✓",
+            FontId::proportional(11.0),
+            C_BG,
+        );
     }
 
     let pad = 13.0;
@@ -1001,6 +1027,8 @@ pub(crate) fn card_paint(
             } else {
                 Action::Run(p.id.clone())
             });
+        } else if ui.input(|i| i.modifiers.ctrl || i.modifiers.command) {
+            actions.push(Action::ToggleMulti(base_of_project(p)));
         } else if let Some(base) = info.enter {
             actions.push(Action::EnterProject(base.to_string()));
         } else {

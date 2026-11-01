@@ -46,6 +46,11 @@ impl App {
         }
         match a {
             Action::CardClicked(id) => self.card_clicked(&id),
+            Action::ToggleMulti(base) => {
+                if !self.gallery_multi.remove(&base) {
+                    self.gallery_multi.insert(base);
+                }
+            }
             Action::Run(id) => {
                 self.auto_restarts.remove(&id);
                 self.do_run(&id, true);

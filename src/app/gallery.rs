@@ -361,6 +361,11 @@ impl App {
                         actions.push(Action::EnterProject(sel));
                     }
                 }
+                if i.key_pressed(egui::Key::Space) {
+                    if let Some(sel) = self.gallery_sel.clone() {
+                        actions.push(Action::ToggleMulti(sel));
+                    }
+                }
             });
             if let Some(n) = next {
                 self.gallery_sel = Some(visible[n].0.clone());
@@ -370,6 +375,182 @@ impl App {
                     self.gallery_card_h
                 };
                 self.gallery_scroll = Some((n / cols) as f32 * stride);
+            }
+        }
+        // Bulk action bar for the multi-selection.
+        let mut bulk_run = false;
+        let mut bulk_stop = false;
+        let mut bulk_pull = false;
+        let mut bulk_hide = false;
+        let mut bulk_clear = false;
+        let mut bulk_tag_apply = false;
+        let mut bulk_scene: Option<String> = None;
+        if !self.gallery_multi.is_empty() {
+            egui::TopBottomPanel::top("bulk_bar").show(ctx, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.add_space(6.0);
+                    ui.label(
+                        RichText::new(format!("Выбрано: {}", self.gallery_multi.len()))
+                            .size(12.0)
+                            .strong()
+                            .color(C_AMBER),
+                    );
+                    if ui.button("Запустить").clicked() {
+                        bulk_run = true;
+                    }
+                    if ui.button("Остановить").clicked() {
+                        bulk_stop = true;
+                    }
+                    if ui.button("Обновить").clicked() {
+                        bulk_pull = true;
+                    }
+                    if ui.button("Скрыть").clicked() {
+                        bulk_hide = true;
+                    }
+                    if !self.cfg.scenes.is_empty() {
+                        ui.menu_button("В сцену…", |ui| {
+                            for name in self.cfg.scenes.keys() {
+                                if ui.button(name.as_str()).clicked() {
+                                    bulk_scene = Some(name.clone());
+                                    ui.close_menu();
+                                }
+                            }
+                        });
+                    }
+                    match &mut self.bulk_tag_draft {
+                        None => {
+                            if ui.button("Тег…").clicked() {
+                                self.bulk_tag_draft = Some(String::new());
+                            }
+                        }
+                        Some(text) => {
+                            let resp = ui.add(
+                                egui::TextEdit::singleline(text)
+                                    .hint_text("тег для всех")
+                                    .desired_width(110.0),
+                            );
+                            if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                                bulk_tag_apply = true;
+                            }
+                            if ui.button("OK").clicked() {
+                                bulk_tag_apply = true;
+                            }
+                            if ui.button("×").clicked() {
+                                self.bulk_tag_draft = None;
+                            }
+                        }
+                    }
+                    if ui.button("Снять выбор").clicked() {
+                        bulk_clear = true;
+                    }
+                });
+                ui.add_space(3.0);
+            });
+        }
+        if bulk_clear {
+            self.gallery_multi.clear();
+        }
+        if bulk_hide {
+            let mut n = 0;
+            for base in self.gallery_multi.clone() {
+                if !self.cfg.hidden.contains(&base) {
+                    self.cfg.hidden.push(base);
+                    n += 1;
+                }
+            }
+            if n > 0 {
+                self.cfg.save();
+                self.toast(format!("Скрыто репозиториев: {n}"));
+            }
+            self.gallery_multi.clear();
+        }
+        if bulk_stop {
+            let ids: Vec<String> = self
+                .running
+                .keys()
+                .filter(|id| {
+                    self.project(id)
+                        .is_some_and(|p| self.gallery_multi.contains(&base_of_project(p)))
+                })
+                .cloned()
+                .collect();
+            let n = ids.len();
+            for id in ids {
+                self.do_stop(&id);
+            }
+            self.toast(format!("Остановлено серверов: {n}"));
+        }
+        if bulk_pull {
+            let items: Vec<(String, PathBuf)> = self
+                .projects
+                .iter()
+                .filter(|p| {
+                    p.is_local() && p.behind > 0 && self.gallery_multi.contains(&base_of_project(p))
+                })
+                .filter_map(|p| p.path.clone().map(|path| (p.id.clone(), path)))
+                .collect();
+            if items.is_empty() {
+                self.toast("Нет отстающих копий среди выбранных");
+            } else {
+                self.spawn_pulls(items);
+            }
+        }
+        if bulk_run {
+            let mut started = 0usize;
+            let mut skipped_cloud = 0usize;
+            for (base, rep, copies) in &visible {
+                if started >= 3 {
+                    break;
+                }
+                if !self.gallery_multi.contains(base) {
+                    continue;
+                }
+                if *copies == 0 {
+                    skipped_cloud += 1;
+                    continue;
+                }
+                let id = self.projects[*rep].id.clone();
+                if !self.running.contains_key(&id) {
+                    self.auto_restarts.remove(&id);
+                    self.do_run(&id, false);
+                    started += 1;
+                }
+            }
+            self.toast(format!("Запускаю из выбранных: {started}"));
+            if skipped_cloud > 0 {
+                self.toast(format!(
+                    "Облачные пропущены ({skipped_cloud}) — скачивание со страницы проекта"
+                ));
+            }
+        }
+        if let Some(scene) = bulk_scene {
+            let list = self.cfg.scenes.entry(scene).or_default();
+            let mut added = 0;
+            for base in self.gallery_multi.clone() {
+                if !list.contains(&base) {
+                    list.push(base);
+                    added += 1;
+                }
+            }
+            if added > 0 {
+                self.cfg.save();
+            }
+            self.toast(format!("Добавлено в сцену: {added}"));
+        }
+        if bulk_tag_apply {
+            if let Some(raw) = self.bulk_tag_draft.take() {
+                let mut n = 0;
+                for base in self.gallery_multi.clone() {
+                    if self.cfg.add_tag(&base, &raw) {
+                        n += 1;
+                    }
+                }
+                if n > 0 {
+                    self.cfg.save();
+                    self.toast(format!("Тег присвоен репозиториям: {n}"));
+                } else {
+                    self.toast("Тег не применён (пустой или уже стоит везде)");
+                }
             }
         }
         let (empty_title, empty_sub) = if self.projects.is_empty() {
@@ -606,6 +787,7 @@ impl App {
                     age: age.as_deref(),
                     size: size.as_deref(),
                     selected: self.gallery_sel.as_deref() == Some(base),
+                    in_multi: self.gallery_multi.contains(base),
                 };
                 row_paint(ui, p, info, actions);
             });
@@ -748,6 +930,7 @@ impl App {
                 time,
                 tag_line: tag_line.as_deref(),
                 selected: self.gallery_sel.as_deref() == Some(base_self.as_str()),
+                in_multi: self.gallery_multi.contains(base_self.as_str()),
             };
             card_paint(ui, p, info, actions);
         });
