@@ -261,6 +261,12 @@ pub struct App {
     content_hits: Vec<(String, crate::util::FileHit)>,
     /// Query the current hits belong to (stale results dropped).
     content_done_query: String,
+    /// System tray icon + its event channel (None if unavailable).
+    tray: Option<crate::tray::Tray>,
+    /// Tray creation attempted this session.
+    tray_tried: bool,
+    /// Running-server count last pushed into the tray tooltip.
+    tray_count: usize,
     /// Active gallery tag filter.
     tag_filter: Option<String>,
     /// Project-page tag input draft: (repo base it belongs to, text).
@@ -439,6 +445,9 @@ impl App {
             content_busy: false,
             content_hits: Vec::new(),
             content_done_query: String::new(),
+            tray: None,
+            tray_tried: false,
+            tray_count: usize::MAX,
             tag_filter: None,
             tag_draft: (String::new(), String::new()),
             auto_cleaned: false,
@@ -858,6 +867,53 @@ impl eframe::App for App {
         self.override_window(ctx);
         self.content_search_window(ctx);
         self.palette_window(ctx);
+        // System tray: created once on the first frame (never in
+        // screenshot mode), then polled for menu/click commands.
+        if !self.tray_tried {
+            self.tray_tried = true;
+            if self.shot.is_none() {
+                self.tray = crate::tray::Tray::new(self.egui_ctx.clone());
+            }
+        }
+        if self.tray.is_some() {
+            let cmds: Vec<crate::tray::TrayCmd> = match &self.tray {
+                Some(t) => {
+                    let mut v = Vec::new();
+                    while let Ok(cmd) = t.rx.try_recv() {
+                        v.push(cmd);
+                    }
+                    v
+                }
+                None => Vec::new(),
+            };
+            for cmd in cmds {
+                match cmd {
+                    crate::tray::TrayCmd::Show => {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Focus)
+                    }
+                    crate::tray::TrayCmd::StopAll => {
+                        let ids: Vec<String> = self.running.keys().cloned().collect();
+                        let n = ids.len();
+                        for id in ids {
+                            self.do_stop(&id);
+                        }
+                        if n > 0 {
+                            self.toast(format!("Остановлено серверов: {n}"));
+                        }
+                    }
+                    crate::tray::TrayCmd::Quit => {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Close)
+                    }
+                }
+            }
+            if let Some(t) = &self.tray {
+                let n = self.running.len();
+                if n != self.tray_count {
+                    self.tray_count = n;
+                    t.set_count(n);
+                }
+            }
+        }
         self.readme_window(ctx);
         self.welcome_window(ctx);
         self.draw_toasts(ctx);

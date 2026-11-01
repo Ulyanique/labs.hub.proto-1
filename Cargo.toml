@@ -18,6 +18,8 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg"]
 tiny_http = "0.12"
 open = "5"
 rfd = "0.15"
+tray-icon = "0.19"
+notify-rust = "4"
 
 [profile.release]
 opt-level = 3

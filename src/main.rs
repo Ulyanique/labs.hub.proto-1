@@ -10,6 +10,7 @@ mod project;
 mod runner;
 mod self_update;
 mod static_server;
+mod tray;
 mod util;
 
 fn main() -> eframe::Result<()> {
