@@ -144,4 +144,9 @@ pub enum Msg {
         hits: Vec<(String, crate::util::FileHit)>,
         name_hits: Vec<(String, String)>,
     },
+    /// Template generation finished: new repo's (name, clone_url).
+    TemplateCreated {
+        name: String,
+        result: Result<(String, String), String>,
+    },
 }

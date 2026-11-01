@@ -807,6 +807,31 @@ impl App {
                         self.toast(format!("Не удалось заархивировать: {e}"));
                     }
                 },
+                Msg::TemplateCreated { name, result } => {
+                    self.template_busy = false;
+                    match result {
+                        Ok((repo_name, clone_url)) => {
+                            self.toast(format!("Репозиторий создан: {repo_name} — скачиваю…"));
+                            self.pending_open_base = Some((repo_name.clone(), Instant::now()));
+                            let dest = self.cfg.projects_path().join(&repo_name);
+                            if dest.exists() {
+                                self.start_scan();
+                            } else {
+                                let token = self.cfg.token.clone();
+                                let key = repo_name.clone();
+                                self.spawn(move |tx, ctx| {
+                                    let git = Git::new(&token);
+                                    let result = clone_atomic(&git, &clone_url, &dest, false)
+                                        .map(|_| load_local(dest, &git));
+                                    send(&tx, &ctx, Msg::Cloned { key, result });
+                                });
+                            }
+                        }
+                        Err(e) => {
+                            self.toast(format!("Не удалось создать «{name}» из шаблона: {e}"));
+                        }
+                    }
+                }
                 Msg::ScanCollisions(list) => {
                     self.scan_collisions = list;
                 }

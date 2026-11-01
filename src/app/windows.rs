@@ -541,6 +541,162 @@ impl App {
         }
     }
 
+    /// "Create from template" dialog: pick a template repo, name
+    /// the new one; generation + clone run in the background and
+    /// the new project's page opens when the clone lands.
+    pub(crate) fn template_window(&mut self, ctx: &egui::Context) {
+        if !self.template_open {
+            return;
+        }
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.template_open = false;
+            return;
+        }
+        // Template repos among everything we know (dedup by full name).
+        let templates: Vec<String> = {
+            let mut seen = std::collections::HashSet::new();
+            let mut v: Vec<String> = Vec::new();
+            for p in &self.projects {
+                if let Some(r) = &p.repo {
+                    if r.is_template && seen.insert(r.full_name.clone()) {
+                        v.push(r.full_name.clone());
+                    }
+                }
+            }
+            v.sort();
+            v
+        };
+        let mut create = false;
+        let mut close = false;
+        let screen = ctx.screen_rect();
+        ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Middle,
+            egui::Id::new("template_dim"),
+        ))
+        .rect_filled(
+            screen,
+            Rounding::same(0.0),
+            Color32::from_rgba_unmultiplied(0, 0, 0, 130),
+        );
+        egui::Area::new(egui::Id::new("template_create"))
+            .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+            .order(egui::Order::Foreground)
+            .show(ctx, |ui| {
+                egui::Frame::window(&ctx.style()).show(ui, |ui| {
+                    ui.set_min_width(dialog_w(ctx, 520.0));
+                    ui.set_max_width(dialog_w(ctx, 520.0));
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new("Новый прототип из шаблона")
+                                .size(14.0)
+                                .strong()
+                                .color(C_TEXT),
+                        );
+                        ui.with_layout(
+                            egui::Layout::right_to_left(egui::Align::Center),
+                            |ui| {
+                                if ui.button("×").clicked() {
+                                    close = true;
+                                }
+                            },
+                        );
+                    });
+                    ui.add_space(4.0);
+                    ui.label(
+                        RichText::new("GitHub создаст репозиторий из шаблона, хаб сразу скачает его в папку проектов и откроет страницу.")
+                            .size(11.5)
+                            .color(C_DIM),
+                    );
+                    ui.add_space(8.0);
+                    ui.label(RichText::new("Шаблон").size(11.0).strong().color(C_DIM));
+                    egui::ComboBox::from_id_salt("template_pick")
+                        .selected_text(
+                            self.template_pick.as_deref().unwrap_or("— выберите шаблон —"),
+                        )
+                        .width(330.0)
+                        .show_ui(ui, |ui| {
+                            for full in &templates {
+                                if ui
+                                    .selectable_label(
+                                        self.template_pick.as_deref() == Some(full.as_str()),
+                                        full,
+                                    )
+                                    .clicked()
+                                {
+                                    self.template_pick = Some(full.clone());
+                                }
+                            }
+                        });
+                    if templates.is_empty() {
+                        ui.label(
+                            RichText::new("Шаблонных репозиториев не видно: отметьте репозиторий шаблоном в его настройках на GitHub — после синхронизации появится здесь.")
+                                .size(11.0)
+                                .color(C_DIM),
+                        );
+                    }
+                    ui.add_space(6.0);
+                    ui.label(
+                        RichText::new("Имя нового репозитория").size(11.0).strong().color(C_DIM),
+                    );
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.template_name)
+                            .hint_text("my-new-proto")
+                            .desired_width(330.0),
+                    );
+                    ui.add_space(6.0);
+                    ui.label(
+                        RichText::new("Владелец (пусто = ваш аккаунт)")
+                            .size(11.0)
+                            .strong()
+                            .color(C_DIM),
+                    );
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.template_owner)
+                            .hint_text("логин или организация")
+                            .desired_width(330.0),
+                    );
+                    ui.add_space(6.0);
+                    ui.checkbox(&mut self.template_private, "Приватный репозиторий");
+                    ui.add_space(10.0);
+                    ui.horizontal(|ui| {
+                        if ui
+                            .add_enabled(
+                                !self.template_busy,
+                                egui::Button::new(if self.template_busy {
+                                    "Создаю…"
+                                } else {
+                                    "Создать и скачать"
+                                }),
+                            )
+                            .clicked()
+                        {
+                            create = true;
+                        }
+                        if ui.button("Отмена").clicked() {
+                            close = true;
+                        }
+                    });
+                });
+            });
+        if close {
+            self.template_open = false;
+            return;
+        }
+        if create {
+            let name = self.template_name.trim().to_string();
+            if !crate::util::valid_repo_name(&name) {
+                self.toast("Имя репозитория: латиница, цифры, . _ - (1–100 символов, не с точки)");
+            } else if self.template_pick.is_none() {
+                self.toast("Выберите шаблон");
+            } else if self.cfg.token.is_empty() {
+                self.toast("Нужен GitHub-токен в настройках");
+            } else {
+                self.template_open = false;
+                self.do_create_from_template();
+            }
+        }
+    }
+
     /// Command palette (Ctrl+K): jump to a project or fire a global
     /// action by typing. Enter/click runs, arrows move, Esc closes.
     pub(crate) fn palette_window(&mut self, ctx: &egui::Context) {

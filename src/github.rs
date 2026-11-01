@@ -22,6 +22,9 @@ pub struct RepoInfo {
     /// shown before downloading and drives smart partial clones.
     #[serde(default)]
     pub size: u64,
+    /// Marked as a template repository on GitHub.
+    #[serde(default)]
+    pub is_template: bool,
 }
 
 fn api_err(e: ureq::Error) -> String {
@@ -287,6 +290,44 @@ pub fn archive_repo(token: &str, full_name: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Create a repository from a template
+/// (POST /repos/{template}/generate). Empty `owner` means the
+/// token's own account. Returns (name, clone_url) of the new repo.
+pub fn generate_from_template(
+    token: &str,
+    template_full_name: &str,
+    name: &str,
+    owner: &str,
+    private: bool,
+) -> Result<(String, String), String> {
+    #[derive(Deserialize)]
+    struct Created {
+        name: String,
+        clone_url: String,
+    }
+    let url = format!("https://api.github.com/repos/{template_full_name}/generate");
+    let req = ureq::post(&url)
+        .set("Accept", "application/vnd.github+json")
+        .set("X-GitHub-Api-Version", "2022-11-28")
+        .set("User-Agent", "labs-hub")
+        .timeout(Duration::from_secs(30));
+    let req = if token.is_empty() {
+        req
+    } else {
+        req.set("Authorization", &format!("Bearer {token}"))
+    };
+    let mut body = serde_json::json!({ "name": name, "private": private });
+    if !owner.trim().is_empty() {
+        body["owner"] = serde_json::Value::String(owner.trim().to_string());
+    }
+    let created: Created = req
+        .send_json(body)
+        .map_err(api_err)?
+        .into_json()
+        .map_err(|e| format!("GitHub: не удалось прочитать ответ ({e})"))?;
+    Ok((created.name, created.clone_url))
+}
+
 /// Latest commit sha on `branch` (the repo's default branch when None).
 /// Used by the self-update check. The list form (?sha=) tolerates branch
 /// names containing slashes, unlike the /commits/{ref} path form.
@@ -465,6 +506,7 @@ mod tests {
                 html_url: "h".into(),
                 pushed_at: None,
                 size: 0,
+                is_template: false,
             }],
         };
         let s = serde_json::to_string(&cache).unwrap();

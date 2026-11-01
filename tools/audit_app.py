@@ -186,6 +186,14 @@ def adjacent_dup_lines(text: str, fname: str) -> list[str]:
     return out
 
 
+def type_dups_in_file(text: str, fname: str) -> list[str]:
+    """Same top-level type defined twice in one module (E0428)."""
+    names = Counter(
+        re.findall(r"(?m)^(?:pub(?:\(crate\))? )?(?:struct|enum) ([A-Z][A-Za-z0-9_]*)", text)
+    )
+    return sorted(f"{fname}: {n} x{c}" for n, c in names.items() if c > 1)
+
+
 def report(title: str, items: list[str]):
     print(f"\n== {title} ({len(items)}) ==")
     for it in items[:40]:
@@ -249,6 +257,12 @@ def main() -> int:
         if dups:
             report(label, dups)
             problems += 1
+    type_dups: list[str] = []
+    for p in sorted((ROOT / "src").glob("*.rs")):
+        type_dups += type_dups_in_file(load(p), p.name)
+    if type_dups:
+        report("duplicate type definitions in lib modules", type_dups)
+        problems += 1
     dup_lines: list[str] = []
     for fname, text in app_text.items():
         dup_lines += adjacent_dup_lines(text, fname)

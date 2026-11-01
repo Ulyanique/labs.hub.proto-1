@@ -339,6 +339,20 @@ impl App {
                         }
                     });
                 }
+                {
+                    let has_templates = self
+                        .projects
+                        .iter()
+                        .any(|p| p.repo.as_ref().is_some_and(|r| r.is_template));
+                    if has_templates
+                        && ui
+                            .button(RichText::new("Из шаблона…").size(11.5))
+                            .on_hover_text("Создать новый репозиторий из шаблона на GitHub и скачать его")
+                            .clicked()
+                    {
+                        self.template_open = true;
+                    }
+                }
                 if !self.cfg.statuses.is_empty() || self.status_filter.is_some() {
                     ui.add_space(6.0);
                     let status_text = self

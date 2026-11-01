@@ -818,6 +818,9 @@ pub(crate) fn card_paint(
     if info.archived {
         parts.push("архив".to_string());
     }
+    if p.repo.as_ref().is_some_and(|r| r.is_template) {
+        parts.push("шаблон".to_string());
+    }
     if let Some(tags) = info.tag_line {
         parts.push(tags.to_string());
     }

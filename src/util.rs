@@ -1082,6 +1082,19 @@ pub fn roots_signature(roots: &[std::path::PathBuf]) -> u64 {
     h
 }
 
+/// GitHub repository name rules (subset): 1-100 chars of
+/// [A-Za-z0-9._-], not "." or "..", no leading dot.
+pub fn valid_repo_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 100
+        && name != "."
+        && name != ".."
+        && !name.starts_with('.')
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+}
+
 #[cfg(test)]
 mod copy_tests {
     use super::*;
@@ -1223,5 +1236,18 @@ mod copy_tests {
             roots_signature(&[base.join("missing")])
         );
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn repo_name_rules() {
+        assert!(valid_repo_name("my-proto_2.0"));
+        assert!(valid_repo_name("a"));
+        assert!(!valid_repo_name(""));
+        assert!(!valid_repo_name("."));
+        assert!(!valid_repo_name(".."));
+        assert!(!valid_repo_name(".hidden"));
+        assert!(!valid_repo_name("has space"));
+        assert!(!valid_repo_name("с-русским"));
+        assert!(!valid_repo_name(&"x".repeat(101)));
     }
 }

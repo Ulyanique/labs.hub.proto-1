@@ -136,6 +136,12 @@ pub fn patch(url: &str) -> Request {
     }
 }
 
+pub fn post(url: &str) -> Request {
+    Request {
+        _url: url.to_string(),
+    }
+}
+
 impl Request {
     pub fn set(self, _key: &str, _value: &str) -> Self {
         self

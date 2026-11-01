@@ -690,6 +690,30 @@ impl App {
         }
     }
 
+    /// Create a repository from a GitHub template and clone it
+    /// into the projects folder; its page opens when the clone
+    /// lands (Msg::TemplateCreated).
+    pub(crate) fn do_create_from_template(&mut self) {
+        if self.cfg.token.is_empty() {
+            self.toast("Нужен GitHub-токен в настройках");
+            return;
+        }
+        let Some(template) = self.template_pick.clone() else {
+            return;
+        };
+        let name = self.template_name.trim().to_string();
+        let owner = self.template_owner.trim().to_string();
+        let private = self.template_private;
+        let token = self.cfg.token.clone();
+        self.template_busy = true;
+        self.toast(format!("Создаю «{name}» из шаблона {template}…"));
+        self.spawn(move |tx, ctx| {
+            let result =
+                crate::github::generate_from_template(&token, &template, &name, &owner, private);
+            send(&tx, &ctx, Msg::TemplateCreated { name, result });
+        });
+    }
+
     /// Archive a repository on GitHub (read-only), then hide it
     /// locally on success (Msg::ArchivedOnGitHub).
     pub(crate) fn do_archive_on_github(&mut self, base: &str, full_name: &str) {

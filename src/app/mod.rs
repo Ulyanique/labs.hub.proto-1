@@ -254,6 +254,16 @@ pub struct App {
     override_edit: Option<(String, OverrideDraft)>,
     /// Project-page "new scene" name input.
     scene_draft: String,
+    /// "Create from template" dialog state.
+    template_open: bool,
+    template_pick: Option<String>,
+    template_name: String,
+    template_owner: String,
+    template_private: bool,
+    template_busy: bool,
+    /// Open this base's page as soon as it appears locally
+    /// (template creation landing): (base, when requested).
+    pending_open_base: Option<(String, Instant)>,
     /// Keyboard-selected gallery group (base), arrows + Enter.
     gallery_sel: Option<String>,
     /// Multi-selected gallery groups (bases) for bulk actions.
@@ -464,6 +474,13 @@ impl App {
             tag_draft: (String::new(), String::new()),
             override_edit: None,
             scene_draft: String::new(),
+            template_open: false,
+            template_pick: None,
+            template_name: String::new(),
+            template_owner: String::new(),
+            template_private: true,
+            template_busy: false,
+            pending_open_base: None,
             gallery_sel: None,
             gallery_multi: std::collections::HashSet::new(),
             bulk_tag_draft: None,
@@ -930,6 +947,21 @@ impl eframe::App for App {
         self.override_window(ctx);
         self.content_search_window(ctx);
         self.palette_window(ctx);
+        self.template_window(ctx);
+        // Template creation landing: once the fresh clone shows up
+        // as a local project, open its page (give up after 10 min).
+        if let Some((base, since)) = self.pending_open_base.clone() {
+            if self
+                .projects
+                .iter()
+                .any(|p| p.is_local() && base_of_project(p) == base)
+            {
+                self.pending_open_base = None;
+                self.open_repo = Some(base);
+            } else if since.elapsed() > Duration::from_secs(600) {
+                self.pending_open_base = None;
+            }
+        }
         // System tray: created once on the first frame (never in
         // screenshot mode), then polled for menu/click commands.
         if !self.tray_tried {
