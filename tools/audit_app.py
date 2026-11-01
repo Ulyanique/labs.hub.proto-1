@@ -120,6 +120,43 @@ def enum_variants(text: str, enum_decl: str) -> set[str]:
     return variants
 
 
+def struct_field_dups(text: str, struct_decl: str) -> list[str]:
+    ls = lines_of(text)
+    try:
+        start = next(i for i, l in enumerate(ls) if struct_decl in l)
+    except StopIteration:
+        return []
+    seen: Counter[str] = Counter()
+    for l in ls[start + 1:]:
+        if l == "}":
+            break
+        m = re.match(r"^    (?:pub(?:\(crate\))? )?([a-z_][a-z0-9_]*):", l)
+        if m:
+            seen[m.group(1)] += 1
+    return sorted(f"{n} x{c}" for n, c in seen.items() if c > 1)
+
+
+def self_literal_dups(text: str) -> list[str]:
+    """Duplicate field initializers inside the App::new Self{...} literal."""
+    ls = lines_of(text)
+    try:
+        new_fn = next(i for i, l in enumerate(ls) if "fn new(" in l)
+        start = next(i for i in range(new_fn, len(ls)) if "Self {" in ls[i])
+    except StopIteration:
+        return []
+    indent = len(ls[start]) - len(ls[start].lstrip())
+    seen: Counter[str] = Counter()
+    for l in ls[start + 1:]:
+        stripped = l.strip()
+        cur_indent = len(l) - len(l.lstrip())
+        if stripped == "}" and cur_indent == indent:
+            break
+        m = re.match(r"^\s+([a-z_][a-z0-9_]*):", l)
+        if m and cur_indent == indent + 4:
+            seen[m.group(1)] += 1
+    return sorted(f"{n} x{c}" for n, c in seen.items() if c > 1)
+
+
 def report(title: str, items: list[str]):
     print(f"\n== {title} ({len(items)}) ==")
     for it in items[:40]:
@@ -175,6 +212,14 @@ def main() -> int:
     )
     cfg_methods |= {"clone"}
     print(f"App fields: {len(app_fields)} · Config fields: {len(cfg_fields)}")
+    for label, dups in [
+        ("duplicate fields in struct App", struct_field_dups(mod_rs, "pub struct App")),
+        ("duplicate fields in struct Config", struct_field_dups(config_rs, "pub struct Config")),
+        ("duplicate initializers in App::new Self literal", self_literal_dups(mod_rs)),
+    ]:
+        if dups:
+            report(label, dups)
+            problems += 1
 
     # ---- self.<ident> audit ----------------------------------------------
     bad_methods, bad_fields, bad_cfg = [], [], []

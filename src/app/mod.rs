@@ -267,10 +267,6 @@ pub struct App {
     tray_tried: bool,
     /// Running-server count last pushed into the tray tooltip.
     tray_count: usize,
-    /// Active gallery tag filter.
-    tag_filter: Option<String>,
-    /// Project-page tag input draft: (repo base it belongs to, text).
-    tag_draft: (String, String),
     /// Artifact autopilot already ran this session.
     auto_cleaned: bool,
     /// First-run wizard dialog state.
@@ -448,8 +444,6 @@ impl App {
             tray: None,
             tray_tried: false,
             tray_count: usize::MAX,
-            tag_filter: None,
-            tag_draft: (String::new(), String::new()),
             auto_cleaned: false,
             welcome_open: false,
             welcome_dir: String::new(),
