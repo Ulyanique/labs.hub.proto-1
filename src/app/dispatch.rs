@@ -527,6 +527,24 @@ impl App {
                     self.sizes_fresh.insert(id.clone());
                     self.dir_sizes.insert(id, bytes);
                     self.sizes_dirty = true;
+                    // Disk budget heads-up (once per session; re-arms
+                    // after dropping back under 90% of the limit).
+                    if self.cfg.disk_budget_gb > 0 {
+                        let limit = self.cfg.disk_budget_gb as u64 * 1_000_000_000;
+                        let total: u64 = self.dir_sizes.values().sum();
+                        if total > limit {
+                            if !self.budget_warned {
+                                self.budget_warned = true;
+                                self.toast(format!(
+                                    "Копии занимают {} — больше порога {} ГБ. Загляните в «Диск»",
+                                    crate::util::human_size(total),
+                                    self.cfg.disk_budget_gb
+                                ));
+                            }
+                        } else if total < limit * 9 / 10 {
+                            self.budget_warned = false;
+                        }
+                    }
                 }
                 Msg::ArtifactsCleaned { id, freed, names } => {
                     self.installed_once.remove(&id);
@@ -715,6 +733,10 @@ impl App {
                     self.diag_busy = false;
                 }
                 Msg::Toast(t) => self.toast(t),
+                Msg::StorePruneDone => {
+                    self.pruning_stores = false;
+                    self.measure_caches();
+                }
                 Msg::Dropped(n) => {
                     if n > 0 {
                         self.toast(format!("Добавлено проектов из перетаскивания: {n}"));

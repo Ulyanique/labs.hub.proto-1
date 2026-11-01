@@ -56,6 +56,10 @@ pub struct Config {
     /// artifacts from copies not launched in over 90 days.
     #[serde(default = "yes")]
     pub auto_clean_artifacts: bool,
+    /// Heads-up threshold: warn once when all local copies together
+    /// exceed this many GB on disk (0 = off).
+    #[serde(default)]
+    pub disk_budget_gb: u32,
     /// Clone with --filter=blob:none (faster; old blobs fetch lazily).
     #[serde(default)]
     pub partial_clone: bool,
@@ -171,6 +175,7 @@ impl Default for Config {
             auto_self_update: true,
             skip_update_sha: String::new(),
             auto_clean_artifacts: true,
+            disk_budget_gb: 0,
             partial_clone: false,
             welcomed: false,
             pnpm_for_npm: true,

@@ -19,10 +19,14 @@ impl App {
         let mut check_update_click = false;
         let mut do_update_click = false;
         let mut clean_caches_click = false;
+        let mut prune_stores_click = false;
         let mut diag_click = false;
         let mut diag_open_base: Option<String> = None;
         let mut diag_delete: Option<String> = None;
         let mut diag_reclone: Option<String> = None;
+        let mut diag_hide_base: Option<String> = None;
+        let mut diag_hide_archives = false;
+        let mut archive_bases: Vec<String> = Vec::new();
         let mut export_click = false;
         let mut import_click = false;
         let mut diag_copy_click = false;
@@ -167,6 +171,10 @@ impl App {
                     .size(11.5)
                     .color(C_DIM),
                 );
+                ui.horizontal(|ui| {
+                    ui.label("Предупреждать, когда копии занимают больше (ГБ, 0 — выкл):");
+                    ui.add(egui::DragValue::new(&mut self.draft.disk_budget_gb).range(0..=2000));
+                });
                 ui.checkbox(
                     &mut self.draft.partial_clone,
                     "Быстрые частичные клоны (git clone --filter=blob:none)",
@@ -247,7 +255,7 @@ impl App {
                 ui.add_space(4.0);
                 ui.label(
                     RichText::new(
-                        "Общие хранилки зависимостей (pnpm store, кэши npm и pip) лежат в ~/.labshub/shared и переиспользуются всеми проектами.",
+                        "Общие сторы зависимостей (pnpm, uv/pip, cargo target) лежат рядом с папкой проектов, в .labshub-shared, и переиспользуются всеми проектами. «Прибрать сторы» — мягкий prune без повторных скачиваний; «Очистить кэши» — полная очистка.",
                     )
                     .size(11.5)
                     .color(C_DIM),
@@ -266,6 +274,22 @@ impl App {
                         .clicked()
                 {
                     clean_caches_click = true;
+                }
+                if !self.cache_sizes.is_empty()
+                    && ui
+                        .add_enabled(
+                            !self.pruning_stores,
+                            egui::Button::new(RichText::new(if self.pruning_stores {
+                                "Прибираю сторы…"
+                            } else {
+                                "Прибрать сторы (prune)"
+                            })
+                            .size(11.5)),
+                        )
+                        .on_hover_text("Мягкая уборка без повторных скачиваний: pnpm store prune, uv cache prune и удаление cargo target репозиториев, которых больше нет в коллекции. Ход — в панели логов")
+                        .clicked()
+                {
+                    prune_stores_click = true;
                 }
 
                 ui.add_space(8.0);
@@ -392,6 +416,92 @@ impl App {
                                     others.join(", ")
                                 ),
                             ));
+                        }
+                    }
+                }
+                // Archive candidates: every local copy quiet for a
+                // year+ (no commits AND no launches). One fresh copy
+                // or one recent launch keeps the repo off the list.
+                {
+                    let now_ts = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_secs() as i64)
+                        .unwrap_or(0);
+                    let mut cand: std::collections::HashMap<String, bool> =
+                        std::collections::HashMap::new();
+                    for p in &self.projects {
+                        if !p.is_local() {
+                            continue;
+                        }
+                        let base = base_of_project(p);
+                        if self.cfg.hidden.contains(&base) {
+                            continue;
+                        }
+                        let quiet_commit = p
+                            .last_commit_ts
+                            .is_some_and(|ts| now_ts - ts > 365 * 86_400);
+                        let quiet_run = self
+                            .cfg
+                            .recent_runs
+                            .get(&p.id)
+                            .map_or(true, |ts| now_ts - ts > 365 * 86_400);
+                        let e = cand.entry(base).or_insert(true);
+                        *e = *e && quiet_commit && quiet_run;
+                    }
+                    archive_bases = cand
+                        .into_iter()
+                        .filter(|(_, all_quiet)| *all_quiet)
+                        .map(|(base, _)| base)
+                        .collect();
+                    archive_bases.sort();
+                    if !archive_bases.is_empty() {
+                        ui.add_space(4.0);
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new(format!(
+                                    "Кандидаты в архив ({})",
+                                    archive_bases.len()
+                                ))
+                                .size(11.5)
+                                .color(C_DIM),
+                            );
+                            if archive_bases.len() > 1
+                                && ui
+                                    .button(RichText::new("Скрыть все").size(11.0))
+                                    .on_hover_text("Скрыть все эти репозитории из галереи (вернуть — фильтр «Скрытые»)")
+                                    .clicked()
+                            {
+                                diag_hide_archives = true;
+                            }
+                        });
+                        for base in archive_bases.iter().take(10) {
+                            ui.horizontal(|ui| {
+                                if ui
+                                    .button(RichText::new(base.as_str()).size(11.5))
+                                    .clicked()
+                                {
+                                    diag_open_base = Some(base.clone());
+                                }
+                                ui.label(
+                                    RichText::new("нет коммитов и запусков больше года")
+                                        .size(11.0)
+                                        .color(C_DIM),
+                                );
+                                if ui
+                                    .button(RichText::new("Скрыть").size(11.0))
+                                    .on_hover_text("Скрыть репозиторий из галереи (вернуть — фильтр «Скрытые»)")
+                                    .clicked()
+                                {
+                                    diag_hide_base = Some(base.clone());
+                                }
+                            });
+                        }
+                        if archive_bases.len() > 10 {
+                            ui.label(
+                                RichText::new(format!("…и ещё {}", archive_bases.len() - 10))
+                                    .size(11.5)
+                                    .color(C_DIM),
+                            );
                         }
                     }
                 }
@@ -539,6 +649,24 @@ impl App {
             self.open_repo = Some(base);
             self.settings_open = false;
         }
+        if let Some(base) = diag_hide_base {
+            self.toggle_hide(&base);
+        }
+        if diag_hide_archives {
+            let mut n = 0;
+            for base in &archive_bases {
+                if !self.cfg.hidden.contains(base) {
+                    self.cfg.hidden.push(base.clone());
+                    n += 1;
+                }
+            }
+            if n > 0 {
+                self.cfg.save();
+                self.toast(format!(
+                    "Скрыто репозиториев: {n} (вернуть — фильтр «Скрытые»)"
+                ));
+            }
+        }
         if let Some(id) = diag_delete {
             self.confirm_delete = Some(id);
             self.settings_open = false;
@@ -639,6 +767,9 @@ impl App {
         }
         if clean_caches_click {
             self.clean_caches();
+        }
+        if prune_stores_click {
+            self.do_prune_stores();
         }
         if cancel {
             self.settings_open = false;

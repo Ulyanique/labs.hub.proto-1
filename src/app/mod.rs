@@ -232,6 +232,10 @@ pub struct App {
     /// Human-readable GitHub access problem from the last sync
     /// probe; shown as a slim banner while it lasts.
     token_broken: Option<String>,
+    /// Store prune worker is running (button disabled meanwhile).
+    pruning_stores: bool,
+    /// Disk-budget heads-up already shown this session.
+    budget_warned: bool,
     /// Crashed servers waiting for an automatic restart: (id, when).
     pending_restarts: Vec<(String, Instant)>,
     /// Auto-restart attempts spent per server: id -> (count, last try).
@@ -407,6 +411,8 @@ impl App {
             offline: false,
             op_queue: Vec::new(),
             token_broken: None,
+            pruning_stores: false,
+            budget_warned: false,
             pending_restarts: Vec::new(),
             auto_restarts: HashMap::new(),
             log_errors_only: false,

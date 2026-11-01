@@ -125,4 +125,6 @@ pub enum Msg {
     Toast(String),
     /// Folders dropped onto the window finished copying in (count).
     Dropped(usize),
+    /// Store prune worker finished (re-enable the button, refresh sizes).
+    StorePruneDone,
 }

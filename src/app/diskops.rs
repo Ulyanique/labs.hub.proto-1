@@ -103,6 +103,145 @@ impl App {
         });
     }
 
+    /// Prune the shared stores in place (pnpm store prune, uv cache
+    /// prune) and delete orphaned per-repo cargo target dirs —
+    /// gentler than clean_caches' full wipe: referenced packages
+    /// stay, nothing needs re-downloading. Output goes to the
+    /// "store-prune" log; a Toast + StorePruneDone round it off.
+    pub(crate) fn do_prune_stores(&mut self) {
+        if self.pruning_stores {
+            return;
+        }
+        if self
+            .projects
+            .iter()
+            .any(|p| matches!(p.state, State::Busy(_)))
+        {
+            self.toast("Дождитесь окончания установок и других задач");
+            return;
+        }
+        self.pruning_stores = true;
+        let root = crate::config::store_root(&self.cfg);
+        let live: std::collections::HashSet<String> = self
+            .projects
+            .iter()
+            .map(|p| crate::util::slug(&base_of_project(p)))
+            .collect();
+        let log_id = "store-prune".to_string();
+        self.log_target = Some(log_id.clone());
+        let logs = self.log_buf(&log_id);
+        push_log(&logs, "[labshub] Прибираю общие сторы…".to_string());
+        self.spawn(move |tx, ctx| {
+            let mut freed = 0u64;
+            // (label, command, dir the command prunes)
+            let mut jobs: Vec<(&str, CmdSpec, PathBuf)> = Vec::new();
+            let pnpm_dir = root.join("pnpm-store");
+            if pnpm_dir.is_dir() {
+                let store = pnpm_dir.to_string_lossy().to_string();
+                if crate::util::exe_exists("pnpm") {
+                    jobs.push((
+                        "pnpm store",
+                        CmdSpec::Args(
+                            "pnpm".into(),
+                            vec!["store".into(), "prune".into(), "--store-dir".into(), store],
+                        ),
+                        pnpm_dir.clone(),
+                    ));
+                } else if crate::util::exe_exists("corepack") {
+                    jobs.push((
+                        "pnpm store",
+                        CmdSpec::Args(
+                            "corepack".into(),
+                            vec![
+                                "pnpm".into(),
+                                "store".into(),
+                                "prune".into(),
+                                "--store-dir".into(),
+                                store,
+                            ],
+                        ),
+                        pnpm_dir.clone(),
+                    ));
+                }
+            }
+            let uv_dir = root.join("uv-cache");
+            if uv_dir.is_dir() && crate::util::exe_exists("uv") {
+                jobs.push((
+                    "uv cache",
+                    CmdSpec::Args(
+                        "uv".into(),
+                        vec![
+                            "cache".into(),
+                            "prune".into(),
+                            "--cache-dir".into(),
+                            uv_dir.to_string_lossy().to_string(),
+                        ],
+                    ),
+                    uv_dir.clone(),
+                ));
+            }
+            for (label, spec, dir) in &jobs {
+                let before = crate::util::dir_size(dir);
+                push_log(&logs, format!("[labshub] {label}: prune…"));
+                match run_captured(spec, &root, &logs, &[]) {
+                    Ok(()) => {
+                        let after = crate::util::dir_size(dir);
+                        freed += before.saturating_sub(after);
+                        push_log(
+                            &logs,
+                            format!(
+                                "[labshub] {label}: {} → {}",
+                                crate::util::human_size(before),
+                                crate::util::human_size(after)
+                            ),
+                        );
+                    }
+                    Err(e) => {
+                        push_log(&logs, format!("[labshub] {label}: prune не удался: {e}"));
+                    }
+                }
+            }
+            // Orphaned per-repo cargo targets (repo left the collection).
+            let cargo_root = root.join("cargo-target");
+            for dir in crate::util::orphaned_subdirs(&cargo_root, &live) {
+                let size = crate::util::dir_size(&dir);
+                match std::fs::remove_dir_all(&dir) {
+                    Ok(()) => {
+                        freed += size;
+                        push_log(
+                            &logs,
+                            format!(
+                                "[labshub] Удалён осиротевший cargo target {} ({})",
+                                dir.display(),
+                                crate::util::human_size(size)
+                            ),
+                        );
+                    }
+                    Err(e) => push_log(
+                        &logs,
+                        format!("[labshub] Не удалось удалить {}: {e}", dir.display()),
+                    ),
+                }
+            }
+            push_log(
+                &logs,
+                format!(
+                    "[labshub] Готово: освобождено ≈ {}",
+                    crate::util::human_size(freed)
+                ),
+            );
+            send(
+                &tx,
+                &ctx,
+                Msg::Toast(format!(
+                    "Сторы прибраны: освобождено ≈ {}",
+                    crate::util::human_size(freed)
+                )),
+            );
+            send(&tx, &ctx, Msg::StorePruneDone);
+        });
+    }
+
     pub(crate) fn do_measure_size(&mut self, id: &str) {
         if self.measuring.contains(id) || self.sizes_fresh.contains(id) {
             return;

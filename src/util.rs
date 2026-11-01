@@ -782,6 +782,30 @@ pub fn copy_dir_recursive(src: &std::path::Path, dst: &std::path::Path) -> std::
     Ok(count)
 }
 
+/// Subdirectories of `root` whose names are not in `live` — used
+/// to find orphaned per-repo cargo target dirs whose repository
+/// left the collection. Sorted for deterministic output.
+pub fn orphaned_subdirs(
+    root: &std::path::Path,
+    live: &std::collections::HashSet<String>,
+) -> Vec<std::path::PathBuf> {
+    let mut out = Vec::new();
+    if let Ok(rd) = std::fs::read_dir(root) {
+        for entry in rd.flatten() {
+            let is_dir = entry.file_type().map(|t| t.is_dir()).unwrap_or(false);
+            if !is_dir {
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy().to_string();
+            if !live.contains(&name) {
+                out.push(entry.path());
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
 #[cfg(test)]
 mod copy_tests {
     use super::*;
@@ -798,6 +822,24 @@ mod copy_tests {
         let n = copy_dir_recursive(&src, &dst).unwrap();
         assert_eq!(n, 2);
         assert_eq!(std::fs::read_to_string(dst.join("sub/b.txt")).unwrap(), "b");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn orphaned_subdirs_finds_only_unknown_names() {
+        let base = std::env::temp_dir().join(format!("labshub-orphan-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        for d in ["keep-a", "gone-b", "keep-c"] {
+            std::fs::create_dir_all(base.join(d)).unwrap();
+        }
+        std::fs::write(base.join("a-file"), "x").unwrap();
+        let live: std::collections::HashSet<String> = ["keep-a".to_string(), "keep-c".to_string()]
+            .into_iter()
+            .collect();
+        let orphans = orphaned_subdirs(&base, &live);
+        assert_eq!(orphans, vec![base.join("gone-b")]);
+        // Missing root -> empty, no panic.
+        assert!(orphaned_subdirs(&base.join("nope"), &live).is_empty());
         let _ = std::fs::remove_dir_all(&base);
     }
 }
