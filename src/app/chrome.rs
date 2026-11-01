@@ -19,6 +19,8 @@ impl App {
             .unwrap_or(0);
         let mut stop_all = false;
         let mut run_scene: Option<String> = None;
+        let mut preset_commit = false;
+        let mut preset_del: Option<usize> = None;
         let mut stop_scene: Option<String> = None;
         let mut delete_scene: Option<String> = None;
         egui::TopBottomPanel::top("top").show(ctx, |ui| {
@@ -70,6 +72,88 @@ impl App {
             ui.add_space(2.0);
             ui.horizontal_wrapped(|ui| {
                 ui.add_space(6.0);
+                // Saved filter presets ("smart collections"): a chip
+                // applies the stored stack/status/tag combination.
+                for (i, pr) in self.cfg.filter_presets.clone().iter().enumerate() {
+                    let active = self.kind_filter.map(|k| k.label().to_string()) == pr.kind
+                        && self.status_filter.map(|s| s.to_string()) == pr.status
+                        && self.tag_filter == pr.tag;
+                    let resp = ui.selectable_label(
+                        active,
+                        RichText::new(format!("★ {}", pr.name)).size(11.5),
+                    );
+                    if resp.clicked() {
+                        self.kind_filter = pr
+                            .kind
+                            .as_deref()
+                            .and_then(crate::project::Kind::from_label);
+                        self.status_filter = match pr.status.as_deref() {
+                            Some("work") => Some("work"),
+                            Some("done") => Some("done"),
+                            Some("dead") => Some("dead"),
+                            _ => None,
+                        };
+                        self.tag_filter = pr.tag.clone();
+                    }
+                    resp.context_menu(|ui| {
+                        if ui.button("Удалить пресет").clicked() {
+                            preset_del = Some(i);
+                            ui.close_menu();
+                        }
+                    });
+                }
+                match &mut self.preset_draft {
+                    None => {
+                        if ui
+                            .button(RichText::new("＋ Фильтр").size(11.5))
+                            .on_hover_text(
+                                "Сохранить текущую комбинацию фильтров (стек/статус/тег) как пресет",
+                            )
+                            .clicked()
+                        {
+                            self.preset_draft = Some(String::new());
+                        }
+                    }
+                    Some(text) => {
+                        let resp = ui.add(
+                            egui::TextEdit::singleline(text)
+                                .hint_text("имя пресета")
+                                .desired_width(110.0),
+                        );
+                        if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                            preset_commit = true;
+                        }
+                        if ui.button("OK").clicked() {
+                            preset_commit = true;
+                        }
+                        if ui.button("×").clicked() {
+                            self.preset_draft = None;
+                        }
+                    }
+                }
+                if preset_commit {
+                    if let Some(name) = self.preset_draft.take() {
+                        let name = name.trim().to_string();
+                        if !name.is_empty() {
+                            self.cfg.filter_presets.retain(|p| p.name != name);
+                            self.cfg
+                                .filter_presets
+                                .push(crate::config::FilterPreset {
+                                    name,
+                                    kind: self.kind_filter.map(|k| k.label().to_string()),
+                                    status: self.status_filter.map(|s| s.to_string()),
+                                    tag: self.tag_filter.clone(),
+                                });
+                            self.cfg.save();
+                        }
+                    }
+                }
+                if let Some(i) = preset_del {
+                    if i < self.cfg.filter_presets.len() {
+                        self.cfg.filter_presets.remove(i);
+                        self.cfg.save();
+                    }
+                }
                 ui.label(RichText::new("СОРТИРОВКА").size(9.5).color(C_DIM));
                 let sort_label = if self.cfg.sort_runs {
                     "По запускам"
@@ -625,6 +709,11 @@ impl App {
                             actions.push(Action::OpenBrowser(id.clone()));
                         }
                     }
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.log_find)
+                            .hint_text("Найти в логе…")
+                            .desired_width(150.0),
+                    );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui.button("Закрыть").clicked() {
                             close = true;
@@ -658,6 +747,7 @@ impl App {
                     });
                 });
                 ui.separator();
+                let find = self.log_find.trim().to_lowercase();
                 egui::ScrollArea::both()
                     .stick_to_bottom(true)
                     .auto_shrink([false, false])
@@ -668,6 +758,9 @@ impl App {
                         for line in &logs_lines {
                             let kind = crate::runner::log_line_kind(line);
                             if self.log_errors_only && kind != crate::runner::LogKind::Error {
+                                continue;
+                            }
+                            if !find.is_empty() && !line.to_lowercase().contains(&find) {
                                 continue;
                             }
                             shown += 1;
@@ -685,7 +778,9 @@ impl App {
                         }
                         if shown == 0 {
                             ui.label(
-                                RichText::new(if self.log_errors_only {
+                                RichText::new(if !find.is_empty() {
+                                    "Совпадений нет"
+                                } else if self.log_errors_only {
                                     "Ошибок в логе нет"
                                 } else {
                                     "Лог пуст"
