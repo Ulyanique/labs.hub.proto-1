@@ -331,7 +331,7 @@ impl App {
 
         // Keyboard navigation: arrows move the selection ring,
         // Enter opens the project. Skipped while typing anywhere.
-        if !ctx.egui_wants_keyboard_input() && !visible.is_empty() {
+        if !ctx.wants_keyboard_input() && !visible.is_empty() {
             let cols = if self.cfg.view_list {
                 1
             } else {

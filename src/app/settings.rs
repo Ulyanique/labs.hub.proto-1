@@ -30,9 +30,6 @@ impl App {
         let mut diag_hide_base: Option<String> = None;
         let mut diag_hide_archives = false;
         let mut archive_bases: Vec<String> = Vec::new();
-        let mut diag_hide_base: Option<String> = None;
-        let mut diag_hide_archives = false;
-        let mut archive_bases: Vec<String> = Vec::new();
         let mut export_click = false;
         let mut import_click = false;
         let mut diag_copy_click = false;

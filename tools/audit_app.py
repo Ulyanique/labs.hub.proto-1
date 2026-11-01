@@ -157,6 +157,35 @@ def self_literal_dups(text: str) -> list[str]:
     return sorted(f"{n} x{c}" for n, c in seen.items() if c > 1)
 
 
+# Long lines that legitimately repeat within a few lines (eyeballed):
+# parallel error handling for copy A/B in compare.rs, diff-line
+# coloring branches (char literals normalize to 'x' after stripping),
+# and the delete-arm flag resets in disk.rs.
+DUP_ALLOW = {
+    '.ok_or_else(|| "".to_string())?;',
+    "} else if line.starts_with('x') {",
+    "self.disk_delete_armed = false;",
+}
+
+
+def adjacent_dup_lines(text: str, fname: str) -> list[str]:
+    """Signature of a double-applied edit: the same long line repeated
+    within the next few lines (block insertion ran twice)."""
+    ls = lines_of(text)
+    out = []
+    for i, l in enumerate(ls):
+        s = l.strip()
+        if len(s) <= 30:
+            continue
+        if s in DUP_ALLOW:
+            continue
+        for d in (1, 2, 3):
+            if i + d < len(ls) and ls[i + d].strip() == s:
+                out.append(f"{fname}:{i + 1} duplicated at line {i + 1 + d}: {s[:60]}")
+                break
+    return out
+
+
 def report(title: str, items: list[str]):
     print(f"\n== {title} ({len(items)}) ==")
     for it in items[:40]:
@@ -220,6 +249,12 @@ def main() -> int:
         if dups:
             report(label, dups)
             problems += 1
+    dup_lines: list[str] = []
+    for fname, text in app_text.items():
+        dup_lines += adjacent_dup_lines(text, fname)
+    if dup_lines:
+        report("adjacent duplicated lines (double-applied edit?)", dup_lines)
+        problems += 1
 
     # ---- self.<ident> audit ----------------------------------------------
     bad_methods, bad_fields, bad_cfg = [], [], []
