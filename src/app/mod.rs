@@ -261,6 +261,9 @@ pub struct App {
     content_hits: Vec<(String, crate::util::FileHit)>,
     /// Query the current hits belong to (stale results dropped).
     content_done_query: String,
+    /// Folder-name collisions from the latest scan:
+    /// (folder, root that won, root that was skipped).
+    scan_collisions: Vec<(String, String, String)>,
     /// System tray icon + its event channel (None if unavailable).
     tray: Option<crate::tray::Tray>,
     /// Tray creation attempted this session.
@@ -441,6 +444,7 @@ impl App {
             content_busy: false,
             content_hits: Vec::new(),
             content_done_query: String::new(),
+            scan_collisions: Vec::new(),
             tray: None,
             tray_tried: false,
             tray_count: usize::MAX,

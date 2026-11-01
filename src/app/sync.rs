@@ -2,15 +2,43 @@
 
 use super::*;
 
+/// Scan every configured root; the first root wins a folder name,
+/// later duplicates are skipped and reported as collisions
+/// (folder, winning root, skipped root) for diagnostics.
+fn scan_all_roots(cfg: &Config, git: &Git) -> (Vec<Project>, Vec<(String, String, String)>) {
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut kept_root: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    let mut out = Vec::new();
+    let mut collisions = Vec::new();
+    for root in cfg.projects_paths() {
+        if !root.is_dir() {
+            continue;
+        }
+        for p in scan_dir(&root, git) {
+            if seen.insert(p.id.clone()) {
+                kept_root.insert(p.id.clone(), root.to_string_lossy().to_string());
+                out.push(p);
+            } else {
+                collisions.push((
+                    p.id.clone(),
+                    kept_root.get(&p.id).cloned().unwrap_or_default(),
+                    root.to_string_lossy().to_string(),
+                ));
+            }
+        }
+    }
+    (out, collisions)
+}
+
 impl App {
     pub(crate) fn start_scan(&mut self) {
-        let dir = self.cfg.projects_path();
-        let token = self.cfg.token.clone();
+        let cfg = self.cfg.clone();
         self.spawn(move |tx, ctx| {
-            let _ = std::fs::create_dir_all(&dir);
-            let git = Git::new(&token);
-            let projects = scan_dir(&dir, &git);
+            let _ = std::fs::create_dir_all(cfg.projects_path());
+            let git = Git::new(&cfg.token);
+            let (projects, collisions) = scan_all_roots(&cfg, &git);
             send(&tx, &ctx, Msg::Scanned(projects));
+            send(&tx, &ctx, Msg::ScanCollisions(collisions));
         });
     }
 
@@ -108,7 +136,7 @@ impl App {
                             );
                         });
                     }
-                    let locals = scan_dir(&dir, &git);
+                    let (locals, _) = scan_all_roots(&cfg, &git);
                     let checks: Vec<(String, PathBuf)> = locals
                         .iter()
                         .filter_map(|lp| {
@@ -291,7 +319,7 @@ impl App {
         let root = self.cfg.projects_path();
         let todo: Vec<(PathBuf, PathBuf)> = paths
             .into_iter()
-            .filter(|p| p.is_dir() && !p.starts_with(&root))
+            .filter(|p| p.is_dir() && !self.cfg.projects_paths().iter().any(|r| p.starts_with(r)))
             .filter_map(|p| {
                 let name = p.file_name()?.to_string_lossy().to_string();
                 if name.starts_with('.') {

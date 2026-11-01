@@ -14,6 +14,7 @@ impl App {
         let mut save = false;
         let mut cancel = false;
         let mut browse = false;
+        let mut browse_extra = false;
         let mut create_token = false;
         let mut check_token_click = false;
         let mut check_update_click = false;
@@ -24,6 +25,9 @@ impl App {
         let mut diag_open_base: Option<String> = None;
         let mut diag_delete: Option<String> = None;
         let mut diag_reclone: Option<String> = None;
+        let mut diag_hide_base: Option<String> = None;
+        let mut diag_hide_archives = false;
+        let mut archive_bases: Vec<String> = Vec::new();
         let mut diag_hide_base: Option<String> = None;
         let mut diag_hide_archives = false;
         let mut archive_bases: Vec<String> = Vec::new();
@@ -126,6 +130,27 @@ impl App {
                         browse = true;
                     }
                 });
+                {
+                    let mut remove_extra: Option<usize> = None;
+                    for (i, dir) in self.draft.extra_dirs.clone().iter().enumerate() {
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new(format!("+ {dir}")).size(11.5).color(C_DIM));
+                            if ui.button("✕").on_hover_text("Убрать папку из сканирования").clicked() {
+                                remove_extra = Some(i);
+                            }
+                        });
+                    }
+                    if let Some(i) = remove_extra {
+                        self.draft.extra_dirs.remove(i);
+                    }
+                }
+                if ui
+                    .button("Добавить папку…")
+                    .on_hover_text("Ещё одна папка с проектами для сканирования; скачивание копий по-прежнему идёт в основную папку выше")
+                    .clicked()
+                {
+                    browse_extra = true;
+                }
                 ui.horizontal(|ui| {
                     ui.label("Только репозитории, где в имени есть:");
                     ui.add(
@@ -505,6 +530,33 @@ impl App {
                         }
                     }
                 }
+                if !self.scan_collisions.is_empty() {
+                    ui.add_space(4.0);
+                    ui.label(
+                        RichText::new(format!(
+                            "Коллизии имён папок ({})",
+                            self.scan_collisions.len()
+                        ))
+                        .size(11.5)
+                        .color(C_AMBER),
+                    );
+                    for (folder, kept, skipped) in self.scan_collisions.iter().take(10) {
+                        ui.label(
+                            RichText::new(format!(
+                                "«{folder}» из {skipped} пропущена — имя занято корнем {kept}"
+                            ))
+                            .size(11.0)
+                            .color(C_DIM),
+                        );
+                    }
+                    if self.scan_collisions.len() > 10 {
+                        ui.label(
+                            RichText::new(format!("…и ещё {}", self.scan_collisions.len() - 10))
+                                .size(11.5)
+                                .color(C_DIM),
+                        );
+                    }
+                }
                 if !problems.is_empty() {
                     ui.add_space(4.0);
                     ui.label(
@@ -628,6 +680,25 @@ impl App {
                 .pick_folder()
             {
                 self.draft.projects_dir = p.to_string_lossy().to_string();
+            }
+            self.settings_open = true;
+        }
+        if browse_extra {
+            let start = self
+                .draft
+                .extra_dirs
+                .last()
+                .cloned()
+                .unwrap_or_else(|| self.draft.projects_dir.clone());
+            if let Some(p) = rfd::FileDialog::new()
+                .set_title("Дополнительная папка проектов")
+                .set_directory(Path::new(&start))
+                .pick_folder()
+            {
+                let s = p.to_string_lossy().to_string();
+                if s != self.draft.projects_dir && !self.draft.extra_dirs.contains(&s) {
+                    self.draft.extra_dirs.push(s);
+                }
             }
             self.settings_open = true;
         }
@@ -776,6 +847,7 @@ impl App {
         }
         if save {
             let old_dir = self.cfg.projects_dir.clone();
+            let old_extra = self.cfg.extra_dirs.clone();
             let old_token = self.cfg.token.clone();
             self.cfg = self.draft.clone();
             self.cfg.save();
@@ -785,6 +857,8 @@ impl App {
             if old_dir != self.cfg.projects_dir {
                 self.projects.retain(|p| p.path.is_none());
                 self.branches.clear();
+                self.start_scan();
+            } else if old_extra != self.cfg.extra_dirs {
                 self.start_scan();
             } else if old_token != self.cfg.token {
                 self.start_sync();

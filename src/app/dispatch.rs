@@ -758,6 +758,9 @@ impl App {
                     self.pruning_stores = false;
                     self.measure_caches();
                 }
+                Msg::ScanCollisions(list) => {
+                    self.scan_collisions = list;
+                }
                 Msg::ContentSearchDone { query, hits } => {
                     self.content_busy = false;
                     if query == self.content_query.trim() {

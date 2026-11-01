@@ -128,6 +128,10 @@ pub struct Config {
     /// normalized lowercase, sorted, deduplicated (see add_tag).
     #[serde(default)]
     pub tags: std::collections::BTreeMap<String, Vec<String>>,
+    /// Additional folders scanned for projects besides the primary
+    /// projects_dir (clones still land in the primary folder).
+    #[serde(default)]
+    pub extra_dirs: Vec<String>,
     /// Machine-local run overrides per repository base (command,
     /// port, env) — win over hub.json, never touch the repo.
     #[serde(default)]
@@ -196,6 +200,7 @@ impl Default for Config {
             notes: Default::default(),
             statuses: Default::default(),
             tags: Default::default(),
+            extra_dirs: Vec::new(),
             overrides: Default::default(),
             scenes: Default::default(),
             view_list: false,
@@ -252,6 +257,23 @@ impl Config {
 
     pub fn projects_path(&self) -> PathBuf {
         PathBuf::from(&self.projects_dir)
+    }
+
+    /// All scan roots: the primary projects folder first, then the
+    /// extra folders (trimmed, non-empty, de-duplicated).
+    pub fn projects_paths(&self) -> Vec<PathBuf> {
+        let mut out = vec![self.projects_path()];
+        for d in &self.extra_dirs {
+            let d = d.trim();
+            if d.is_empty() {
+                continue;
+            }
+            let p = PathBuf::from(d);
+            if !out.contains(&p) {
+                out.push(p);
+            }
+        }
+        out
     }
 }
 
@@ -560,6 +582,28 @@ mod store_tests {
         assert!(parse_env_lines("NOPE").is_err());
         assert!(parse_env_lines("=v").is_err());
         assert!(parse_env_lines("").unwrap().is_empty());
+    }
+
+    #[test]
+    fn projects_paths_primary_first_dedup() {
+        let mut cfg = Config::default();
+        cfg.projects_dir = "/data/main".into();
+        cfg.extra_dirs = vec![
+            "/data/extra".into(),
+            "/data/main".into(),
+            "  ".into(),
+            "/data/extra".into(),
+            " /data/third ".into(),
+        ];
+        let paths = cfg.projects_paths();
+        assert_eq!(
+            paths,
+            [
+                PathBuf::from("/data/main"),
+                PathBuf::from("/data/extra"),
+                PathBuf::from("/data/third")
+            ]
+        );
     }
 
     #[test]
