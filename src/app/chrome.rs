@@ -44,6 +44,13 @@ impl App {
                 {
                     self.search.clear();
                 }
+                if ui
+                    .button(RichText::new("По содержимому").size(11.5))
+                    .on_hover_text("Полнотекстовый поиск по файлам локальных копий")
+                    .clicked()
+                {
+                    self.content_open = true;
+                }
                 ui.add_space(8.0);
                 let fcounts = self.filter_counts();
                 for (i, (f, label)) in FILTERS.iter().enumerate() {

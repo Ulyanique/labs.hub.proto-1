@@ -127,4 +127,9 @@ pub enum Msg {
     Dropped(usize),
     /// Store prune worker finished (re-enable the button, refresh sizes).
     StorePruneDone,
+    /// Full-text content search finished (flat hits: (id, hit)).
+    ContentSearchDone {
+        query: String,
+        hits: Vec<(String, crate::util::FileHit)>,
+    },
 }

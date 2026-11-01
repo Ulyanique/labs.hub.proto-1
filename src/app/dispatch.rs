@@ -737,6 +737,13 @@ impl App {
                     self.pruning_stores = false;
                     self.measure_caches();
                 }
+                Msg::ContentSearchDone { query, hits } => {
+                    self.content_busy = false;
+                    if query == self.content_query.trim() {
+                        self.content_hits = hits;
+                        self.content_done_query = query;
+                    }
+                }
                 Msg::Dropped(n) => {
                     if n > 0 {
                         self.toast(format!("Добавлено проектов из перетаскивания: {n}"));

@@ -250,6 +250,17 @@ pub struct App {
     override_edit: Option<(String, OverrideDraft)>,
     /// Project-page "new scene" name input.
     scene_draft: String,
+    /// Command palette (Ctrl+K) state.
+    palette_open: bool,
+    palette_query: String,
+    palette_sel: usize,
+    /// Full-text content search window state.
+    content_open: bool,
+    content_query: String,
+    content_busy: bool,
+    content_hits: Vec<(String, crate::util::FileHit)>,
+    /// Query the current hits belong to (stale results dropped).
+    content_done_query: String,
     /// Active gallery tag filter.
     tag_filter: Option<String>,
     /// Project-page tag input draft: (repo base it belongs to, text).
@@ -420,6 +431,14 @@ impl App {
             tag_draft: (String::new(), String::new()),
             override_edit: None,
             scene_draft: String::new(),
+            palette_open: false,
+            palette_query: String::new(),
+            palette_sel: 0,
+            content_open: false,
+            content_query: String::new(),
+            content_busy: false,
+            content_hits: Vec::new(),
+            content_done_query: String::new(),
             tag_filter: None,
             tag_draft: (String::new(), String::new()),
             auto_cleaned: false,
@@ -773,6 +792,15 @@ impl eframe::App for App {
         }
         self.maybe_begin_update();
         self.tick_restarts(ctx);
+        // Ctrl+K / Cmd+K toggles the command palette.
+        if ctx.input(|i| (i.modifiers.ctrl || i.modifiers.command) && i.key_pressed(egui::Key::K)) {
+            self.palette_open = !self.palette_open;
+            if self.palette_open {
+                self.palette_query.clear();
+                self.palette_sel = 0;
+                ctx.memory_mut(|m| m.request_focus(egui::Id::new("palette_search")));
+            }
+        }
         // Ctrl+F / Cmd+F jumps into the gallery search.
         if ctx.input(|i| (i.modifiers.ctrl || i.modifiers.command) && i.key_pressed(egui::Key::F)) {
             ctx.memory_mut(|m| m.request_focus(egui::Id::new("hub_search")));
@@ -828,6 +856,8 @@ impl eframe::App for App {
         self.servers_window(ctx, &mut actions);
         self.note_window(ctx);
         self.override_window(ctx);
+        self.content_search_window(ctx);
+        self.palette_window(ctx);
         self.readme_window(ctx);
         self.welcome_window(ctx);
         self.draw_toasts(ctx);

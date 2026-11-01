@@ -326,6 +326,337 @@ impl App {
         }
     }
 
+    /// Full-text search across the files of local copies: query in,
+    /// grouped file hits out; a group header click opens the project.
+    pub(crate) fn content_search_window(&mut self, ctx: &egui::Context) {
+        if !self.content_open {
+            return;
+        }
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.content_open = false;
+            return;
+        }
+        ctx.memory_mut(|m| {
+            let id = egui::Id::new("content_search");
+            if m.focused() != Some(id) {
+                m.request_focus(id);
+            }
+        });
+        let mut run = false;
+        let mut close = false;
+        let mut open_base: Option<String> = None;
+        let screen = ctx.screen_rect();
+        ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Middle,
+            egui::Id::new("content_dim"),
+        ))
+        .rect_filled(
+            screen,
+            Rounding::same(0.0),
+            Color32::from_rgba_unmultiplied(0, 0, 0, 130),
+        );
+        egui::Area::new(egui::Id::new("content_search"))
+            .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+            .order(egui::Order::Foreground)
+            .show(ctx, |ui| {
+                egui::Frame::window(&ctx.style()).show(ui, |ui| {
+                    ui.set_min_width(dialog_w(ctx, 640.0));
+                    ui.set_max_width(dialog_w(ctx, 640.0));
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new("Поиск по содержимому файлов")
+                                .size(14.0)
+                                .strong()
+                                .color(C_TEXT),
+                        );
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.button("×").clicked() {
+                                close = true;
+                            }
+                        });
+                    });
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        let resp = ui.add(
+                            egui::TextEdit::singleline(&mut self.content_query)
+                                .id(egui::Id::new("content_search"))
+                                .hint_text("Текст в файлах локальных копий…")
+                                .desired_width(420.0),
+                        );
+                        if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                            run = true;
+                        }
+                        if ui
+                            .add_enabled(
+                                !self.content_busy,
+                                egui::Button::new(if self.content_busy {
+                                    "Ищу…"
+                                } else {
+                                    "Найти"
+                                }),
+                            )
+                            .clicked()
+                        {
+                            run = true;
+                        }
+                    });
+                    ui.add_space(4.0);
+                    if self.content_busy {
+                        ui.label(RichText::new("Ищу…").size(11.5).color(C_DIM));
+                    } else if !self.content_done_query.is_empty() {
+                        ui.label(
+                            RichText::new(format!(
+                                "По запросу «{}»: {} попаданий",
+                                self.content_done_query,
+                                self.content_hits.len()
+                            ))
+                            .size(11.5)
+                            .color(C_DIM),
+                        );
+                    }
+                    ui.add_space(4.0);
+                    egui::ScrollArea::vertical()
+                        .max_height(dialog_scroll_h(ctx, 420.0))
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            let mut last_id: Option<&str> = None;
+                            for (id, hit) in &self.content_hits {
+                                if last_id != Some(id.as_str()) {
+                                    last_id = Some(id.as_str());
+                                    let (name, base) = match self.project(id) {
+                                        Some(pr) => (pr.name.clone(), base_of_project(pr)),
+                                        None => (id.clone(), id.clone()),
+                                    };
+                                    if ui
+                                        .button(
+                                            RichText::new(name).size(12.0).strong().color(C_TEXT),
+                                        )
+                                        .on_hover_text("Открыть проект")
+                                        .clicked()
+                                    {
+                                        open_base = Some(base);
+                                    }
+                                }
+                                ui.label(
+                                    RichText::new(format!(
+                                        "{}:{}  {}",
+                                        hit.file, hit.line, hit.text
+                                    ))
+                                    .monospace()
+                                    .size(11.0)
+                                    .color(C_DIM),
+                                );
+                            }
+                            if !self.content_busy
+                                && !self.content_done_query.is_empty()
+                                && self.content_hits.is_empty()
+                            {
+                                ui.label(
+                                    RichText::new("Ничего не найдено").size(12.0).color(C_DIM),
+                                );
+                            }
+                        });
+                });
+            });
+        if close {
+            self.content_open = false;
+            return;
+        }
+        if let Some(base) = open_base {
+            self.content_open = false;
+            self.execute(Action::EnterProject(base));
+            return;
+        }
+        if run {
+            let q = self.content_query.trim().to_string();
+            if !q.is_empty() && !self.content_busy {
+                let roots: Vec<(String, PathBuf)> = self
+                    .projects
+                    .iter()
+                    .filter(|p| p.is_local())
+                    .filter_map(|p| p.path.clone().map(|path| (p.id.clone(), path)))
+                    .collect();
+                self.content_busy = true;
+                self.spawn(move |tx, ctx| {
+                    let hits = crate::util::search_in_files(&roots, &q, 5, 200);
+                    send(&tx, &ctx, Msg::ContentSearchDone { query: q, hits });
+                });
+            }
+        }
+    }
+
+    /// Command palette (Ctrl+K): jump to a project or fire a global
+    /// action by typing. Enter/click runs, arrows move, Esc closes.
+    pub(crate) fn palette_window(&mut self, ctx: &egui::Context) {
+        if !self.palette_open {
+            return;
+        }
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.palette_open = false;
+            return;
+        }
+        enum Pick {
+            Project(String),
+            Sync,
+            StopAll,
+            Disk,
+            Servers,
+            WhatsNew,
+            Settings,
+            Content,
+        }
+        let q = self.palette_query.trim().to_lowercase();
+        let mut items: Vec<(String, Pick)> = Vec::new();
+        let act = |label: &str| q.is_empty() || label.to_lowercase().contains(&q);
+        if act("синхронизировать сейчас") {
+            items.push(("Синхронизировать сейчас".to_string(), Pick::Sync));
+        }
+        if !self.running.is_empty() && act("остановить все серверы") {
+            items.push(("Остановить все серверы".to_string(), Pick::StopAll));
+        }
+        if act("диск") {
+            items.push(("Диск: размеры и очистка".to_string(), Pick::Disk));
+        }
+        if act("серверы") {
+            items.push(("Серверы: обзор запущенных".to_string(), Pick::Servers));
+        }
+        if act("что нового") {
+            items.push(("Что нового".to_string(), Pick::WhatsNew));
+        }
+        if act("поиск по содержимому") {
+            items.push(("Поиск по содержимому файлов…".to_string(), Pick::Content));
+        }
+        if act("настройки") {
+            items.push(("Настройки…".to_string(), Pick::Settings));
+        }
+        // Projects: fuzzy by base; empty query = most recently run first.
+        let running_bases: std::collections::HashSet<String> = self
+            .running
+            .keys()
+            .filter_map(|id| self.project(id).map(base_of_project))
+            .collect();
+        let mut recent: std::collections::HashMap<String, i64> = std::collections::HashMap::new();
+        for pr in &self.projects {
+            if let Some(ts) = self.cfg.recent_runs.get(&pr.id) {
+                let e = recent.entry(base_of_project(pr)).or_insert(0);
+                *e = (*e).max(*ts);
+            }
+        }
+        let mut scored: Vec<(i64, String, usize)> = Vec::new();
+        for (base, _rep, copies) in self.repo_groups() {
+            if self.cfg.hidden.contains(&base) {
+                continue;
+            }
+            let s = if q.is_empty() {
+                Some(recent.get(&base).copied().unwrap_or(0))
+            } else {
+                crate::util::fuzzy_score(&q, &base)
+            };
+            if let Some(s) = s {
+                scored.push((s, base, copies));
+            }
+        }
+        scored.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+        for (_, base, copies) in scored.into_iter().take(12) {
+            let mut label = base.clone();
+            if running_bases.contains(&base) {
+                label.push_str("  ●");
+            }
+            if copies > 0 {
+                label.push_str(&format!("  · копий: {copies}"));
+            } else {
+                label.push_str("  · облако");
+            }
+            items.push((label, Pick::Project(base)));
+        }
+        if self.palette_sel >= items.len() {
+            self.palette_sel = items.len().saturating_sub(1);
+        }
+        let (mut up, mut down, mut enter) = (false, false, false);
+        ctx.input(|i| {
+            up = i.key_pressed(egui::Key::ArrowUp);
+            down = i.key_pressed(egui::Key::ArrowDown);
+            enter = i.key_pressed(egui::Key::Enter);
+        });
+        if down && self.palette_sel + 1 < items.len() {
+            self.palette_sel += 1;
+        }
+        if up && self.palette_sel > 0 {
+            self.palette_sel -= 1;
+        }
+        let screen = ctx.screen_rect();
+        ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Middle,
+            egui::Id::new("palette_dim"),
+        ))
+        .rect_filled(
+            screen,
+            Rounding::same(0.0),
+            Color32::from_rgba_unmultiplied(0, 0, 0, 130),
+        );
+        egui::Area::new(egui::Id::new("palette"))
+            .anchor(Align2::CENTER_TOP, Vec2::new(0.0, 90.0))
+            .order(egui::Order::Foreground)
+            .show(ctx, |ui| {
+                egui::Frame::window(&ctx.style()).show(ui, |ui| {
+                    ui.set_min_width(dialog_w(ctx, 560.0));
+                    ui.set_max_width(dialog_w(ctx, 560.0));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.palette_query)
+                            .id(egui::Id::new("palette_search"))
+                            .hint_text("Проект или действие…")
+                            .desired_width(f32::INFINITY),
+                    );
+                    ui.add_space(6.0);
+                    if items.is_empty() {
+                        ui.label(RichText::new("Ничего не находится").size(12.0).color(C_DIM));
+                    }
+                    for (i, (label, _)) in items.iter().enumerate() {
+                        if ui
+                            .selectable_label(
+                                i == self.palette_sel,
+                                RichText::new(label).size(12.5),
+                            )
+                            .clicked()
+                        {
+                            self.palette_sel = i;
+                            enter = true;
+                        }
+                    }
+                });
+            });
+        let chosen = if enter {
+            items.into_iter().nth(self.palette_sel).map(|(_, p)| p)
+        } else {
+            None
+        };
+        if let Some(pick) = chosen {
+            self.palette_open = false;
+            self.palette_query.clear();
+            self.palette_sel = 0;
+            match pick {
+                Pick::Project(base) => self.execute(Action::EnterProject(base)),
+                Pick::Sync => self.start_sync(),
+                Pick::StopAll => {
+                    let ids: Vec<String> = self.running.keys().cloned().collect();
+                    let n = ids.len();
+                    for id in ids {
+                        self.do_stop(&id);
+                    }
+                    self.toast(format!("Остановлено серверов: {n}"));
+                }
+                Pick::Disk => self.disk_open = true,
+                Pick::Servers => self.servers_open = true,
+                Pick::WhatsNew => self.whatsnew_open = true,
+                Pick::Settings => {
+                    self.draft = self.cfg.clone();
+                    self.settings_open = true;
+                }
+                Pick::Content => self.content_open = true,
+            }
+        }
+    }
+
     /// Local run-override editor: machine-local run/install/port/env
     /// for one repository, stored in the hub config (never in the repo).
     pub(crate) fn override_window(&mut self, ctx: &egui::Context) {

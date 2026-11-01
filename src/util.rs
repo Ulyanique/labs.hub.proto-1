@@ -806,6 +806,105 @@ pub fn orphaned_subdirs(
     out
 }
 
+/// One full-text search hit inside a project copy.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FileHit {
+    /// Path relative to the project root.
+    pub file: String,
+    pub line: u32,
+    pub text: String,
+}
+
+/// Case-insensitive substring search across the text files of the
+/// given roots ((id, dir) pairs). Skips heavy/generated directories
+/// and binary or oversized (>512 KiB) files. Hits are grouped by
+/// root order, at most `per_root` per root and `total_cap` overall.
+pub fn search_in_files(
+    roots: &[(String, std::path::PathBuf)],
+    query: &str,
+    per_root: usize,
+    total_cap: usize,
+) -> Vec<(String, FileHit)> {
+    let q = query.to_lowercase();
+    if q.trim().is_empty() {
+        return Vec::new();
+    }
+    const SKIP: &[&str] = &[
+        ".git",
+        "node_modules",
+        "target",
+        ".venv",
+        "dist",
+        "build",
+        ".next",
+        ".svelte-kit",
+        "__pycache__",
+    ];
+    let mut out: Vec<(String, FileHit)> = Vec::new();
+    for (id, root) in roots {
+        if out.len() >= total_cap {
+            break;
+        }
+        let mut mine = 0usize;
+        let mut stack = vec![root.clone()];
+        while let Some(dir) = stack.pop() {
+            if mine >= per_root || out.len() >= total_cap {
+                break;
+            }
+            let Ok(rd) = std::fs::read_dir(&dir) else {
+                continue;
+            };
+            for entry in rd.flatten() {
+                if mine >= per_root || out.len() >= total_cap {
+                    break;
+                }
+                let path = entry.path();
+                let Ok(ft) = entry.file_type() else { continue };
+                if ft.is_dir() {
+                    let name = entry.file_name().to_string_lossy().to_string();
+                    if !SKIP.contains(&name.as_str()) {
+                        stack.push(path);
+                    }
+                } else if ft.is_file() {
+                    let Ok(meta) = entry.metadata() else { continue };
+                    if meta.len() > 512 * 1024 {
+                        continue;
+                    }
+                    let Ok(bytes) = std::fs::read(&path) else {
+                        continue;
+                    };
+                    if bytes.iter().take(8192).any(|b| *b == 0) {
+                        continue;
+                    }
+                    let text = String::from_utf8_lossy(&bytes);
+                    for (i, line) in text.lines().enumerate() {
+                        if line.to_lowercase().contains(&q) {
+                            let shown: String = line.trim().chars().take(200).collect();
+                            out.push((
+                                id.clone(),
+                                FileHit {
+                                    file: path
+                                        .strip_prefix(root)
+                                        .unwrap_or(&path)
+                                        .to_string_lossy()
+                                        .to_string(),
+                                    line: (i + 1) as u32,
+                                    text: shown,
+                                },
+                            ));
+                            mine += 1;
+                            if mine >= per_root || out.len() >= total_cap {
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod copy_tests {
     use super::*;
@@ -840,6 +939,39 @@ mod copy_tests {
         assert_eq!(orphans, vec![base.join("gone-b")]);
         // Missing root -> empty, no panic.
         assert!(orphaned_subdirs(&base.join("nope"), &live).is_empty());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn search_in_files_finds_and_skips() {
+        let base = std::env::temp_dir().join(format!("labshub-search-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let a = base.join("a");
+        let b = base.join("b");
+        std::fs::create_dir_all(a.join("src")).unwrap();
+        std::fs::create_dir_all(a.join("node_modules")).unwrap();
+        std::fs::create_dir_all(&b).unwrap();
+        std::fs::write(a.join("src/main.rs"), "fn main() {}\n// Hello World\n").unwrap();
+        std::fs::write(a.join("node_modules/x.js"), "hello\n").unwrap();
+        std::fs::write(a.join("bin.dat"), b"he\0llo").unwrap();
+        std::fs::write(b.join("readme.md"), "say hello\n").unwrap();
+        let roots = vec![("a".to_string(), a.clone()), ("b".to_string(), b.clone())];
+        let hits = search_in_files(&roots, "hello", 5, 200);
+        let files: Vec<(String, String)> = hits
+            .iter()
+            .map(|(id, h)| (id.clone(), h.file.replace('\\', "/")))
+            .collect();
+        assert_eq!(
+            files,
+            [
+                ("a".to_string(), "src/main.rs".to_string()),
+                ("b".to_string(), "readme.md".to_string())
+            ]
+        );
+        assert_eq!(hits[0].1.line, 2);
+        // Caps and empty query behave.
+        assert!(search_in_files(&roots, "hello", 0, 200).is_empty());
+        assert!(search_in_files(&roots, "  ", 5, 200).is_empty());
         let _ = std::fs::remove_dir_all(&base);
     }
 }
