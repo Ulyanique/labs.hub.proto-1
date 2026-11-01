@@ -371,6 +371,12 @@ impl App {
                         let pid = p.id.clone();
                         let pname = p.name.clone();
                         self.upsert(p);
+                        if !ctx.input(|i| i.focused) {
+                            crate::tray::os_notify(
+                                "Labs Hub",
+                                &format!("Репозиторий скачан: {pname}"),
+                            );
+                        }
                         self.preview_tried.remove(&pid);
                         self.do_measure_size(&pid);
                         let then_run =
@@ -452,6 +458,16 @@ impl App {
                     Ok(()) => {
                         self.install_pnpm.remove(&id);
                         self.installed_once.insert(id.clone());
+                        if !ctx.input(|i| i.focused) {
+                            let name = self
+                                .project(&id)
+                                .map(|p| p.name.clone())
+                                .unwrap_or_else(|| id.clone());
+                            crate::tray::os_notify(
+                                "Labs Hub",
+                                &format!("Зависимости установлены: {name}"),
+                            );
+                        }
                         self.failed_runs.remove(&id);
                         self.clear_deps_stale(&id);
                         self.set_state(&id, State::Idle);
@@ -732,7 +748,12 @@ impl App {
                     self.diag = Some(tools);
                     self.diag_busy = false;
                 }
-                Msg::Toast(t) => self.toast(t),
+                Msg::Toast(t) => {
+                    if !ctx.input(|i| i.focused) {
+                        crate::tray::os_notify("Labs Hub", &t);
+                    }
+                    self.toast(t);
+                }
                 Msg::StorePruneDone => {
                     self.pruning_stores = false;
                     self.measure_caches();
