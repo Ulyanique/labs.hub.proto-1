@@ -135,9 +135,11 @@ pub enum Msg {
     /// Folder-name collisions from the latest scan:
     /// (folder, root that won, root that was skipped).
     ScanCollisions(Vec<(String, String, String)>),
-    /// Full-text content search finished (flat hits: (id, hit)).
+    /// Full-text content search finished (flat hits: (id, hit);
+    /// name_hits: (id, relative path) filename matches).
     ContentSearchDone {
         query: String,
         hits: Vec<(String, crate::util::FileHit)>,
+        name_hits: Vec<(String, String)>,
     },
 }

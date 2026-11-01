@@ -273,6 +273,12 @@ pub struct App {
     content_hits: Vec<(String, crate::util::FileHit)>,
     /// Query the current hits belong to (stale results dropped).
     content_done_query: String,
+    /// Filename-search hits of the last content search: (id, rel path).
+    content_name_hits: Vec<(String, String)>,
+    /// "Find in log" filter text of the log panel.
+    log_find: String,
+    /// New filter-preset name being typed in the top bar.
+    preset_draft: Option<String>,
     /// Folder-name collisions from the latest scan:
     /// (folder, root that won, root that was skipped).
     scan_collisions: Vec<(String, String, String)>,
@@ -461,6 +467,9 @@ impl App {
             content_busy: false,
             content_hits: Vec::new(),
             content_done_query: String::new(),
+            content_name_hits: Vec::new(),
+            log_find: String::new(),
+            preset_draft: None,
             scan_collisions: Vec::new(),
             tray: None,
             tray_tried: false,

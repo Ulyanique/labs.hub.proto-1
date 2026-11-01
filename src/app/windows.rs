@@ -406,9 +406,10 @@ impl App {
                     } else if !self.content_done_query.is_empty() {
                         ui.label(
                             RichText::new(format!(
-                                "По запросу «{}»: {} попаданий",
+                                "По запросу «{}»: {} в содержимом, {} в именах файлов",
                                 self.content_done_query,
-                                self.content_hits.len()
+                                self.content_hits.len(),
+                                self.content_name_hits.len()
                             ))
                             .size(11.5)
                             .color(C_DIM),
@@ -419,6 +420,54 @@ impl App {
                         .max_height(dialog_scroll_h(ctx, 420.0))
                         .auto_shrink([false, false])
                         .show(ui, |ui| {
+                            // Filename matches first: exact navigation.
+                            let q_low = self.content_done_query.to_lowercase();
+                            if !self.content_name_hits.is_empty() {
+                                ui.label(
+                                    RichText::new("ИМЕНА ФАЙЛОВ")
+                                        .size(9.5)
+                                        .strong()
+                                        .color(C_DIM),
+                                );
+                                for (nth, (id, rel)) in self.content_name_hits.iter().enumerate() {
+                                    if nth >= 50 {
+                                        ui.label(
+                                            RichText::new(format!(
+                                                "…и ещё {}",
+                                                self.content_name_hits.len() - 50
+                                            ))
+                                            .size(11.0)
+                                            .color(C_DIM),
+                                        );
+                                        break;
+                                    }
+                                    let (name, base) = match self.project(id) {
+                                        Some(pr) => (pr.name.clone(), base_of_project(pr)),
+                                        None => (id.clone(), id.clone()),
+                                    };
+                                    let mut job = hit_job("", rel, &q_low, false);
+                                    job.append(
+                                        &format!("  · {name}"),
+                                        0.0,
+                                        egui::TextFormat {
+                                            font_id: FontId::monospace(11.0),
+                                            color: C_DIM,
+                                            ..Default::default()
+                                        },
+                                    );
+                                    if ui
+                                        .add(egui::Label::new(job).sense(egui::Sense::click()))
+                                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                        .clicked()
+                                    {
+                                        open_base = Some(base);
+                                    }
+                                }
+                                ui.add_space(6.0);
+                                ui.label(
+                                    RichText::new("СОДЕРЖИМОЕ").size(9.5).strong().color(C_DIM),
+                                );
+                            }
                             let mut last_id: Option<&str> = None;
                             for (id, hit) in &self.content_hits {
                                 if last_id != Some(id.as_str()) {
@@ -437,19 +486,17 @@ impl App {
                                         open_base = Some(base);
                                     }
                                 }
-                                ui.label(
-                                    RichText::new(format!(
-                                        "{}:{}  {}",
-                                        hit.file, hit.line, hit.text
-                                    ))
-                                    .monospace()
-                                    .size(11.0)
-                                    .color(C_DIM),
-                                );
+                                ui.add(egui::Label::new(hit_job(
+                                    &format!("{}:{}  ", hit.file, hit.line),
+                                    &hit.text,
+                                    &q_low,
+                                    true,
+                                )));
                             }
                             if !self.content_busy
                                 && !self.content_done_query.is_empty()
                                 && self.content_hits.is_empty()
+                                && self.content_name_hits.is_empty()
                             {
                                 ui.label(
                                     RichText::new("Ничего не найдено").size(12.0).color(C_DIM),
@@ -479,7 +526,16 @@ impl App {
                 self.content_busy = true;
                 self.spawn(move |tx, ctx| {
                     let hits = crate::util::search_in_files(&roots, &q, 5, 200);
-                    send(&tx, &ctx, Msg::ContentSearchDone { query: q, hits });
+                    let name_hits = crate::util::search_filenames(&roots, &q, 10, 100);
+                    send(
+                        &tx,
+                        &ctx,
+                        Msg::ContentSearchDone {
+                            query: q,
+                            hits,
+                            name_hits,
+                        },
+                    );
                 });
             }
         }
@@ -1245,4 +1301,95 @@ impl App {
             self.confirm_delete = None;
         }
     }
+}
+
+/// One result line as a text job: dim prefix, then the text with
+/// case-insensitive query matches tinted blue. Match offsets come
+/// from the lowercased copy, so segments are only used when they
+/// land on char boundaries of the original (else: plain line).
+fn hit_job(prefix: &str, text: &str, q_low: &str, dim_text: bool) -> egui::text::LayoutJob {
+    let font = FontId::monospace(11.0);
+    let mut job = egui::text::LayoutJob::default();
+    if !prefix.is_empty() {
+        job.append(
+            prefix,
+            0.0,
+            egui::TextFormat {
+                font_id: font.clone(),
+                color: C_DIM,
+                ..Default::default()
+            },
+        );
+    }
+    let base = if dim_text {
+        C_DIM
+    } else {
+        Color32::from_rgb(190, 195, 205)
+    };
+    let plain = |job: &mut egui::text::LayoutJob| {
+        job.append(
+            text,
+            0.0,
+            egui::TextFormat {
+                font_id: font.clone(),
+                color: base,
+                ..Default::default()
+            },
+        );
+    };
+    if q_low.is_empty() {
+        plain(&mut job);
+        return job;
+    }
+    let lower = text.to_lowercase();
+    let mut marks: Vec<(usize, usize)> = Vec::new();
+    let mut from = 0usize;
+    while let Some(pos) = lower[from..].find(q_low) {
+        let start = from + pos;
+        marks.push((start, start + q_low.len()));
+        from = start + q_low.len();
+    }
+    if marks
+        .iter()
+        .any(|(s, e)| !text.is_char_boundary(*s) || !text.is_char_boundary(*e))
+    {
+        plain(&mut job);
+        return job;
+    }
+    let mut i = 0usize;
+    for (s, e) in marks {
+        if s > i {
+            job.append(
+                &text[i..s],
+                0.0,
+                egui::TextFormat {
+                    font_id: font.clone(),
+                    color: base,
+                    ..Default::default()
+                },
+            );
+        }
+        job.append(
+            &text[s..e],
+            0.0,
+            egui::TextFormat {
+                font_id: font.clone(),
+                color: C_BLUE,
+                ..Default::default()
+            },
+        );
+        i = e;
+    }
+    if i < text.len() {
+        job.append(
+            &text[i..],
+            0.0,
+            egui::TextFormat {
+                font_id: font,
+                color: base,
+                ..Default::default()
+            },
+        );
+    }
+    job
 }

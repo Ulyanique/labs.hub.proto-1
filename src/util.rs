@@ -806,6 +806,19 @@ pub fn orphaned_subdirs(
     out
 }
 
+/// Directories never descended into by the file searches below.
+const SEARCH_SKIP_DIRS: &[&str] = &[
+    ".git",
+    "node_modules",
+    "target",
+    ".venv",
+    "dist",
+    "build",
+    ".next",
+    ".svelte-kit",
+    "__pycache__",
+];
+
 /// One full-text search hit inside a project copy.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FileHit {
@@ -829,17 +842,6 @@ pub fn search_in_files(
     if q.trim().is_empty() {
         return Vec::new();
     }
-    const SKIP: &[&str] = &[
-        ".git",
-        "node_modules",
-        "target",
-        ".venv",
-        "dist",
-        "build",
-        ".next",
-        ".svelte-kit",
-        "__pycache__",
-    ];
     let mut out: Vec<(String, FileHit)> = Vec::new();
     for (id, root) in roots {
         if out.len() >= total_cap {
@@ -862,7 +864,7 @@ pub fn search_in_files(
                 let Ok(ft) = entry.file_type() else { continue };
                 if ft.is_dir() {
                     let name = entry.file_name().to_string_lossy().to_string();
-                    if !SKIP.contains(&name.as_str()) {
+                    if !SEARCH_SKIP_DIRS.contains(&name.as_str()) {
                         stack.push(path);
                     }
                 } else if ft.is_file() {
@@ -970,6 +972,62 @@ pub fn open_terminal_at(path: &std::path::Path) -> Result<(), String> {
     Err("неподдерживаемая платформа".to_string())
 }
 
+/// Case-insensitive substring search over relative file paths of
+/// the given roots (same skip list as the content search). Hits
+/// are grouped by root order, at most `per_root` per root and
+/// `total_cap` overall. Returns (root id, relative path) pairs.
+pub fn search_filenames(
+    roots: &[(String, std::path::PathBuf)],
+    query: &str,
+    per_root: usize,
+    total_cap: usize,
+) -> Vec<(String, String)> {
+    let q = query.to_lowercase();
+    if q.trim().is_empty() {
+        return Vec::new();
+    }
+    let mut out: Vec<(String, String)> = Vec::new();
+    for (id, root) in roots {
+        if out.len() >= total_cap {
+            break;
+        }
+        let mut mine = 0usize;
+        let mut stack = vec![root.clone()];
+        while let Some(dir) = stack.pop() {
+            if mine >= per_root || out.len() >= total_cap {
+                break;
+            }
+            let Ok(rd) = std::fs::read_dir(&dir) else {
+                continue;
+            };
+            for entry in rd.flatten() {
+                if mine >= per_root || out.len() >= total_cap {
+                    break;
+                }
+                let path = entry.path();
+                let Ok(ft) = entry.file_type() else { continue };
+                if ft.is_dir() {
+                    let name = entry.file_name().to_string_lossy().to_string();
+                    if !SEARCH_SKIP_DIRS.contains(&name.as_str()) {
+                        stack.push(path);
+                    }
+                } else if ft.is_file() {
+                    let rel = path
+                        .strip_prefix(root)
+                        .unwrap_or(&path)
+                        .to_string_lossy()
+                        .to_string();
+                    if rel.to_lowercase().contains(&q) {
+                        out.push((id.clone(), rel));
+                        mine += 1;
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod copy_tests {
     use super::*;
@@ -1049,5 +1107,29 @@ mod copy_tests {
         assert_eq!(c2.iter().filter(|t| *t == "xterm").count(), 1);
         assert_eq!(terminal_candidates(None)[0], "xterm");
         assert_eq!(terminal_candidates(Some("  "))[0], "xterm");
+    }
+
+    #[test]
+    fn search_filenames_matches_paths_and_skips() {
+        let base = std::env::temp_dir().join(format!("labshub-names-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let a = base.join("a");
+        std::fs::create_dir_all(a.join("src")).unwrap();
+        std::fs::create_dir_all(a.join("node_modules")).unwrap();
+        std::fs::write(a.join("src/auth.rs"), "x").unwrap();
+        std::fs::write(a.join("src/main.rs"), "x").unwrap();
+        std::fs::write(a.join("node_modules/auth.js"), "x").unwrap();
+        let roots = vec![("a".to_string(), a.clone())];
+        let hits = search_filenames(&roots, "auth", 10, 100);
+        let files: Vec<(String, String)> = hits
+            .iter()
+            .map(|(id, f)| (id.clone(), f.replace('\\', "/")))
+            .collect();
+        assert_eq!(files, [("a".to_string(), "src/auth.rs".to_string())]);
+        // Path substrings match too; caps and blank queries behave.
+        assert_eq!(search_filenames(&roots, "src/ma", 10, 100).len(), 1);
+        assert!(search_filenames(&roots, "auth", 0, 100).is_empty());
+        assert!(search_filenames(&roots, " ", 10, 100).is_empty());
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

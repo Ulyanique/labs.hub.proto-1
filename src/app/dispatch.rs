@@ -790,10 +790,15 @@ impl App {
                 Msg::ScanCollisions(list) => {
                     self.scan_collisions = list;
                 }
-                Msg::ContentSearchDone { query, hits } => {
+                Msg::ContentSearchDone {
+                    query,
+                    hits,
+                    name_hits,
+                } => {
                     self.content_busy = false;
                     if query == self.content_query.trim() {
                         self.content_hits = hits;
+                        self.content_name_hits = name_hits;
                         self.content_done_query = query;
                     }
                 }

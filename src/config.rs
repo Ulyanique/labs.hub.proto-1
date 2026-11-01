@@ -150,6 +150,9 @@ pub struct Config {
     /// Scene to launch automatically once after hub start ("" = none).
     #[serde(default)]
     pub startup_scene: String,
+    /// Saved gallery filter presets ("smart collections").
+    #[serde(default)]
+    pub filter_presets: Vec<FilterPreset>,
     /// Gallery rendering: compact list rows instead of the card grid.
     #[serde(default)]
     pub view_list: bool,
@@ -218,6 +221,7 @@ impl Default for Config {
             filter_status: None,
             filter_tag: None,
             startup_scene: String::new(),
+            filter_presets: Vec::new(),
             view_list: false,
             run_after_install: false,
             window: None,
@@ -297,6 +301,19 @@ pub fn home_dir() -> PathBuf {
         .or_else(|| std::env::var_os("HOME"))
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("."))
+}
+
+/// A saved gallery filter combination ("smart collection"):
+/// stack kind label / triage status key / tag, all optional.
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub struct FilterPreset {
+    pub name: String,
+    #[serde(default)]
+    pub kind: Option<String>,
+    #[serde(default)]
+    pub status: Option<String>,
+    #[serde(default)]
+    pub tag: Option<String>,
 }
 
 /// Machine-local run overrides for one repository (Settings are
