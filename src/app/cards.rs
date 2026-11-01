@@ -53,6 +53,8 @@ pub(crate) struct CardInfo<'a> {
     pub(crate) time: f64,
     /// Preformatted user tags ("#ui #parser") for the sub-line.
     pub(crate) tag_line: Option<&'a str>,
+    /// Keyboard selection ring (arrows + Enter in the gallery).
+    pub(crate) selected: bool,
 }
 
 /// Card for a branch that has no local copy yet (project page).
@@ -206,6 +208,8 @@ pub(crate) struct RowInfo<'a> {
     pub(crate) missing_gh: bool,
     pub(crate) age: Option<&'a str>,
     pub(crate) size: Option<&'a str>,
+    /// Keyboard selection highlight (arrows + Enter in the gallery).
+    pub(crate) selected: bool,
 }
 
 pub(crate) fn row_paint(ui: &mut egui::Ui, p: &Project, info: RowInfo, actions: &mut Vec<Action>) {
@@ -217,6 +221,15 @@ pub(crate) fn row_paint(ui: &mut egui::Ui, p: &Project, info: RowInfo, actions: 
     let painter = ui.painter();
     if hovered {
         painter.rect_filled(rect, Rounding::ZERO, C_CARD_HOVER);
+    }
+    if info.selected {
+        // Keyboard selection: filled row + blue left edge.
+        painter.rect_filled(rect, Rounding::ZERO, C_CARD_HOVER);
+        painter.rect_filled(
+            Rect::from_min_max(rect.min, Pos2::new(rect.left() + 3.0, rect.bottom())),
+            Rounding::ZERO,
+            C_BLUE,
+        );
     }
     painter.line_segment(
         [
@@ -629,6 +642,10 @@ pub(crate) fn card_paint(
         Rounding::ZERO,
         Stroke::new(1.0, if hovered { C_BORDER_HOVER } else { C_BORDER }),
     );
+    if info.selected {
+        // Keyboard selection ring (arrows + Enter in the gallery).
+        painter.rect_stroke(rect, Rounding::ZERO, Stroke::new(2.0, C_BLUE));
+    }
 
     let pad = 13.0;
     let left = rect.left() + pad;

@@ -227,6 +227,32 @@ impl App {
                                 }
                             });
                         }
+                        ui.separator();
+                        ui.label(RichText::new("При старте хаба:").size(11.0).color(C_DIM));
+                        if ui
+                            .selectable_label(
+                                self.cfg.startup_scene.is_empty(),
+                                RichText::new("— ничего —").size(11.5),
+                            )
+                            .clicked()
+                        {
+                            self.cfg.startup_scene.clear();
+                            self.cfg.save();
+                            ui.close_menu();
+                        }
+                        for name in self.cfg.scenes.keys() {
+                            if ui
+                                .selectable_label(
+                                    self.cfg.startup_scene == *name,
+                                    RichText::new(name.as_str()).size(11.5),
+                                )
+                                .clicked()
+                            {
+                                self.cfg.startup_scene = name.clone();
+                                self.cfg.save();
+                                ui.close_menu();
+                            }
+                        }
                     });
                 }
                 if !self.cfg.statuses.is_empty() || self.status_filter.is_some() {

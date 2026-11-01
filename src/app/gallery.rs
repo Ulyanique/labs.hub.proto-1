@@ -116,6 +116,21 @@ impl App {
     }
 
     pub(crate) fn gallery(&mut self, ctx: &egui::Context, actions: &mut Vec<Action>) {
+        // Persist gallery filters when they change (the top-bar
+        // combos just mutate the fields; this sees every change).
+        {
+            let want_status: Option<String> = self.status_filter.map(|s| s.to_string());
+            let want_kind: Option<String> = self.kind_filter.map(|k| k.label().to_string());
+            if self.cfg.filter_status != want_status
+                || self.cfg.filter_kind != want_kind
+                || self.cfg.filter_tag != self.tag_filter
+            {
+                self.cfg.filter_status = want_status;
+                self.cfg.filter_kind = want_kind;
+                self.cfg.filter_tag = self.tag_filter.clone();
+                self.cfg.save();
+            }
+        }
         if self.open_repo.is_some() {
             self.repo_page(ctx, actions);
             return;
@@ -314,6 +329,49 @@ impl App {
         }
         self.visible_bases = visible.iter().map(|(b, _, _)| b.clone()).collect();
 
+        // Keyboard navigation: arrows move the selection ring,
+        // Enter opens the project. Skipped while typing anywhere.
+        if !ctx.egui_wants_keyboard_input() && !visible.is_empty() {
+            let cols = if self.cfg.view_list {
+                1
+            } else {
+                self.gallery_cols.max(1)
+            };
+            let cur = self
+                .gallery_sel
+                .as_ref()
+                .and_then(|sel| visible.iter().position(|(b, _, _)| b == sel));
+            let mut next: Option<usize> = None;
+            ctx.input(|i| {
+                let c = cur.unwrap_or(0);
+                if i.key_pressed(egui::Key::ArrowRight) {
+                    next = Some((c + 1).min(visible.len() - 1));
+                }
+                if i.key_pressed(egui::Key::ArrowLeft) {
+                    next = Some(c.saturating_sub(1));
+                }
+                if i.key_pressed(egui::Key::ArrowDown) {
+                    next = Some((c + cols).min(visible.len() - 1));
+                }
+                if i.key_pressed(egui::Key::ArrowUp) {
+                    next = Some(c.saturating_sub(cols));
+                }
+                if i.key_pressed(egui::Key::Enter) {
+                    if let Some(sel) = self.gallery_sel.clone() {
+                        actions.push(Action::EnterProject(sel));
+                    }
+                }
+            });
+            if let Some(n) = next {
+                self.gallery_sel = Some(visible[n].0.clone());
+                let stride = if self.cfg.view_list {
+                    38.0
+                } else {
+                    self.gallery_card_h
+                };
+                self.gallery_scroll = Some((n / cols) as f32 * stride);
+            }
+        }
         let (empty_title, empty_sub) = if self.projects.is_empty() {
             if self.cfg.token.is_empty() {
                 (
@@ -383,81 +441,90 @@ impl App {
                 // come from item_spacing, as show_rows expects.
                 if self.cfg.view_list {
                     ui.spacing_mut().item_spacing.y = 4.0;
-                    egui::ScrollArea::vertical()
-                        .auto_shrink([false, false])
-                        .show_rows(ui, 34.0, visible.len(), |ui, range| {
-                            for r in range {
-                                let (base, rep, copies) = &visible[r];
-                                self.row_ui(ui, *rep, base, *copies, actions);
-                            }
-                        });
+                    let mut area = egui::ScrollArea::vertical()
+                        .id_salt("gallery_scroll")
+                        .auto_shrink([false, false]);
+                    if let Some(off) = self.gallery_scroll.take() {
+                        area = area.vertical_scroll_offset(off);
+                    }
+                    area.show_rows(ui, 34.0, visible.len(), |ui, range| {
+                        for r in range {
+                            let (base, rep, copies) = &visible[r];
+                            self.row_ui(ui, *rep, base, *copies, actions);
+                        }
+                    });
                 } else {
                     let avail = ui.available_width() - 16.0;
                     let cols = (avail / 320.0).round().max(1.0) as usize;
+                    self.gallery_cols = cols;
                     let cell_w = avail / cols as f32;
                     // Preview band height follows the cell width so
                     // screenshots stay readable at any window size.
                     let card_h = (cell_w * 0.42).clamp(108.0, 172.0) + 180.0;
+                    self.gallery_card_h = card_h;
                     let rows = visible.len().div_ceil(cols);
                     ui.spacing_mut().item_spacing.y = 0.0;
-                    egui::ScrollArea::vertical()
-                        .auto_shrink([false, false])
-                        .show_rows(ui, card_h, rows, |ui, range| {
-                            for r in range {
-                                let start = r * cols;
-                                let end = ((r + 1) * cols).min(visible.len());
-                                let chunk = &visible[start..end];
-                                ui.horizontal(|ui| {
-                                    ui.spacing_mut().item_spacing.x = 0.0;
-                                    for (base, rep, copies) in chunk {
-                                        let is_variant = self.projects[*rep].variant_of.is_some();
-                                        let title =
-                                            if is_variant { Some(base.clone()) } else { None };
-                                        // Every repo card opens its branch
-                                        // page — downloading happens there,
-                                        // never straight from the gallery.
-                                        let enter = Some(base.clone());
-                                        let commit_ts = self
-                                            .projects
-                                            .iter()
-                                            .filter(|p| base_of_project(p) == *base)
-                                            .filter_map(|p| p.last_commit_ts)
-                                            .max();
-                                        self.card_ui(
-                                            ui,
-                                            *rep,
-                                            actions,
-                                            title,
-                                            enter,
-                                            *copies,
-                                            commit_ts,
-                                            false,
+                    let mut area = egui::ScrollArea::vertical()
+                        .id_salt("gallery_scroll")
+                        .auto_shrink([false, false]);
+                    if let Some(off) = self.gallery_scroll.take() {
+                        area = area.vertical_scroll_offset(off);
+                    }
+                    area.show_rows(ui, card_h, rows, |ui, range| {
+                        for r in range {
+                            let start = r * cols;
+                            let end = ((r + 1) * cols).min(visible.len());
+                            let chunk = &visible[start..end];
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 0.0;
+                                for (base, rep, copies) in chunk {
+                                    let is_variant = self.projects[*rep].variant_of.is_some();
+                                    let title = if is_variant { Some(base.clone()) } else { None };
+                                    // Every repo card opens its branch
+                                    // page — downloading happens there,
+                                    // never straight from the gallery.
+                                    let enter = Some(base.clone());
+                                    let commit_ts = self
+                                        .projects
+                                        .iter()
+                                        .filter(|p| base_of_project(p) == *base)
+                                        .filter_map(|p| p.last_commit_ts)
+                                        .max();
+                                    self.card_ui(
+                                        ui,
+                                        *rep,
+                                        actions,
+                                        title,
+                                        enter,
+                                        *copies,
+                                        commit_ts,
+                                        false,
+                                        {
+                                            let mut sum = 0u64;
+                                            let mut any = false;
+                                            for q in self
+                                                .projects
+                                                .iter()
+                                                .filter(|q| base_of_project(q) == *base)
                                             {
-                                                let mut sum = 0u64;
-                                                let mut any = false;
-                                                for q in self
-                                                    .projects
-                                                    .iter()
-                                                    .filter(|q| base_of_project(q) == *base)
-                                                {
-                                                    if let Some(b) = self.dir_sizes.get(&q.id) {
-                                                        sum += b;
-                                                        any = true;
-                                                    }
+                                                if let Some(b) = self.dir_sizes.get(&q.id) {
+                                                    sum += b;
+                                                    any = true;
                                                 }
-                                                if any {
-                                                    Some(sum)
-                                                } else {
-                                                    None
-                                                }
-                                            },
-                                            cell_w,
-                                            card_h,
-                                        );
-                                    }
-                                });
-                            }
-                        });
+                                            }
+                                            if any {
+                                                Some(sum)
+                                            } else {
+                                                None
+                                            }
+                                        },
+                                        cell_w,
+                                        card_h,
+                                    );
+                                }
+                            });
+                        }
+                    });
                 }
             });
     }
@@ -538,6 +605,7 @@ impl App {
                     missing_gh,
                     age: age.as_deref(),
                     size: size.as_deref(),
+                    selected: self.gallery_sel.as_deref() == Some(base),
                 };
                 row_paint(ui, p, info, actions);
             });
@@ -679,6 +747,7 @@ impl App {
                 cell_h,
                 time,
                 tag_line: tag_line.as_deref(),
+                selected: self.gallery_sel.as_deref() == Some(base_self.as_str()),
             };
             card_paint(ui, p, info, actions);
         });

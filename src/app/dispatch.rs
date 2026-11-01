@@ -191,6 +191,15 @@ impl App {
             match m {
                 Msg::Scanned(list) => {
                     self.merge_scanned(list);
+                    // Optional startup scene: launch once, after the
+                    // first scan has populated the gallery.
+                    if !self.startup_scene_done {
+                        self.startup_scene_done = true;
+                        let scene = self.cfg.startup_scene.trim().to_string();
+                        if !scene.is_empty() && self.cfg.scenes.contains_key(&scene) {
+                            self.run_scene(&scene);
+                        }
+                    }
                     // Re-apply persisted stale-deps flags (scans rebuild
                     // Project values) and forget ids that are gone.
                     let stale = self.cfg.stale_deps.clone();

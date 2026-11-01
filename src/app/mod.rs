@@ -252,6 +252,16 @@ pub struct App {
     override_edit: Option<(String, OverrideDraft)>,
     /// Project-page "new scene" name input.
     scene_draft: String,
+    /// Keyboard-selected gallery group (base), arrows + Enter.
+    gallery_sel: Option<String>,
+    /// Grid columns from the last gallery frame (keyboard math).
+    gallery_cols: usize,
+    /// Card height from the last gallery frame (scroll stride).
+    gallery_card_h: f32,
+    /// Pending one-shot scroll offset for the gallery (keyboard follow).
+    gallery_scroll: Option<f32>,
+    /// Startup scene already launched this session.
+    startup_scene_done: bool,
     /// Command palette (Ctrl+K) state.
     palette_open: bool,
     palette_query: String,
@@ -438,6 +448,11 @@ impl App {
             tag_draft: (String::new(), String::new()),
             override_edit: None,
             scene_draft: String::new(),
+            gallery_sel: None,
+            gallery_cols: 1,
+            gallery_card_h: CARD_H,
+            gallery_scroll: None,
+            startup_scene_done: false,
             palette_open: false,
             palette_query: String::new(),
             palette_sel: 0,
@@ -758,6 +773,19 @@ impl eframe::App for App {
                 self.github_names = Some(cache.repos.iter().map(|r| r.full_name.clone()).collect());
                 self.merge_repos(cache.repos);
             }
+            // Restore the persisted gallery filters.
+            self.status_filter = match self.cfg.filter_status.as_deref() {
+                Some("work") => Some("work"),
+                Some("done") => Some("done"),
+                Some("dead") => Some("dead"),
+                _ => None,
+            };
+            self.kind_filter = self
+                .cfg
+                .filter_kind
+                .as_deref()
+                .and_then(crate::project::Kind::from_label);
+            self.tag_filter = self.cfg.filter_tag.clone();
             self.start_scan();
             if !self.cfg.welcomed {
                 if self.cfg.token.is_empty() {

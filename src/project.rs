@@ -22,6 +22,27 @@ pub enum Kind {
 }
 
 impl Kind {
+    /// All filterable kinds in combo order (no Custom/Unknown tail:
+    /// Custom is included, Unknown is the absence of a kind).
+    pub const ALL: [Kind; 11] = [
+        Kind::Node,
+        Kind::Static,
+        Kind::Python,
+        Kind::Rust,
+        Kind::Go,
+        Kind::Deno,
+        Kind::Bun,
+        Kind::Php,
+        Kind::Ruby,
+        Kind::DotNet,
+        Kind::Custom,
+    ];
+
+    /// Inverse of label(): persisted filter restore.
+    pub fn from_label(label: &str) -> Option<Kind> {
+        Kind::ALL.into_iter().find(|k| k.label() == label)
+    }
+
     pub fn label(&self) -> &'static str {
         match self {
             Kind::Node => "Node.js",
@@ -1641,6 +1662,14 @@ mod tests {
             .map(|(_, v)| v.as_str());
         assert_eq!(last_k, Some("ov"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn kind_label_roundtrip() {
+        for k in Kind::ALL {
+            assert_eq!(Kind::from_label(k.label()), Some(k));
+        }
+        assert_eq!(Kind::from_label("нет такого"), None);
     }
 
     fn tmp_proj(files: &[(&str, &str)]) -> PathBuf {

@@ -139,6 +139,17 @@ pub struct Config {
     /// Launch scenes: scene name -> repository bases run together.
     #[serde(default)]
     pub scenes: std::collections::BTreeMap<String, Vec<String>>,
+    /// Persisted gallery filters (restored at startup): stack kind
+    /// label, triage status key, tag.
+    #[serde(default)]
+    pub filter_kind: Option<String>,
+    #[serde(default)]
+    pub filter_status: Option<String>,
+    #[serde(default)]
+    pub filter_tag: Option<String>,
+    /// Scene to launch automatically once after hub start ("" = none).
+    #[serde(default)]
+    pub startup_scene: String,
     /// Gallery rendering: compact list rows instead of the card grid.
     #[serde(default)]
     pub view_list: bool,
@@ -203,6 +214,10 @@ impl Default for Config {
             extra_dirs: Vec::new(),
             overrides: Default::default(),
             scenes: Default::default(),
+            filter_kind: None,
+            filter_status: None,
+            filter_tag: None,
+            startup_scene: String::new(),
             view_list: false,
             run_after_install: false,
             window: None,
