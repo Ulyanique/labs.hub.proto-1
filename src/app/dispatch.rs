@@ -180,6 +180,7 @@ impl App {
                 };
                 self.override_edit = Some((base, draft));
             }
+            Action::OpenTerminal(id) => self.open_terminal(&id),
         }
     }
 
@@ -758,6 +759,25 @@ impl App {
                     self.pruning_stores = false;
                     self.measure_caches();
                 }
+                Msg::ArchivedOnGitHub { base, result } => match result {
+                    Ok(()) => {
+                        for pr in &mut self.projects {
+                            if base_of_project(pr) == base {
+                                if let Some(r) = &mut pr.repo {
+                                    r.archived = true;
+                                }
+                            }
+                        }
+                        if !self.cfg.hidden.contains(&base) {
+                            self.cfg.hidden.push(base.clone());
+                            self.cfg.save();
+                        }
+                        self.toast(format!("«{base}» заархивирован на GitHub и скрыт"));
+                    }
+                    Err(e) => {
+                        self.toast(format!("Не удалось заархивировать: {e}"));
+                    }
+                },
                 Msg::ScanCollisions(list) => {
                     self.scan_collisions = list;
                 }

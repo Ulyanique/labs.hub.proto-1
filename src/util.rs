@@ -905,6 +905,71 @@ pub fn search_in_files(
     out
 }
 
+/// Terminal emulators to try on Unix, best first: $TERMINAL wins.
+pub fn terminal_candidates(env_terminal: Option<&str>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    if let Some(t) = env_terminal {
+        let t = t.trim();
+        if !t.is_empty() {
+            out.push(t.to_string());
+        }
+    }
+    for t in [
+        "xterm",
+        "gnome-terminal",
+        "konsole",
+        "xfce4-terminal",
+        "alacritty",
+        "kitty",
+    ] {
+        if !out.iter().any(|x| x == t) {
+            out.push(t.to_string());
+        }
+    }
+    out
+}
+
+/// Open a terminal at `path` (fire-and-forget). Windows: Windows
+/// Terminal when present, else a fresh cmd window; macOS:
+/// Terminal.app; other Unix: the first available emulator.
+#[allow(unreachable_code)]
+pub fn open_terminal_at(path: &std::path::Path) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        use std::process::Command;
+        if Command::new("wt").arg("-d").arg(path).spawn().is_ok() {
+            return Ok(());
+        }
+        Command::new("cmd")
+            .args(["/C", "start", "cmd", "/K"])
+            .current_dir(path)
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        return Ok(());
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .args(["-a", "Terminal"])
+            .arg(path)
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        return Ok(());
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        use std::process::Command;
+        let env_term = std::env::var("TERMINAL").ok();
+        for term in terminal_candidates(env_term.as_deref()) {
+            if Command::new(&term).current_dir(path).spawn().is_ok() {
+                return Ok(());
+            }
+        }
+        return Err("не найден терминал (xterm/gnome-terminal/…)".to_string());
+    }
+    Err("неподдерживаемая платформа".to_string())
+}
+
 #[cfg(test)]
 mod copy_tests {
     use super::*;
@@ -973,5 +1038,16 @@ mod copy_tests {
         assert!(search_in_files(&roots, "hello", 0, 200).is_empty());
         assert!(search_in_files(&roots, "  ", 5, 200).is_empty());
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn terminal_candidates_prefers_env() {
+        let c = terminal_candidates(Some("wezterm"));
+        assert_eq!(c[0], "wezterm");
+        assert!(c.contains(&"xterm".to_string()));
+        let c2 = terminal_candidates(Some("xterm"));
+        assert_eq!(c2.iter().filter(|t| *t == "xterm").count(), 1);
+        assert_eq!(terminal_candidates(None)[0], "xterm");
+        assert_eq!(terminal_candidates(Some("  "))[0], "xterm");
     }
 }

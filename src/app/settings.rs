@@ -25,6 +25,8 @@ impl App {
         let mut diag_open_base: Option<String> = None;
         let mut diag_delete: Option<String> = None;
         let mut diag_reclone: Option<String> = None;
+        let mut diag_archive_arm: Option<String> = None;
+        let mut diag_archive_github: Option<(String, String)> = None;
         let mut diag_hide_base: Option<String> = None;
         let mut diag_hide_archives = false;
         let mut archive_bases: Vec<String> = Vec::new();
@@ -519,6 +521,37 @@ impl App {
                                 {
                                     diag_hide_base = Some(base.clone());
                                 }
+                                let row_full = self
+                                    .projects
+                                    .iter()
+                                    .find(|p| {
+                                        &base_of_project(p) == base
+                                            && p.repo.as_ref().is_some_and(|r| !r.archived)
+                                    })
+                                    .and_then(|p| p.repo_full_name.clone());
+                                if let Some(full) = &row_full {
+                                    let armed =
+                                        diag_archive_arm.as_deref() == Some(base.as_str());
+                                    if ui
+                                        .button(
+                                            RichText::new(if armed {
+                                                "Точно в архив на GitHub?"
+                                            } else {
+                                                "В архив на GitHub"
+                                            })
+                                            .size(11.0),
+                                        )
+                                        .on_hover_text("Заархивировать репозиторий на GitHub (read-only) и скрыть локально. Разархивировать можно на github.com")
+                                        .clicked()
+                                    {
+                                        if armed {
+                                            diag_archive_github =
+                                                Some((base.clone(), full.clone()));
+                                        } else {
+                                            diag_archive_arm = Some(base.clone());
+                                        }
+                                    }
+                                }
                             });
                         }
                         if archive_bases.len() > 10 {
@@ -719,6 +752,9 @@ impl App {
         if let Some(base) = diag_open_base {
             self.open_repo = Some(base);
             self.settings_open = false;
+        }
+        if let Some((base, full)) = diag_archive_github {
+            self.do_archive_on_github(&base, &full);
         }
         if let Some(base) = diag_hide_base {
             self.toggle_hide(&base);

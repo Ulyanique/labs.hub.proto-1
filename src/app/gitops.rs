@@ -662,4 +662,31 @@ impl App {
         let spec = CmdSpec::Args("code".into(), vec![path.to_string_lossy().to_string()]);
         let _ = build_command(&spec).spawn();
     }
+
+    pub(crate) fn open_terminal(&mut self, id: &str) {
+        let path = match self.project(id).and_then(|p| p.path.clone()) {
+            Some(p) => p,
+            None => return,
+        };
+        if let Err(e) = crate::util::open_terminal_at(&path) {
+            self.toast(format!("Не удалось открыть терминал: {e}"));
+        }
+    }
+
+    /// Archive a repository on GitHub (read-only), then hide it
+    /// locally on success (Msg::ArchivedOnGitHub).
+    pub(crate) fn do_archive_on_github(&mut self, base: &str, full_name: &str) {
+        if self.cfg.token.is_empty() {
+            self.toast("Нужен GitHub-токен в настройках");
+            return;
+        }
+        let token = self.cfg.token.clone();
+        let base = base.to_string();
+        let full = full_name.to_string();
+        self.toast(format!("Архивирую {full} на GitHub…"));
+        self.spawn(move |tx, ctx| {
+            let result = crate::github::archive_repo(&token, &full);
+            send(&tx, &ctx, Msg::ArchivedOnGitHub { base, result });
+        });
+    }
 }

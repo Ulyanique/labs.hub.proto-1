@@ -581,6 +581,10 @@ pub(crate) fn card_menu(
             actions.push(Action::OpenEditor(id.clone()));
             ui.close_menu();
         }
+        if ui.button("Открыть в терминале").clicked() {
+            actions.push(Action::OpenTerminal(id.clone()));
+            ui.close_menu();
+        }
         if ui.button("Обновить превью").clicked() {
             actions.push(Action::RefreshPreview(id.clone()));
             ui.close_menu();

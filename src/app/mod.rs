@@ -112,6 +112,8 @@ pub(crate) enum Action {
     OpenBrowser(String),
     OpenFolder(String),
     OpenEditor(String),
+    /// Open a terminal in the project folder.
+    OpenTerminal(String),
     OpenGitHub(String),
     /// Open an arbitrary URL in the browser (e.g. a commit page).
     OpenUrl(String),

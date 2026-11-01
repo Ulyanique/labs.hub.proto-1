@@ -130,6 +130,12 @@ pub fn get(url: &str) -> Request {
     }
 }
 
+pub fn patch(url: &str) -> Request {
+    Request {
+        _url: url.to_string(),
+    }
+}
+
 impl Request {
     pub fn set(self, _key: &str, _value: &str) -> Self {
         self
@@ -138,6 +144,9 @@ impl Request {
         self
     }
     pub fn call(self) -> Result<Response, Error> {
+        Err(Error::Transport("offline stub".into()))
+    }
+    pub fn send_json<T: serde::Serialize>(self, _data: T) -> Result<Response, Error> {
         Err(Error::Transport("offline stub".into()))
     }
 }

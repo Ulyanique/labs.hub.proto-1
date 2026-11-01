@@ -127,6 +127,11 @@ pub enum Msg {
     Dropped(usize),
     /// Store prune worker finished (re-enable the button, refresh sizes).
     StorePruneDone,
+    /// A GitHub archive request finished for this repo base.
+    ArchivedOnGitHub {
+        base: String,
+        result: Result<(), String>,
+    },
     /// Folder-name collisions from the latest scan:
     /// (folder, root that won, root that was skipped).
     ScanCollisions(Vec<(String, String, String)>),

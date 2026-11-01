@@ -268,6 +268,25 @@ struct CommitInfo {
     sha: String,
 }
 
+/// Archive a repository on GitHub (sets archived=true via PATCH;
+/// the repo becomes read-only until unarchived on github.com).
+pub fn archive_repo(token: &str, full_name: &str) -> Result<(), String> {
+    let url = format!("https://api.github.com/repos/{full_name}");
+    let req = ureq::patch(&url)
+        .set("Accept", "application/vnd.github+json")
+        .set("X-GitHub-Api-Version", "2022-11-28")
+        .set("User-Agent", "labs-hub")
+        .timeout(Duration::from_secs(30));
+    let req = if token.is_empty() {
+        req
+    } else {
+        req.set("Authorization", &format!("Bearer {token}"))
+    };
+    req.send_json(serde_json::json!({ "archived": true }))
+        .map_err(api_err)?;
+    Ok(())
+}
+
 /// Latest commit sha on `branch` (the repo's default branch when None).
 /// Used by the self-update check. The list form (?sha=) tolerates branch
 /// names containing slashes, unlike the /commits/{ref} path form.
