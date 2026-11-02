@@ -51,12 +51,11 @@ fn main() -> eframe::Result<()> {
 
     // Restore the window size/position from the previous session
     // (CI screenshot mode keeps its deterministic CLI size instead).
-    let startup_cfg = if shot.is_none() {
-        Some(config::Config::load())
+    let saved_geom = if shot.is_none() {
+        config::Config::load().window
     } else {
         None
     };
-    let saved_geom = startup_cfg.as_ref().and_then(|c| c.window);
     let mut viewport = egui::ViewportBuilder::default().with_min_inner_size([620.0, 440.0]);
     viewport = match saved_geom {
         Some(g) => {
@@ -72,12 +71,6 @@ fn main() -> eframe::Result<()> {
         }
         None => viewport.with_inner_size(size),
     };
-    // If the window was closed to the tray last run, restore straight into
-    // the tray (create the window hidden — no flash) so a self-update
-    // restart keeps the app out of the way exactly where the user left it.
-    if startup_cfg.as_ref().map(|c| c.in_tray).unwrap_or(false) {
-        viewport = viewport.with_visible(false);
-    }
     let options = eframe::NativeOptions {
         viewport,
         ..Default::default()

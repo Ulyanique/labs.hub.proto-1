@@ -66,15 +66,12 @@ impl App {
                 &ctx,
                 Msg::TokenChecked(crate::github::check_token(&cfg.token)),
             );
-            // Silent self-update probe against our own repo/branch.
+            // Silent self-update probe against our own repo/branch. Skips
+            // `.ci/`-only commits (CI build reports) — see effective_update.
             send(
                 &tx,
                 &ctx,
-                Msg::UpdateChecked(crate::github::fetch_latest_commit(
-                    &cfg.token,
-                    crate::self_update::SELF_REPO,
-                    crate::self_update::current_branch(),
-                )),
+                Msg::UpdateChecked(crate::self_update::effective_update(&cfg.token)),
             );
             // Conditional revalidation: an unchanged repo list costs
             // one 304 instead of re-downloading every page.

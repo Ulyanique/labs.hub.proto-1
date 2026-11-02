@@ -996,18 +996,20 @@ impl eframe::App for App {
                 self.pending_open_base = None;
             }
         }
-        // Close-to-tray: the X button hides the window instead of quitting;
-        // only the tray "Выйти" (TrayCmd::Quit) actually closes. Screenshot
-        // mode keeps its deterministic close. egui 0.29 signals a close via
-        // the viewport's close_requested(); we cancel the exit and hide to
-        // the tray, remembering the state so a restart restores it.
+        // Close-to-tray: the X button MINIMIZES the window instead of
+        // quitting; only the tray "Выйти" (TrayCmd::Quit) actually closes.
+        // Screenshot mode keeps its deterministic close. egui 0.29 signals a
+        // close via the viewport's close_requested(); we cancel the exit and
+        // minimize (NOT hide — a hidden window stops WM_PAINT on Windows, so
+        // eframe would never call update() again and tray clicks would be
+        // lost). State is remembered so a restart restores it.
         if self.shot.is_none() && !self.force_close && ctx.input(|i| i.viewport().close_requested())
         {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.window_hidden = true;
             self.cfg.in_tray = true;
             self.cfg.save();
-            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
         }
         // System tray: created once on the first frame (never in
         // screenshot mode), then polled for menu/click commands.
@@ -1021,6 +1023,12 @@ impl eframe::App for App {
             ));
             if self.shot.is_none() {
                 self.tray = crate::tray::Tray::new(self.egui_ctx.clone());
+            }
+            // Restored straight to the tray (was minimized before a
+            // restart): minimize now so the render loop keeps running and
+            // tray commands stay responsive.
+            if self.shot.is_none() && self.window_hidden {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
             }
         }
         if self.tray.is_some() {
@@ -1038,7 +1046,7 @@ impl eframe::App for App {
                 match cmd {
                     crate::tray::TrayCmd::Show => {
                         if self.window_hidden {
-                            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
                             self.window_hidden = false;
                             self.cfg.in_tray = false;
                             self.cfg.save();

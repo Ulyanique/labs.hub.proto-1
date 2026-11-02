@@ -17,11 +17,7 @@ impl App {
             send(
                 &tx,
                 &ctx,
-                Msg::UpdateChecked(crate::github::fetch_latest_commit(
-                    &token,
-                    crate::self_update::SELF_REPO,
-                    crate::self_update::current_branch(),
-                )),
+                Msg::UpdateChecked(crate::self_update::effective_update(&token)),
             );
         });
     }
@@ -194,26 +190,48 @@ impl App {
                 }
             })();
             // Self-report on EVERY rebuild (success AND failure): dump the
-            // build output into the hub log and push a diagnostics report, so
+            // build output — including every compiler warning/error with its
+            // location — into the hub log and push a diagnostics report, so
             // what happened in the build is always readable remotely.
-            let tail: String = logs
-                .lock()
-                .unwrap()
-                .iter()
-                .rev()
-                .take(300)
-                .map(String::as_str)
-                .collect::<Vec<_>>()
-                .into_iter()
-                .rev()
-                .collect::<Vec<_>>()
-                .join("\n");
+            let (tail, warns) = {
+                let log = logs.lock().unwrap();
+                let all: Vec<&str> = log.iter().map(String::as_str).collect();
+                let tail: String = all
+                    .iter()
+                    .rev()
+                    .take(300)
+                    .copied()
+                    .collect::<Vec<_>>()
+                    .into_iter()
+                    .rev()
+                    .join("\n");
+                // Each warning/error header plus its `--> file:line` location.
+                let mut warns = String::new();
+                let mut prev_header = false;
+                for line in all {
+                    let low = line.to_lowercase();
+                    let is_header = low.contains("warning:")
+                        || low.contains("error[")
+                        || low.contains("error:");
+                    if is_header {
+                        warns.push_str(line);
+                        warns.push('\n');
+                        prev_header = true;
+                    } else if prev_header && line.trim_start().starts_with("-->") {
+                        warns.push_str(line);
+                        warns.push('\n');
+                    } else {
+                        prev_header = false;
+                    }
+                }
+                (tail, warns)
+            };
             let (outcome, detail) = match &result {
                 Ok(exe) => ("self-update ok", exe.to_string_lossy().to_string()),
                 Err(e) => ("self-update FAILED", e.clone()),
             };
             crate::util::hub_log_block(&format!(
-                "\n[self-update] {outcome} — {detail}\n--- output (tail 300) ---\n{tail}\n--- end ---\n"
+                "\n[self-update] {outcome} — {detail}\n--- build warnings/errors ---\n{warns}\n--- output (tail 300) ---\n{tail}\n--- end ---\n"
             ));
             let diag_root = candidates
                 .iter()

@@ -352,6 +352,43 @@ pub fn fetch_latest_commit(
         .ok_or_else(|| "GitHub: в репозитории нет коммитов".to_string())
 }
 
+/// True if the range `base...head` touches any file outside the CI/diag
+/// allowlist — i.e. real CODE changed. Used to skip needless self-updates on
+/// `.ci/`-only commits: CI writes build results back to the tracked branch,
+/// and a report commit there would otherwise re-trigger a rebuild every time.
+/// `Ok(false)` when there is nothing to compare.
+pub fn code_changed(token: &str, full_name: &str, base: &str, head: &str) -> Result<bool, String> {
+    if base.is_empty() || base == head {
+        return Ok(false);
+    }
+    let url = format!("https://api.github.com/repos/{full_name}/compare/{base}...{head}");
+    let resp = api_get(&url, token)?;
+    let v: serde_json::Value = resp
+        .into_json()
+        .map_err(|e| format!("GitHub: не удалось прочитать ответ ({e})"))?;
+    match v.get("files").and_then(|f| f.as_array()) {
+        Some(files) => {
+            for f in files {
+                let name = f.get("filename").and_then(|x| x.as_str()).unwrap_or("");
+                if !ci_only_path(name) {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        }
+        // Unparseable / unexpected shape: assume code changed (safe default
+        // — better an occasional needless rebuild than skipping a real one).
+        None => Ok(true),
+    }
+}
+
+/// Paths that do NOT count as a code change for self-update purposes (CI
+/// build results, docs). Anything else is treated as "code".
+fn ci_only_path(path: &str) -> bool {
+    let p = path.to_lowercase();
+    p.starts_with(".ci/") || p.starts_with("docs/") || p.ends_with(".md")
+}
+
 #[derive(Deserialize)]
 struct ReadmeInfo {
     content: String,

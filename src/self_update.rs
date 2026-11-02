@@ -44,6 +44,23 @@ pub fn update_available(latest_sha: &str) -> bool {
     cur != "unknown" && !cur.is_empty() && !latest_sha.is_empty() && latest_sha != cur
 }
 
+/// Fetch the latest commit of the tracked branch and decide what to report:
+/// the real latest when CODE changed since this build, or this build's own
+/// commit when only CI/diag files changed — so `update_available` reports
+/// "no update" and we don't rebuild needlessly on every CI report. The manual
+/// "Обновить" button bypasses this gate (it always builds on demand).
+pub fn effective_update(token: &str) -> Result<String, String> {
+    let sha = crate::github::fetch_latest_commit(token, SELF_REPO, current_branch())?;
+    if !update_available(&sha) {
+        return Ok(sha);
+    }
+    match crate::github::code_changed(token, SELF_REPO, current_commit(), &sha) {
+        Ok(true) => Ok(sha),
+        Ok(false) => Ok(current_commit().to_string()),
+        Err(_) => Ok(sha), // compare failed → assume a real update (safe)
+    }
+}
+
 /// Walk up from `start` (usually the running exe path) looking for a
 /// folder containing `.git` — i.e. the checkout this binary was
 /// probably built in (`<repo>/target/release/LabsHub.exe`).

@@ -74,6 +74,18 @@ impl Tray {
                 ctx.request_repaint();
             }
         }));
+        // Liveness heartbeat: while the window is minimized in the tray,
+        // wake the render loop every couple of seconds so it never fully
+        // stalls — queued tray commands and background messages keep getting
+        // processed (one cheap repaint request per 2 s).
+        let ctx_heart = ctx.clone();
+        std::thread::Builder::new()
+            .name("labshub-tray-heartbeat".into())
+            .spawn(move || loop {
+                std::thread::sleep(std::time::Duration::from_secs(2));
+                ctx_heart.request_repaint();
+            })
+            .ok();
         let tray = TrayIconBuilder::new()
             .with_menu(Box::new(menu))
             .with_tooltip("Labs Hub")
