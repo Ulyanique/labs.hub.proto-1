@@ -100,10 +100,10 @@ pub(crate) fn ghost_branch_card(
             Pos2::new(rect.left() + 1.0, prev.bottom()),
             Pos2::new(rect.right() - 1.0, prev.bottom()),
         ],
-        Stroke::new(1.0, C_BORDER),
+        Stroke::new(1.0_f32, C_BORDER),
     );
     let border = if hovered { C_BORDER_HOVER } else { C_BORDER };
-    painter.rect_stroke(rect, Rounding::ZERO, Stroke::new(1.0, border));
+    painter.rect_stroke(rect, Rounding::ZERO, Stroke::new(1.0_f32, border));
 
     let name_font = FontId::proportional(14.5);
     let name = fit(painter, branch, &name_font, CARD_W - 40.0);
@@ -140,7 +140,7 @@ pub(crate) fn ghost_branch_card(
         ));
     }
     if selected {
-        painter.rect_stroke(rect, Rounding::ZERO, Stroke::new(1.0, C_BLUE));
+        painter.rect_stroke(rect, Rounding::ZERO, Stroke::new(1.0_f32, C_BLUE));
         let btn = Rect::from_min_max(
             Pos2::new(rect.left() + 12.0, rect.bottom() - 41.0),
             Pos2::new(rect.right() - 12.0, rect.bottom() - 13.0),
@@ -159,7 +159,7 @@ pub(crate) fn ghost_branch_card(
                 C_CARD
             },
         );
-        painter.rect_stroke(btn, Rounding::ZERO, Stroke::new(1.0, C_BORDER_HOVER));
+        painter.rect_stroke(btn, Rounding::ZERO, Stroke::new(1.0_f32, C_BORDER_HOVER));
         let label = if cloud {
             "СКАЧАТЬ РЕПОЗИТОРИЙ И ВЕТКУ"
         } else if run_after {
@@ -248,7 +248,7 @@ pub(crate) fn row_paint(ui: &mut egui::Ui, p: &Project, info: RowInfo, actions: 
             Pos2::new(rect.left(), rect.bottom()),
             Pos2::new(rect.right(), rect.bottom()),
         ],
-        Stroke::new(1.0, C_BORDER),
+        Stroke::new(1.0_f32, C_BORDER),
     );
     let mid_y = rect.center().y;
     // Run/stop quick zone on the right (local copies only).
@@ -654,11 +654,11 @@ pub(crate) fn card_paint(
     painter.rect_stroke(
         rect,
         Rounding::ZERO,
-        Stroke::new(1.0, if hovered { C_BORDER_HOVER } else { C_BORDER }),
+        Stroke::new(1.0_f32, if hovered { C_BORDER_HOVER } else { C_BORDER }),
     );
     if info.selected {
         // Keyboard selection ring (arrows + Enter in the gallery).
-        painter.rect_stroke(rect, Rounding::ZERO, Stroke::new(2.0, C_BLUE));
+        painter.rect_stroke(rect, Rounding::ZERO, Stroke::new(2.0_f32, C_BLUE));
     }
     if info.in_multi {
         // Multi-select check: filled amber chip over the preview.
@@ -739,7 +739,7 @@ pub(crate) fn card_paint(
             Pos2::new(rect.left(), band.bottom()),
             Pos2::new(rect.right(), band.bottom()),
         ],
-        Stroke::new(1.0, C_BORDER),
+        Stroke::new(1.0_f32, C_BORDER),
     );
 
     // Name (run state at the right), meta sub-line under it.
@@ -883,7 +883,7 @@ pub(crate) fn card_paint(
             return None;
         }
         let r = Rect::from_min_size(Pos2::new(*cx, cy), size);
-        painter.rect_stroke(r, Rounding::same(2.0), Stroke::new(1.0, color));
+        painter.rect_stroke(r, Rounding::same(2.0), Stroke::new(1.0_f32, color));
         painter.galley(Pos2::new(*cx + 6.0, cy + 3.0), g, color);
         *cx += size.x + 6.0;
         Some(r)
@@ -957,7 +957,7 @@ pub(crate) fn card_paint(
         painter.rect_stroke(
             zone,
             Rounding::same(2.0),
-            Stroke::new(1.0, if hov { C_BORDER_HOVER } else { C_BORDER }),
+            Stroke::new(1.0_f32, if hov { C_BORDER_HOVER } else { C_BORDER }),
         );
         painter.text(
             zone.center(),

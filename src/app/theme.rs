@@ -173,7 +173,7 @@ pub(crate) fn setup_style(ctx: &egui::Context) {
     v.code_bg_color = Color32::from_rgb(20, 20, 23);
     v.hyperlink_color = C_BLUE;
     v.selection.bg_fill = Color32::from_rgb(38, 58, 96);
-    v.selection.stroke = Stroke::new(1.0, C_TEXT);
+    v.selection.stroke = Stroke::new(1.0_f32, C_TEXT);
     let r = Rounding::same(2.0);
     v.widgets.noninteractive.rounding = r;
     v.widgets.inactive.rounding = r;
@@ -182,22 +182,22 @@ pub(crate) fn setup_style(ctx: &egui::Context) {
     v.widgets.open.rounding = r;
     v.widgets.noninteractive.bg_fill = Color32::from_rgb(15, 15, 17);
     v.widgets.noninteractive.weak_bg_fill = Color32::from_rgb(15, 15, 17);
-    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, C_BORDER);
+    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, C_BORDER);
     v.widgets.inactive.bg_fill = Color32::from_rgb(18, 18, 20);
     v.widgets.inactive.weak_bg_fill = Color32::from_rgb(18, 18, 20);
-    v.widgets.inactive.bg_stroke = Stroke::new(1.0, C_BORDER);
+    v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, C_BORDER);
     v.widgets.hovered.bg_fill = Color32::from_rgb(31, 31, 35);
     v.widgets.hovered.weak_bg_fill = Color32::from_rgb(31, 31, 35);
-    v.widgets.hovered.bg_stroke = Stroke::new(1.0, C_BORDER_HOVER);
+    v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, C_BORDER_HOVER);
     v.widgets.active.bg_fill = Color32::from_rgb(40, 40, 45);
     v.widgets.active.weak_bg_fill = Color32::from_rgb(40, 40, 45);
-    v.widgets.active.bg_stroke = Stroke::new(1.0, C_BORDER_HOVER);
+    v.widgets.active.bg_stroke = Stroke::new(1.0_f32, C_BORDER_HOVER);
     v.widgets.open.bg_fill = Color32::from_rgb(31, 31, 35);
     v.widgets.open.weak_bg_fill = Color32::from_rgb(31, 31, 35);
-    v.widgets.open.bg_stroke = Stroke::new(1.0, C_BORDER_HOVER);
+    v.widgets.open.bg_stroke = Stroke::new(1.0_f32, C_BORDER_HOVER);
     v.window_rounding = Rounding::same(3.0);
     v.menu_rounding = Rounding::same(3.0);
-    v.window_stroke = Stroke::new(1.0, C_BORDER);
+    v.window_stroke = Stroke::new(1.0_f32, C_BORDER);
     ctx.set_visuals(v);
 
     let mut style = (*ctx.style()).clone();

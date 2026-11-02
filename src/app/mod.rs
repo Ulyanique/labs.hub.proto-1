@@ -809,7 +809,7 @@ impl App {
                     egui::Frame::none()
                         .fill(C_CARD_HOVER)
                         .rounding(Rounding::same(2.0))
-                        .stroke(Stroke::new(1.0, C_BORDER_HOVER))
+                        .stroke(Stroke::new(1.0_f32, C_BORDER_HOVER))
                         .inner_margin(egui::Margin::symmetric(10 as _, 6 as _))
                         .show(ui, |ui| {
                             ui.label(RichText::new(msg.as_str()).size(12.5).color(C_TEXT));
