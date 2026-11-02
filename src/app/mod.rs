@@ -180,6 +180,8 @@ struct OverrideDraft {
     env: String,
 }
 
+type ReadmeState = (String, String, Option<Result<String, String>>);
+
 pub struct App {
     cfg: Config,
     egui_ctx: egui::Context,
@@ -407,7 +409,7 @@ pub struct App {
     /// File opened inside the compare window: (path, loaded diff).
     compare_file: Option<(String, Option<Result<String, String>>)>,
     /// README viewer state: (project id, title, loaded text).
-    readme: Option<(String, String, Option<Result<String, String>>)>,
+    readme: Option<ReadmeState>,
     /// Running-servers overview window is open.
     servers_open: bool,
     /// Unix time of the last completed sync cycle (top-bar hint).
@@ -870,7 +872,7 @@ impl eframe::App for App {
                 .filter(|id| {
                     self.preview_seen
                         .get(id.as_str())
-                        .map_or(true, |f| *f + 3 < now)
+                        .is_none_or(|f| *f + 3 < now)
                 })
                 .cloned()
                 .collect();

@@ -479,6 +479,7 @@ impl Git {
     }
 
     /// sync_repo without an insurance patch (tests, internal use).
+    #[allow(dead_code)]
     pub fn sync_repo(&self, dir: &Path, force: bool) -> SyncOutcome {
         self.sync_repo_keep(dir, force, None, "")
     }

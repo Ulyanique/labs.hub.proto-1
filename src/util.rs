@@ -919,6 +919,7 @@ pub fn search_in_files(
 }
 
 /// Terminal emulators to try on Unix, best first: $TERMINAL wins.
+#[allow(dead_code)]
 pub fn terminal_candidates(env_terminal: Option<&str>) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     if let Some(t) = env_terminal {
@@ -1277,9 +1278,9 @@ fn git_out(root: Option<&std::path::Path>, args: &[&str]) -> String {
         .unwrap_or_default()
 }
 
-/// Assemble a self-contained diagnostics report: identity + the hub log tail
-/// + recent journal. This is what the app pushes to the branch for remote
-/// debugging when it can't otherwise be reached.
+/// Assemble a self-contained diagnostics report (identity, the hub log tail
+/// and the recent journal). This is what the app pushes to the branch for
+/// remote debugging when it can't otherwise be reached.
 pub fn build_diagnostics_report(reason: &str, git_root: Option<&std::path::Path>) -> String {
     let mut out = String::new();
     out.push_str(&format!("# Labs Hub diagnostics — {reason}\n"));
@@ -1528,12 +1529,12 @@ mod copy_tests {
         let base = std::env::temp_dir().join(format!("labshub-sig-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(base.join("a")).unwrap();
-        let s1 = roots_signature(&[base.clone()]);
+        let s1 = roots_signature(std::slice::from_ref(&base));
         std::fs::create_dir_all(base.join("b")).unwrap();
-        let s2 = roots_signature(&[base.clone()]);
+        let s2 = roots_signature(std::slice::from_ref(&base));
         assert_ne!(s1, s2);
         // Deterministic across calls (no random hasher state).
-        assert_eq!(s2, roots_signature(&[base.clone()]));
+        assert_eq!(s2, roots_signature(std::slice::from_ref(&base)));
         assert_eq!(
             roots_signature(&[]),
             roots_signature(&[base.join("missing")])

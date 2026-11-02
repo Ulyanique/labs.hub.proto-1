@@ -63,6 +63,7 @@ pub(crate) struct CardInfo<'a> {
 /// No preview — just the branch name. A click only SELECTS the
 /// branch; downloading happens via the explicit button that
 /// appears on the selected card (nothing loads on a stray click).
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn ghost_branch_card(
     ui: &mut egui::Ui,
     anchor_id: &str,
@@ -515,11 +516,9 @@ pub(crate) fn card_menu(
         actions.push(Action::ToggleHide(base_of_project(p)));
         ui.close_menu();
     }
-    if info.family > 1 {
-        if ui.button("Скрыть другие версии").clicked() {
-            actions.push(Action::HideFamilySiblings(base_of_project(p)));
-            ui.close_menu();
-        }
+    if info.family > 1 && ui.button("Скрыть другие версии").clicked() {
+        actions.push(Action::HideFamilySiblings(base_of_project(p)));
+        ui.close_menu();
     }
     if ui.button("Заметка…").clicked() {
         actions.push(Action::EditNote(base_of_project(p)));
@@ -1009,9 +1008,9 @@ pub(crate) fn card_paint(
         let in_zone = |z: Rect| pos.is_some_and(|pt| z.contains(pt));
         if in_zone(menu_zone) {
             // handled by the MenuButton widget above
-        } else if gh_zone.is_some_and(|z| in_zone(z)) {
+        } else if gh_zone.is_some_and(&in_zone) {
             actions.push(Action::OpenGitHub(p.id.clone()));
-        } else if badge_rect.is_some_and(|z| in_zone(z))
+        } else if badge_rect.is_some_and(&in_zone)
             && !matches!(p.state, State::Busy(_))
             && (info.enter.is_some() || !info.running)
         {
@@ -1020,7 +1019,7 @@ pub(crate) fn card_paint(
             } else {
                 actions.push(Action::Pull(p.id.clone()));
             }
-        } else if fail_rect.is_some_and(|z| in_zone(z)) {
+        } else if fail_rect.is_some_and(&in_zone) {
             if let Some(fid) = info.failed_id {
                 actions.push(Action::ToggleLogs(fid.to_string()));
             }

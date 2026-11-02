@@ -313,7 +313,7 @@ impl App {
                         .cfg
                         .recent_runs
                         .get(&p.id)
-                        .map_or(true, |ts| now - ts > 90 * 86_400)
+                        .is_none_or(|ts| now - ts > 90 * 86_400)
             })
             .map(|p| p.id.clone())
             .collect();

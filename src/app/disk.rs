@@ -172,9 +172,11 @@ impl App {
                                 p.is_local()
                                     && !self.running.contains_key(&p.id)
                                     && !matches!(p.state, State::Busy(_))
-                                    && self.cfg.recent_runs.get(&p.id).map_or(true, |ts| {
-                                        now_ts - ts > 90 * 86_400
-                                    })
+                                    && self
+                                        .cfg
+                                        .recent_runs
+                                        .get(&p.id)
+                                        .is_none_or(|ts| now_ts - ts > 90 * 86_400)
                             })
                             .count();
                         let mut big: Vec<(u64, &str)> = rows
@@ -182,7 +184,7 @@ impl App {
                             .filter(|r| r.measured && r.total > 200_000_000 && r.copies > 0)
                             .map(|r| (r.total, r.base.as_str()))
                             .collect();
-                        big.sort_by(|a, b| b.0.cmp(&a.0));
+                        big.sort_by_key(|x| std::cmp::Reverse(x.0));
                         big.truncate(5);
                         let (old_rollbacks, rollback_bytes) = self
                             .projects
@@ -192,9 +194,11 @@ impl App {
                                     && p.branch
                                         .as_deref()
                                         .is_some_and(|b| b.starts_with('@'))
-                                    && self.cfg.recent_runs.get(&p.id).map_or(true, |ts| {
-                                        now_ts - ts > 180 * 86_400
-                                    })
+                                    && self
+                                        .cfg
+                                        .recent_runs
+                                        .get(&p.id)
+                                        .is_none_or(|ts| now_ts - ts > 180 * 86_400)
                             })
                             .fold((0usize, 0u64), |(n, bytes), p| {
                                 (

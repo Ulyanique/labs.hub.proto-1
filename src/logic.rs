@@ -198,8 +198,10 @@ mod tests {
 
     #[test]
     fn partial_clone_when_opted_in() {
-        let mut cfg = Config::default();
-        cfg.partial_clone = true;
+        let cfg = Config {
+            partial_clone: true,
+            ..Config::default()
+        };
         assert!(want_partial_clone(&cfg, &repo(None, 1)));
     }
 

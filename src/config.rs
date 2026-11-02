@@ -633,9 +633,11 @@ mod curation_tests {
         let mut cfg = Config::default();
         cfg.hidden.push("a".into());
         cfg.statuses.insert("a".into(), "work".into());
-        let mut incoming = Curation::default();
-        incoming.hidden = vec!["a".into(), "b".into()];
-        incoming.pinned = vec!["b".into()];
+        let mut incoming = Curation {
+            hidden: vec!["a".into(), "b".into()],
+            pinned: vec!["b".into()],
+            ..Curation::default()
+        };
         incoming.statuses.insert("a".into(), "done".into());
         incoming.notes.insert("b".into(), "hi".into());
         incoming
@@ -703,15 +705,17 @@ mod store_tests {
 
     #[test]
     fn projects_paths_primary_first_dedup() {
-        let mut cfg = Config::default();
-        cfg.projects_dir = "/data/main".into();
-        cfg.extra_dirs = vec![
-            "/data/extra".into(),
-            "/data/main".into(),
-            "  ".into(),
-            "/data/extra".into(),
-            " /data/third ".into(),
-        ];
+        let cfg = Config {
+            projects_dir: "/data/main".into(),
+            extra_dirs: vec![
+                "/data/extra".into(),
+                "/data/main".into(),
+                "  ".into(),
+                "/data/extra".into(),
+                " /data/third ".into(),
+            ],
+            ..Config::default()
+        };
         let paths = cfg.projects_paths();
         assert_eq!(
             paths,

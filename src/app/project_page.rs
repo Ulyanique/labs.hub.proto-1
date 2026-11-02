@@ -187,10 +187,8 @@ impl App {
                                     actions.push(Action::RefreshBranches(a.clone()));
                                 }
                             }
-                        } else if !has_local {
-                            if ui.button("Обновить ветки").clicked() {
-                                actions.push(Action::LoadCloudBranches(base.clone()));
-                            }
+                        } else if !has_local && ui.button("Обновить ветки").clicked() {
+                            actions.push(Action::LoadCloudBranches(base.clone()));
                         }
                     });
                 });

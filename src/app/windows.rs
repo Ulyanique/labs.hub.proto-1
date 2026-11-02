@@ -1269,7 +1269,7 @@ impl App {
                 (id.clone(), name, r.url(), r.port, r.started_at.elapsed())
             })
             .collect();
-        rows.sort_by(|a, b| a.1.to_lowercase().cmp(&b.1.to_lowercase()));
+        rows.sort_by_key(|x| x.1.to_lowercase());
         let mut close = false;
         let mut stop_all = false;
         let screen = ctx.screen_rect();

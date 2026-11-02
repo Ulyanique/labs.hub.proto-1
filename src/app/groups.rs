@@ -18,7 +18,7 @@ impl App {
         crate::util::journal_append(&crate::config::journal_path(), &ev);
         self.journal_dirty = true;
         self.journal_count += 1;
-        if self.journal_count % 64 == 0 {
+        if self.journal_count.is_multiple_of(64) {
             let path = crate::config::journal_path();
             self.spawn(move |_tx, _ctx| {
                 crate::util::journal_rotate_in_place(&path, 500);

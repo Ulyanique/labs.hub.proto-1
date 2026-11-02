@@ -469,7 +469,7 @@ impl App {
                             .cfg
                             .recent_runs
                             .get(&p.id)
-                            .map_or(true, |ts| now_ts - ts > 365 * 86_400);
+                            .is_none_or(|ts| now_ts - ts > 365 * 86_400);
                         let e = cand.entry(base).or_insert(true);
                         *e = *e && quiet_commit && quiet_run;
                     }

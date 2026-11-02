@@ -1599,6 +1599,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::field_reassign_with_default)]
     fn rust_shared_target_env() {
         let dir = tmp_proj(&[
             ("Cargo.toml", "[package]\nname=\"t\"\nversion=\"0.1.0\"\n"),
