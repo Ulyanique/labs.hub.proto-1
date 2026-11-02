@@ -289,6 +289,53 @@ def call_inner(rest: str) -> str | None:
     return inner
 
 
+def enum_variant_fields(text: str) -> dict[tuple[str, str], set[str]]:
+    """Map (EnumName, VariantName) -> set of field names for struct variants.
+
+    Only variants declared with a `{ field: Type, … }` body are recorded;
+    unit/tuple variants are absent. Used to catch initializers that omit a
+    declared field (E0063)."""
+    out: dict[tuple[str, str], set[str]] = {}
+    for em in re.finditer(r"(?m)^\s*(?:pub(?:\(crate\))? )?enum ([A-Z][A-Za-z0-9_]*)", text):
+        enum_name = em.group(1)
+        i = em.end()
+        n = len(text)
+        while i < n and text[i] != "{":
+            i += 1
+        if i >= n:
+            continue
+        depth, j = 0, i
+        while j < n:
+            if text[j] == "{":
+                depth += 1
+            elif text[j] == "}":
+                depth -= 1
+                if depth == 0:
+                    break
+            j += 1
+        if j >= n:
+            continue
+        body = text[i + 1 : j]
+        for vm in re.finditer(r"([A-Z][A-Za-z0-9_]*)\s*\{", body):
+            vname = vm.group(1)
+            k = vm.end() - 1
+            d, m2 = 0, k
+            while m2 < len(body):
+                if body[m2] == "{":
+                    d += 1
+                elif body[m2] == "}":
+                    d -= 1
+                    if d == 0:
+                        break
+                m2 += 1
+            vbody = body[k + 1 : m2]
+            fields = set(
+                re.findall(r"(?m)^\s*(?:pub(?:\(crate\))? )?([a-z_][a-z0-9_]*)\s*:", vbody)
+            )
+            out[(enum_name, vname)] = fields
+    return out
+
+
 def report(title: str, items: list[str]):
     print(f"\n== {title} ({len(items)}) ==")
     for it in items[:40]:
@@ -457,6 +504,63 @@ def main() -> int:
         print(
             f"arity check: {arity_checked} calls match, {arity_skipped} closure-args skipped"
         )
+
+    # ---- struct-variant initializer completeness (E0063) ------------------
+    # The class that has repeatedly reached the user's Windows build: a
+    # `Msg::Checked { … }` construction that omits a declared field. Only
+    # real initializers are checked — a `Variant {..} =>` / `let Variant {..} =`
+    # pattern (followed by `=`) is skipped, and a `..` rest pattern may omit.
+    variant_fields: dict[tuple[str, str], set[str]] = {}
+    for text in app_text.values():
+        for k, v in enum_variant_fields(text).items():
+            variant_fields.setdefault(k, v)
+    for p in (ROOT / "src").glob("*.rs"):
+        for k, v in enum_variant_fields(load(p)).items():
+            variant_fields.setdefault(k, v)
+    incomplete: list[str] = []
+    for fname, text in app_text.items():
+        for m in re.finditer(r"([A-Z][A-Za-z0-9_]*)::([A-Z][A-Za-z0-9_]*)\s*\{", text):
+            declared = variant_fields.get((m.group(1), m.group(2)))
+            if not declared:
+                continue
+            k = m.end() - 1
+            n = len(text)
+            d, j = 0, k
+            while j < n:
+                if text[j] == "{":
+                    d += 1
+                elif text[j] == "}":
+                    d -= 1
+                    if d == 0:
+                        break
+                j += 1
+            if j >= n:
+                continue
+            body = text[k + 1 : j]
+            if text[j + 1 :].lstrip()[:1] == "=":  # a match/let pattern, not a value
+                continue
+            parts = split_top_level(body)
+            if any(p.strip() in ("..", "..Default::default()") for p in parts):
+                continue  # rest pattern: omission allowed
+            provided = set()
+            for part in parts:
+                ps = part.strip()
+                pm = re.match(r"([a-z_][a-z0-9_]*)\s*:", ps)
+                if pm:
+                    provided.add(pm.group(1))
+                elif re.fullmatch(r"[a-z_][a-z0-9_]*", ps):
+                    provided.add(ps)  # field shorthand: `x` == `x: x`
+            missing = declared - provided
+            if missing:
+                line_no = text[: m.start()].count("\n") + 1
+                incomplete.append(
+                    f"{fname}:{line_no}: {m.group(1)}::{m.group(2)}{{..}} missing {sorted(missing)}"
+                )
+    if incomplete:
+        report("struct-variant initializer missing declared field", sorted(set(incomplete)))
+        problems += 1
+    else:
+        print("struct-variant initializers: all fields present (or .. used)")
 
     # ---- Action / Msg variants --------------------------------------------
     def variant_audit(enum_name: str, declared: set[str], handler_text: str):
