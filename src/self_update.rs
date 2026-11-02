@@ -72,6 +72,21 @@ pub fn find_repo_root_upwards(start: &Path) -> Option<PathBuf> {
         .map(|a| a.to_path_buf())
 }
 
+/// Unix seconds since the epoch (0 if the system clock is broken).
+pub fn now_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// True when the UI loop has not ticked for at least `threshold` seconds.
+/// `last_tick == 0` means "no frame has run yet" and is never treated as
+/// stuck, so a freshly started app is never healed prematurely.
+pub fn ui_stuck(last_tick: u64, now: u64, threshold: u64) -> bool {
+    last_tick > 0 && now.saturating_sub(last_tick) >= threshold
+}
+
 /// PowerShell updater: wait for the old process, swap exe, relaunch.
 /// (`test` keeps both script builders compiled everywhere: they are
 /// pure string functions and their tests run on any platform.)
@@ -197,5 +212,25 @@ mod tests {
         let elsewhere = std::env::temp_dir().join("no-repo-here-xyz/file.bin");
         assert_eq!(find_repo_root_upwards(&elsewhere), None);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn ui_stuck_threshold_and_zero_guard() {
+        // last_tick == 0 → never stuck (no frame has run yet).
+        assert!(!ui_stuck(0, 10_000, 1));
+        // Within the threshold → not stuck.
+        assert!(!ui_stuck(100, 200, 120));
+        // At/over the threshold → stuck.
+        assert!(ui_stuck(100, 220, 120));
+        assert!(ui_stuck(100, 1_000, 120));
+        // Clock skew (now < last) → saturating, not stuck.
+        assert!(!ui_stuck(500, 100, 120));
+    }
+
+    #[test]
+    fn now_secs_is_reasonable_and_monotonic() {
+        let a = now_secs();
+        assert!(a > 1_580_000_000);
+        assert!(now_secs() >= a);
     }
 }

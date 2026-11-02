@@ -244,3 +244,201 @@ impl App {
         });
     }
 }
+
+// ---------------------------------------------------------------------------
+// Self-heal watchdog.
+//
+// The normal self-update path (its decision and its restart) runs inside the
+// UI loop. If the UI loop stalls — a hidden or hung window — those messages
+// are never processed and the app can no longer update itself. This
+// independent thread notices when the UI has not ticked for a long, confirmed
+// interval and then performs the rebuild + hand-over itself, on a background
+// thread. It only acts when the UI has been silent for ~3 minutes, so a
+// healthy app (even tray-minimized, which keeps ticking) is never touched.
+// ---------------------------------------------------------------------------
+
+const SELFHEAL_POLL: u64 = 30;
+const SELFHEAL_SUSPECT: u64 = 120;
+const SELFHEAL_CONFIRM: u64 = 180;
+
+/// Spawn the self-heal watchdog (called once from `App::new`).
+pub(crate) fn start_selfheal(ui_tick: std::sync::Arc<std::sync::atomic::AtomicU64>) {
+    std::thread::Builder::new()
+        .name("labshub-selfheal".into())
+        .spawn(move || {
+            loop {
+                std::thread::sleep(std::time::Duration::from_secs(SELFHEAL_POLL));
+                let now = crate::self_update::now_secs();
+                if !crate::self_update::ui_stuck(
+                    ui_tick.load(std::sync::atomic::Ordering::Relaxed),
+                    now,
+                    SELFHEAL_SUSPECT,
+                ) {
+                    continue;
+                }
+                // Suspect: double-confirm after another poll (ignore transient stalls).
+                std::thread::sleep(std::time::Duration::from_secs(SELFHEAL_POLL));
+                let now = crate::self_update::now_secs();
+                if !crate::self_update::ui_stuck(
+                    ui_tick.load(std::sync::atomic::Ordering::Relaxed),
+                    now,
+                    SELFHEAL_CONFIRM,
+                ) {
+                    continue;
+                }
+                crate::util::hub_log(
+                    "[self-heal] UI не отвечает >3 мин — пробую самообновиться (фоновый watchdog)"
+                        .to_string(),
+                );
+                let mut cfg = crate::config::Config::load();
+                if !cfg.auto_self_update || cfg.token.is_empty() {
+                    continue;
+                }
+                match selfheal_try(&cfg) {
+                    SelfHeal::Updated(exe) => {
+                        crate::util::hub_log_block(&format!(
+                            "\n[self-heal] self-update ok — {}\n--- end ---\n",
+                            exe.display()
+                        ));
+                        let diag = std::env::current_exe()
+                            .and_then(|e| crate::self_update::find_repo_root_upwards(&e));
+                        if let Some(root) = &diag {
+                            let _ =
+                                crate::util::push_diagnostics(Some(root.as_path()), "self-heal ok");
+                        }
+                        // Hand over only if the UI is STILL frozen; if it recovered
+                        // during the build, the normal path takes over instead.
+                        if crate::self_update::ui_stuck(
+                            ui_tick.load(std::sync::atomic::Ordering::Relaxed),
+                            crate::self_update::now_secs(),
+                            SELFHEAL_CONFIRM,
+                        ) {
+                            match crate::self_update::launch_updater(&exe) {
+                                Ok(()) => std::process::exit(0),
+                                Err(e) => crate::util::hub_log(&format!(
+                                    "[self-heal] обновлятор не запустился: {e}"
+                                )),
+                            }
+                        }
+                    }
+                    SelfHeal::BuildFailed(sha) => {
+                        // Never auto-rebuild this commit again (avoids a loop).
+                        cfg.skip_update_sha = sha;
+                        cfg.save();
+                        crate::util::hub_log(
+                            "[self-heal] сборка нового коммита упала — помечен как «пропустить»"
+                                .to_string(),
+                        );
+                    }
+                    SelfHeal::None => {}
+                }
+            }
+        })
+        .ok();
+}
+
+/// Outcome of a watchdog self-heal attempt.
+enum SelfHeal {
+    /// A fresh exe was built.
+    Updated(PathBuf),
+    /// Nothing to update to (no code change, or the commit is already skipped).
+    None,
+    /// The build failed for this sha (mark it skipped to avoid a rebuild loop).
+    BuildFailed(String),
+}
+
+fn selfheal_try(cfg: &crate::config::Config) -> SelfHeal {
+    let sha = match crate::self_update::effective_update(&cfg.token) {
+        Ok(s) => s,
+        Err(e) => {
+            crate::util::hub_log(&format!("[self-heal] проверка обновлений: {e}"));
+            return SelfHeal::None;
+        }
+    };
+    if !crate::self_update::update_available(&sha) || cfg.skip_update_sha == sha {
+        return SelfHeal::None;
+    }
+    match selfheal_build(&cfg.token, &cfg.projects_path()) {
+        Ok(exe) => SelfHeal::Updated(exe),
+        Err(e) => {
+            crate::util::hub_log(&format!("[self-heal] сборка не удалась: {e}"));
+            SelfHeal::BuildFailed(sha)
+        }
+    }
+}
+
+/// Build a fresh exe from the tracked branch, fully self-contained (no App /
+/// UI state) so the watchdog can run it on a background thread.
+fn selfheal_build(token: &str, projects_path: &std::path::Path) -> Result<PathBuf, String> {
+    let git = Git::new(token);
+    let clone_dest = projects_path.join("labs.hub.proto-1");
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(root) = crate::self_update::find_repo_root_upwards(&exe) {
+            candidates.push(root);
+        }
+    }
+    candidates.push(clone_dest.clone());
+    let mut root: Option<PathBuf> = None;
+    for cand in &candidates {
+        if !cand.join(".git").exists() {
+            continue;
+        }
+        let is_self = git
+            .remote_url(cand)
+            .and_then(|u| crate::github::parse_full_name(&u))
+            .as_deref()
+            == Some(crate::self_update::SELF_REPO);
+        if is_self {
+            root = Some(cand.clone());
+            break;
+        }
+    }
+    let root = match root {
+        Some(r) => r,
+        None => {
+            if let Some(parent) = clone_dest.parent() {
+                std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            }
+            if !clone_dest.join(".git").exists() {
+                clone_atomic(
+                    &git,
+                    &format!("https://github.com/{}.git", crate::self_update::SELF_REPO),
+                    &clone_dest,
+                    false,
+                )?;
+            }
+            clone_dest.clone()
+        }
+    };
+    git.fetch(&root)?;
+    if !git.is_clean(&root) {
+        return Err(
+            "В папке Labs Hub есть незакоммиченные изменения — обновление остановлено".into(),
+        );
+    }
+    if let Some(br) = crate::self_update::current_branch() {
+        git.switch(&root, br)?;
+    }
+    git.pull_ff(&root)?;
+    let logs = crate::runner::new_log_buf();
+    let target = root.join("target-update");
+    let spec = CmdSpec::Args("cargo".into(), vec!["build".into(), "--release".into()]);
+    crate::runner::run_captured(
+        &spec,
+        &root,
+        &logs,
+        &[(
+            "CARGO_TARGET_DIR".to_string(),
+            target.to_string_lossy().to_string(),
+        )],
+    )?;
+    let exe = target
+        .join("release")
+        .join(format!("LabsHub{}", std::env::consts::EXE_SUFFIX));
+    if exe.is_file() {
+        Ok(exe)
+    } else {
+        Err("Собранный исполняемый файл не найден".into())
+    }
+}

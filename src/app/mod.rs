@@ -317,6 +317,9 @@ pub struct App {
     /// A real quit is in progress (self-update restart or tray "Выйти"):
     /// let the window actually close instead of cancelling it into the tray.
     force_close: bool,
+    /// Unix seconds of the last UI frame; the self-heal watchdog reads this to
+    /// tell a live app from a frozen one (0 until the first frame runs).
+    ui_tick: std::sync::Arc<std::sync::atomic::AtomicU64>,
     /// Folder-watch fingerprint of the scan roots (names only).
     roots_sig: u64,
     /// Last folder-watch poll.
@@ -447,8 +450,13 @@ impl App {
         let first_run = cfg.token.is_empty();
         let in_tray = cfg.in_tray;
         let (tx, rx) = channel();
+        let ui_tick = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+        // Independent of the UI loop: lets a frozen app still self-update
+        // (see selfupd::start_selfheal).
+        selfupd::start_selfheal(ui_tick.clone());
         Self {
             cfg,
+            ui_tick,
             egui_ctx: cc.egui_ctx.clone(),
             tx,
             rx,
@@ -824,6 +832,11 @@ impl App {
 
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // Liveness for the self-heal watchdog: proves the UI loop is ticking.
+        self.ui_tick.store(
+            crate::self_update::now_secs(),
+            std::sync::atomic::Ordering::Relaxed,
+        );
         if !self.started {
             self.started = true;
             // Paint the cloud gallery from the on-disk repo list
