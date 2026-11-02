@@ -13,6 +13,12 @@
 # itself, so without the guard the bot's own result push would re-trigger
 # the workflow forever. Every heavy job is therefore guarded on the marker
 # (a manual workflow_dispatch always runs, a human push always runs).
+#
+# FEEDBACK LOOP: the windows job always commits its result — success or
+# failure — as .ci/check.log (full cargo output) and .ci/STATUS (one line:
+# "OK" or "FAILED:<step>"). Because the commit step is `if: always()`, the
+# log lands on the branch even when the build breaks, so the agent (which
+# cannot read Actions runs) reads the failure straight from the branch file.
 
 name: check
 
@@ -56,12 +62,13 @@ jobs:
       - name: Check, build, smoke run
         shell: pwsh
         run: .\tools\ci-windows.ps1
-      - name: Commit results
+      - name: Commit results (always — so a broken build's log lands too)
+        if: always()
         shell: bash
         run: |
           git config user.name "ci-bot"
           git config user.email "ci-bot@users.noreply.github.com"
-          git add -f .ci/check.log
+          git add -f .ci/check.log .ci/STATUS
           git diff --cached --quiet || git commit -m "ci: windows check [skip ci]"
           for i in 1 2 3 4 5; do
             git pull --rebase origin "$GITHUB_REF_NAME" && git push origin "HEAD:$GITHUB_REF_NAME" && break || sleep 5
