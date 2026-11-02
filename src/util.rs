@@ -1028,7 +1028,10 @@ pub fn search_filenames(
                         .unwrap_or(&path)
                         .to_string_lossy()
                         .to_string();
-                    if rel.to_lowercase().contains(&q) {
+                    // Match against a forward-slash form so a "/" query
+                    // works on every OS (Windows paths use backslashes).
+                    let rel_slash = rel.replace('\\', "/");
+                    if rel_slash.to_lowercase().contains(&q) {
                         out.push((id.clone(), rel));
                         mine += 1;
                     }
