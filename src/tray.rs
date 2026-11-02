@@ -12,6 +12,8 @@ use tray_icon::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIc
 pub(crate) enum TrayCmd {
     Show,
     StopAll,
+    /// Push the diagnostics report (hub log + journal) to the branch.
+    SendLog,
     Quit,
 }
 
@@ -28,14 +30,17 @@ impl Tray {
         let menu = Menu::new();
         let show_item = MenuItem::new("Показать Labs Hub", true, None);
         let stop_item = MenuItem::new("Остановить все серверы", true, None);
+        let sendlog_item = MenuItem::new("Отправить диагностику", true, None);
         let quit_item = MenuItem::new("Выйти", true, None);
-        let (show_id, stop_id, quit_id) = (
+        let (show_id, stop_id, sendlog_id, quit_id) = (
             show_item.id().clone(),
             stop_item.id().clone(),
+            sendlog_item.id().clone(),
             quit_item.id().clone(),
         );
         menu.append(&show_item).ok()?;
         menu.append(&stop_item).ok()?;
+        menu.append(&sendlog_item).ok()?;
         menu.append(&quit_item).ok()?;
         let tx_menu = tx.clone();
         let ctx_menu = ctx.clone();
@@ -44,6 +49,8 @@ impl Tray {
                 TrayCmd::Show
             } else if e.id == stop_id {
                 TrayCmd::StopAll
+            } else if e.id == sendlog_id {
+                TrayCmd::SendLog
             } else if e.id == quit_id {
                 TrayCmd::Quit
             } else {

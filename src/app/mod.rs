@@ -310,6 +310,8 @@ pub struct App {
     tray_tried: bool,
     /// Running-server count last pushed into the tray tooltip.
     tray_count: usize,
+    /// Window hidden to the tray (close-to-tray); unhidden by tray Show.
+    window_hidden: bool,
     /// Folder-watch fingerprint of the scan roots (names only).
     roots_sig: u64,
     /// Last folder-watch poll.
@@ -514,6 +516,7 @@ impl App {
             tray: None,
             tray_tried: false,
             tray_count: usize::MAX,
+            window_hidden: false,
             roots_sig: 0,
             last_roots_poll: Instant::now(),
             auto_cleaned: false,
@@ -988,10 +991,34 @@ impl eframe::App for App {
                 self.pending_open_base = None;
             }
         }
+        // Close-to-tray: the X button hides the window instead of quitting;
+        // only the tray "Выйти" (TrayCmd::Quit) actually closes. Screenshot
+        // mode keeps its deterministic close. We strip the close event so
+        // eframe doesn't also tear the window down.
+        if self.shot.is_none()
+            && ctx.input(|i| {
+                i.events
+                    .iter()
+                    .any(|e| matches!(e, egui::Event::WindowCloseButtonClicked))
+            })
+        {
+            self.window_hidden = true;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+            ctx.input_mut(|i| {
+                i.events
+                    .retain(|e| !matches!(e, egui::Event::WindowCloseButtonClicked));
+            });
+        }
         // System tray: created once on the first frame (never in
         // screenshot mode), then polled for menu/click commands.
         if !self.tray_tried {
             self.tray_tried = true;
+            crate::util::hub_log(&format!(
+                "[startup] Labs Hub {} ({} {}) launched",
+                env!("CARGO_PKG_VERSION"),
+                std::env::consts::OS,
+                std::env::consts::ARCH
+            ));
             if self.shot.is_none() {
                 self.tray = crate::tray::Tray::new(self.egui_ctx.clone());
             }
@@ -1010,6 +1037,10 @@ impl eframe::App for App {
             for cmd in cmds {
                 match cmd {
                     crate::tray::TrayCmd::Show => {
+                        if self.window_hidden {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+                            self.window_hidden = false;
+                        }
                         ctx.send_viewport_cmd(egui::ViewportCommand::Focus)
                     }
                     crate::tray::TrayCmd::StopAll => {
@@ -1021,6 +1052,25 @@ impl eframe::App for App {
                         if n > 0 {
                             self.toast(format!("Остановлено серверов: {n}"));
                         }
+                    }
+                    crate::tray::TrayCmd::SendLog => {
+                        self.toast("Собираю и отправляю диагностику…");
+                        // Prefer the repo around the running exe; fall back to
+                        // the working tree inside push_diagnostics.
+                        let exe_root = std::env::current_exe()
+                            .ok()
+                            .and_then(|e| crate::self_update::find_repo_root_upwards(&e));
+                        self.spawn(move |_tx, _ctx| {
+                            match crate::util::push_diagnostics(
+                                exe_root.as_deref(),
+                                "manual (tray)",
+                            ) {
+                                Ok(()) => crate::util::hub_log("[diagnostics] pushed (manual)"),
+                                Err(e) => {
+                                    crate::util::hub_log(&format!("[diagnostics] push failed: {e}"))
+                                }
+                            }
+                        });
                     }
                     crate::tray::TrayCmd::Quit => {
                         ctx.send_viewport_cmd(egui::ViewportCommand::Close)

@@ -527,6 +527,13 @@ pub fn journal_path() -> PathBuf {
     data_dir().join("journal.jsonl")
 }
 
+/// Full operational log of the hub itself (startup, sync, self-update,
+/// errors) — as opposed to the per-project run logs. Fed into the
+/// diagnostics report the app can push for remote debugging.
+pub fn hub_log_path() -> PathBuf {
+    data_dir().join("labshub.log")
+}
+
 pub fn previews_dir() -> PathBuf {
     let d = data_dir().join("previews");
     let _ = std::fs::create_dir_all(&d);

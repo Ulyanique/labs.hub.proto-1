@@ -1191,6 +1191,203 @@ pub fn journal_load(path: &std::path::Path) -> Vec<JournalEvent> {
         .collect()
 }
 
+// ---------------------------------------------------------------------------
+// Operational hub log + remote diagnostics
+// ---------------------------------------------------------------------------
+
+/// Serializes hub-log writes (appended from the UI thread and background
+/// spawns alike) so a rotate can't interleave with an append.
+static HUB_LOG_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+const HUB_LOG_ROTATE_LINES: usize = 2000;
+
+fn now_secs() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+fn hub_log_rotate_if_needed(path: &std::path::Path) {
+    // Size-check is a cheap metadata read; only read the contents to trim.
+    let big = std::fs::metadata(path)
+        .map(|m| m.len() > 1_000_000)
+        .unwrap_or(false);
+    if !big {
+        return;
+    }
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return;
+    };
+    let lines: Vec<&str> = text.lines().collect();
+    if lines.len() <= HUB_LOG_ROTATE_LINES {
+        return;
+    }
+    let kept = lines[lines.len() - HUB_LOG_ROTATE_LINES..].join("\n") + "\n";
+    let _ = crate::config::write_atomic(path, &kept);
+}
+
+/// Core append (caller holds HUB_LOG_LOCK): timestamp + write + rotate.
+fn hub_log_line_locked(path: &std::path::Path, text: &str) {
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+    {
+        use std::io::Write;
+        let _ = writeln!(f, "[{}] {text}", now_secs());
+    }
+    hub_log_rotate_if_needed(path);
+}
+
+/// Append one line to the hub's operational log (~/.labshub/labshub.log).
+/// Best-effort: logging must never break the operation it describes.
+pub fn hub_log(msg: &str) {
+    let _g = HUB_LOG_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    hub_log_line_locked(&crate::config::hub_log_path(), msg);
+}
+
+/// Append a multi-line block (e.g. a captured subprocess tail) as one log entry.
+pub fn hub_log_block(text: &str) {
+    let _g = HUB_LOG_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    hub_log_line_locked(&crate::config::hub_log_path(), text);
+}
+
+fn git_out(root: Option<&std::path::Path>, args: &[&str]) -> String {
+    let mut c = std::process::Command::new("git");
+    if let Some(r) = root {
+        c.current_dir(r);
+    }
+    c.args(args);
+    no_window(&mut c);
+    c.output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_default()
+}
+
+/// Assemble a self-contained diagnostics report: identity + the hub log tail
+/// + recent journal. This is what the app pushes to the branch for remote
+/// debugging when it can't otherwise be reached.
+pub fn build_diagnostics_report(reason: &str) -> String {
+    let mut out = String::new();
+    out.push_str(&format!("# Labs Hub diagnostics — {reason}\n"));
+    out.push_str(&format!("version: {}\n", env!("CARGO_PKG_VERSION")));
+    out.push_str(&format!(
+        "os: {} ({})\n",
+        std::env::consts::OS,
+        std::env::consts::ARCH
+    ));
+    out.push_str(&format!(
+        "git toplevel: {}\n",
+        git_out(None, &["rev-parse", "--show-toplevel"])
+    ));
+    out.push_str(&format!(
+        "git branch: {}\n",
+        git_out(None, &["rev-parse", "--abbrev-ref", "HEAD"])
+    ));
+    out.push_str(&format!(
+        "git head: {}\n",
+        git_out(None, &["rev-parse", "--short", "HEAD"])
+    ));
+
+    out.push_str("\n--- hub log (tail 400) ---\n");
+    match std::fs::read_to_string(crate::config::hub_log_path()) {
+        Ok(t) => {
+            let lines: Vec<&str> = t.lines().collect();
+            let start = lines.len().saturating_sub(400);
+            out.push_str(&lines[start..].join("\n"));
+            out.push('\n');
+        }
+        Err(_) => out.push_str("(no hub log yet)\n"),
+    }
+
+    out.push_str("\n--- journal (tail 120) ---\n");
+    let j = journal_load(&crate::config::journal_path());
+    let start = j.len().saturating_sub(120);
+    for ev in j.iter().skip(start) {
+        out.push_str(&format!(
+            "[{}] {:?} [{}] {}\n",
+            ev.ts, ev.kind, ev.project, ev.msg
+        ));
+    }
+    out
+}
+
+/// Write the diagnostics report into `<repo>/.ci/diagnostics.log` and push it
+/// to the current branch with `[skip ci]`. `repo_root` is used when known
+/// (self-update knows its source); otherwise the current working tree is used.
+/// Best-effort and idempotent; returns an error string describing what failed.
+pub fn push_diagnostics(repo_root: Option<&std::path::Path>, reason: &str) -> Result<(), String> {
+    let report = build_diagnostics_report(reason);
+    let root: PathBuf = match repo_root {
+        Some(p) => p.to_path_buf(),
+        None => {
+            let t = git_out(None, &["rev-parse", "--show-toplevel"]);
+            if t.is_empty() {
+                return Err("not inside a git repository".into());
+            }
+            PathBuf::from(t)
+        }
+    };
+    let ci = root.join(".ci");
+    std::fs::create_dir_all(&ci).map_err(|e| e.to_string())?;
+    std::fs::write(ci.join("diagnostics.log"), &report).map_err(|e| e.to_string())?;
+
+    let branch = git_out(Some(&root), &["rev-parse", "--abbrev-ref", "HEAD"]);
+    if branch.is_empty() {
+        return Err("cannot determine the current branch".into());
+    }
+    let run = |args: &[&str]| -> Result<(), String> {
+        let mut c = std::process::Command::new("git");
+        c.current_dir(&root).args(args);
+        no_window(&mut c);
+        let o = c.output().map_err(|e| e.to_string())?;
+        if o.status.success() {
+            Ok(())
+        } else {
+            Err(format!(
+                "git {} failed: {}",
+                args.join(" "),
+                String::from_utf8_lossy(&o.stderr).trim()
+            ))
+        }
+    };
+    run(&["add", "-f", ".ci/diagnostics.log"])?;
+    // Commit only if the report actually changed, to avoid empty commits.
+    let changed = std::process::Command::new("git")
+        .current_dir(&root)
+        .args(["diff", "--cached", "--quiet"])
+        .output()
+        .map(|o| o.status.code() != Some(0))
+        .unwrap_or(true);
+    if changed {
+        run(&["commit", "-m", &format!("diagnostics: {reason} [skip ci]")])?;
+    }
+    // Push, rebasing and retrying if the branch moved under us.
+    for _ in 0..3 {
+        let push = std::process::Command::new("git")
+            .current_dir(&root)
+            .args(["push", "origin", &format!("HEAD:{branch}")])
+            .output();
+        if let Ok(o) = &push {
+            if o.status.success() {
+                return Ok(());
+            }
+        }
+        let _ = run(&["pull", "--rebase", "origin", &branch]);
+    }
+    Err("git push failed after retries".into())
+}
+
 #[cfg(test)]
 mod copy_tests {
     use super::*;
@@ -1449,6 +1646,28 @@ mod copy_tests {
         }
         let loaded = journal_load(&path);
         assert_eq!(loaded.len(), nonempty.len());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn hub_log_appends_and_report_is_structured() {
+        let base = std::env::temp_dir().join(format!("labshub-hublog-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let path = base.join("labshub.log");
+        hub_log_line_locked(&path, "first line");
+        hub_log_line_locked(&path, "second line");
+        let t = std::fs::read_to_string(&path).unwrap_or_default();
+        assert!(t.contains("first line"));
+        assert!(t.contains("second line"));
+        assert_eq!(t.lines().count(), 2); // one "[ts] …" line per call
+
+        // The report is structural: it reads the real ~/.labshub (harmless)
+        // and git (empty outside a repo), so we only assert the shape.
+        let rep = build_diagnostics_report("self-test");
+        assert!(rep.contains("Labs Hub diagnostics — self-test"));
+        assert!(rep.contains("version:"));
+        assert!(rep.contains("--- hub log (tail 400) ---"));
+        assert!(rep.contains("--- journal (tail 120) ---"));
         let _ = std::fs::remove_dir_all(&base);
     }
 }
