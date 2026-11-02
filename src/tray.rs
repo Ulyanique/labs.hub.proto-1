@@ -61,6 +61,7 @@ impl Tray {
             }
         }));
         let tx_click = tx;
+        let ctx_click = ctx.clone();
         TrayIconEvent::set_event_handler(Some(move |e| {
             if matches!(
                 e,
@@ -71,7 +72,7 @@ impl Tray {
                 }
             ) && tx_click.send(TrayCmd::Show).is_ok()
             {
-                ctx.request_repaint();
+                ctx_click.request_repaint();
             }
         }));
         // Liveness heartbeat: while the window is minimized in the tray,

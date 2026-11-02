@@ -196,15 +196,8 @@ impl App {
             let (tail, warns) = {
                 let log = logs.lock().unwrap();
                 let all: Vec<&str> = log.iter().map(String::as_str).collect();
-                let tail: String = all
-                    .iter()
-                    .rev()
-                    .take(300)
-                    .copied()
-                    .collect::<Vec<_>>()
-                    .into_iter()
-                    .rev()
-                    .join("\n");
+                let start = all.len().saturating_sub(300);
+                let tail: String = all[start..].join("\n");
                 // Each warning/error header plus its `--> file:line` location.
                 let mut warns = String::new();
                 let mut prev_header = false;
