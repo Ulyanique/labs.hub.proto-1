@@ -380,7 +380,12 @@ fn run_version(exe: &PathBuf, args: &[&str]) -> Option<String> {
 }
 
 fn probe(name: &'static str, candidates: &[&str]) -> ToolInfo {
-    let version = find_on_path(candidates).and_then(|exe| run_version(&exe, &["--version"]));
+    probe_cmd(name, candidates, &["--version"])
+}
+
+/// probe() with a custom version invocation (go wants a subcommand).
+fn probe_cmd(name: &'static str, candidates: &[&str], args: &[&str]) -> ToolInfo {
+    let version = find_on_path(candidates).and_then(|exe| run_version(&exe, args));
     ToolInfo { name, version }
 }
 
@@ -395,6 +400,12 @@ pub fn detect_tools() -> Vec<ToolInfo> {
         probe("python", &["python", "py", "python3"]),
         probe("cargo", &["cargo"]),
     ];
+    tools.push(probe_cmd("go", &["go"], &["version"]));
+    tools.push(probe("deno", &["deno"]));
+    tools.push(probe("bun", &["bun"]));
+    tools.push(probe("php", &["php"]));
+    tools.push(probe("ruby", &["ruby"]));
+    tools.push(probe("dotnet", &["dotnet"]));
     // pwsh answers --version; built-in Windows PowerShell does not,
     // so for it mere presence on PATH is enough.
     let mut shell = probe("PowerShell", &["pwsh"]);
@@ -1095,6 +1106,73 @@ pub fn valid_repo_name(name: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
 }
 
+/// One persisted journal event kind (activity log).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
+pub enum JournalKind {
+    RunStarted,
+    RunExited,
+    RunFailed,
+    Installed,
+    InstallFailed,
+    Cloned,
+    CloneFailed,
+    Updated,
+    UpdateApplied,
+}
+
+/// One persisted journal event (one JSON object per line in
+/// ~/.labshub/journal.jsonl).
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct JournalEvent {
+    pub ts: i64,
+    pub kind: JournalKind,
+    /// Project id (folder name); "" for hub-global events.
+    pub project: String,
+    pub msg: String,
+}
+
+/// Append one event to the journal file (best-effort; the journal
+/// must never break the operation it describes).
+pub fn journal_append(path: &std::path::Path, ev: &JournalEvent) {
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Ok(line) = serde_json::to_string(ev) {
+        use std::io::Write;
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+        {
+            let _ = writeln!(f, "{line}");
+        }
+    }
+}
+
+/// Trim the journal file to its last `keep` lines (best-effort).
+pub fn journal_rotate_in_place(path: &std::path::Path, keep: usize) {
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return;
+    };
+    let lines: Vec<&str> = text.lines().collect();
+    if lines.len() <= keep {
+        return;
+    }
+    let kept = lines[lines.len() - keep..].join("\n") + "\n";
+    let _ = std::fs::write(path, kept);
+}
+
+/// Load journal events (oldest first); unparseable lines are
+/// skipped so one torn write can't lose the whole history.
+pub fn journal_load(path: &std::path::Path) -> Vec<JournalEvent> {
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return Vec::new();
+    };
+    text.lines()
+        .filter_map(|l| serde_json::from_str(l).ok())
+        .collect()
+}
+
 #[cfg(test)]
 mod copy_tests {
     use super::*;
@@ -1249,5 +1327,45 @@ mod copy_tests {
         assert!(!valid_repo_name("has space"));
         assert!(!valid_repo_name("с-русским"));
         assert!(!valid_repo_name(&"x".repeat(101)));
+    }
+
+    #[test]
+    fn journal_append_load_rotate() {
+        let base = std::env::temp_dir().join(format!("labshub-journal-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let path = base.join("journal.jsonl");
+        let ev = |ts: i64, msg: &str| JournalEvent {
+            ts,
+            kind: JournalKind::RunStarted,
+            project: "p".into(),
+            msg: msg.into(),
+        };
+        journal_append(&path, &ev(1, "one"));
+        journal_append(&path, &ev(2, "two"));
+        journal_append(&path, &ev(3, "three"));
+        let loaded = journal_load(&path);
+        assert_eq!(loaded.len(), 3);
+        assert_eq!(loaded[0].msg, "one");
+        // Rotate keeps the newest `keep` good lines.
+        journal_rotate_in_place(&path, 2);
+        let loaded = journal_load(&path);
+        assert_eq!(loaded.len(), 2);
+        assert_eq!(loaded[0].msg, "two");
+        assert_eq!(loaded[1].msg, "three");
+        // A torn line doesn't lose the good events around it.
+        {
+            use std::io::Write;
+            let mut f = std::fs::OpenOptions::new()
+                .append(true)
+                .open(&path)
+                .unwrap();
+            writeln!(f, "{{torn").unwrap();
+        }
+        journal_append(&path, &ev(4, "four"));
+        let loaded = journal_load(&path);
+        assert_eq!(loaded.len(), 3);
+        assert_eq!(loaded[0].msg, "two");
+        assert_eq!(loaded[2].msg, "four");
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

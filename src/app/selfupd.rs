@@ -62,6 +62,14 @@ impl App {
         }
         self.update_pending = false;
         self.update_building = true;
+        self.journal(
+            crate::util::JournalKind::UpdateApplied,
+            "",
+            match &self.update_latest {
+                Some(sha) => format!("коммит {}", crate::self_update::short(sha)),
+                None => String::new(),
+            },
+        );
         self.begin_self_update();
     }
 

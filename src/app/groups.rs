@@ -3,6 +3,41 @@
 use super::*;
 
 impl App {
+    /// Append one event to the activity journal (best-effort;
+    /// rotates the file to ~500 entries in the background).
+    pub(crate) fn journal(&mut self, kind: crate::util::JournalKind, project: &str, msg: String) {
+        let ev = crate::util::JournalEvent {
+            ts: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs() as i64)
+                .unwrap_or(0),
+            kind,
+            project: project.to_string(),
+            msg,
+        };
+        crate::util::journal_append(&crate::config::journal_path(), &ev);
+        self.journal_dirty = true;
+        self.journal_count += 1;
+        if self.journal_count % 64 == 0 {
+            let path = crate::config::journal_path();
+            self.spawn(move |_tx, _ctx| {
+                crate::util::journal_rotate_in_place(&path, 500);
+            });
+        }
+    }
+
+    /// Kick off the environment probe once (results land in the
+    /// same cache Settings -> Диагностика uses).
+    pub(crate) fn ensure_diag_tools(&mut self) {
+        if self.diag.is_some() || self.diag_busy {
+            return;
+        }
+        self.diag_busy = true;
+        self.spawn(move |tx, ctx| {
+            send(&tx, &ctx, Msg::DiagReady(crate::util::detect_tools()));
+        });
+    }
+
     /// Repository groups for the gallery: every repository is ONE card,
     /// its local copies (main + branch variants) live inside, on the
     /// project page. Returns (base, representative index, local copies).

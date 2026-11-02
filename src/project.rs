@@ -43,6 +43,23 @@ impl Kind {
         Kind::ALL.into_iter().find(|k| k.label() == label)
     }
 
+    /// External tools running this stack needs (preflight chips
+    /// on the project page; names match detect_tools entries).
+    pub fn needed_tools(&self) -> &'static [&'static str] {
+        match self {
+            Kind::Node => &["node", "npm"],
+            Kind::Rust => &["cargo"],
+            Kind::Python => &["python"],
+            Kind::Go => &["go"],
+            Kind::Deno => &["deno"],
+            Kind::Bun => &["bun"],
+            Kind::Php => &["php"],
+            Kind::Ruby => &["ruby"],
+            Kind::DotNet => &["dotnet"],
+            _ => &[],
+        }
+    }
+
     pub fn label(&self) -> &'static str {
         match self {
             Kind::Node => "Node.js",

@@ -229,6 +229,7 @@ impl App {
                         ));
                     }
                     let has_override = self.cfg.overrides.contains_key(&base);
+                    self.ensure_diag_tools();
                     if ui
                         .button(
                             RichText::new(if has_override {
@@ -244,6 +245,34 @@ impl App {
                         actions.push(Action::EditOverride(base.clone()));
                     }
                 });
+                // Toolchain preflight for this project's stack.
+                if let Some(tools) = &self.diag {
+                    let kind = self
+                        .projects
+                        .iter()
+                        .find(|p| base_of_project(p) == base)
+                        .map(|p| p.kind);
+                    if let Some(kind) = kind {
+                        let needed = kind.needed_tools();
+                        if !needed.is_empty() {
+                            ui.horizontal(|ui| {
+                                ui.add_space(14.0);
+                                ui.label(RichText::new("Тулчейн:").size(11.5).color(C_DIM));
+                                for name in needed {
+                                    let found = tools.iter().find(|t| t.name == *name);
+                                    let (text, color) = match found {
+                                        Some(t) => match &t.version {
+                                            Some(v) => (format!("{name} ✓ {v}"), C_DIM),
+                                            None => (format!("{name} ✗ не найден"), C_RED),
+                                        },
+                                        None => (format!("{name} ?"), C_DIM),
+                                    };
+                                    ui.label(RichText::new(text).size(11.5).color(color));
+                                }
+                            });
+                        }
+                    }
+                }
                 // Free-form user tags for this repository.
                 if self.tag_draft.0 != base {
                     self.tag_draft = (base.clone(), String::new());

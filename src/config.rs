@@ -522,6 +522,11 @@ pub fn discarded_dir() -> PathBuf {
     d
 }
 
+/// Persistent activity journal (JSON Lines, rotated to ~500).
+pub fn journal_path() -> PathBuf {
+    data_dir().join("journal.jsonl")
+}
+
 pub fn previews_dir() -> PathBuf {
     let d = data_dir().join("previews");
     let _ = std::fs::create_dir_all(&d);

@@ -53,6 +53,13 @@ impl App {
                 {
                     self.content_open = true;
                 }
+                if ui
+                    .button(RichText::new("Журнал").size(11.5))
+                    .on_hover_text("Журнал активности: запуски, установки, обновления")
+                    .clicked()
+                {
+                    self.journal_open = true;
+                }
                 ui.add_space(8.0);
                 let fcounts = self.filter_counts();
                 for (i, (f, label)) in FILTERS.iter().enumerate() {

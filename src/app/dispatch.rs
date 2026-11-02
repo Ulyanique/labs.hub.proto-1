@@ -385,6 +385,7 @@ impl App {
                     Ok(p) => {
                         let pid = p.id.clone();
                         let pname = p.name.clone();
+                        self.journal(crate::util::JournalKind::Cloned, &pid, String::new());
                         self.upsert(p);
                         if !ctx.input(|i| i.focused) {
                             crate::tray::os_notify(
@@ -438,6 +439,11 @@ impl App {
                     }
                     if updated && new_count > 0 {
                         self.record_whatsnew(&id, new_commits, new_count);
+                        self.journal(
+                            crate::util::JournalKind::Updated,
+                            &id,
+                            format!("+{new_count} коммитов"),
+                        );
                     }
                     let mut changed_path: Option<PathBuf> = None;
                     let mut name = String::new();
@@ -486,6 +492,17 @@ impl App {
                 }
                 Msg::Installed { id, result } => match result {
                     Ok(()) => {
+                        self.journal(crate::util::JournalKind::Installed, &id, String::new());
+                        if !ctx.input(|i| i.focused) {
+                            let name = self
+                                .project(&id)
+                                .map(|p| p.name.clone())
+                                .unwrap_or_else(|| id.clone());
+                            crate::tray::os_notify(
+                                "Labs Hub",
+                                &format!("Зависимости установлены: {name}"),
+                            );
+                        }
                         self.install_pnpm.remove(&id);
                         self.installed_once.insert(id.clone());
                         if !ctx.input(|i| i.focused) {
@@ -509,6 +526,7 @@ impl App {
                         }
                     }
                     Err(e) => {
+                        self.journal(crate::util::JournalKind::InstallFailed, &id, String::new());
                         // Smart fallback: a failed pnpm install gets
                         // one automatic npm retry (strict pnpm layout
                         // breaks some projects); the repo is then
@@ -715,6 +733,17 @@ impl App {
                         .unwrap_or_default();
                     if was_tracked {
                         self.persist_running();
+                    }
+                    if was_tracked && !requested {
+                        let (kind, msg) = if code == Some(0) {
+                            (crate::util::JournalKind::RunExited, String::new())
+                        } else {
+                            (
+                                crate::util::JournalKind::RunFailed,
+                                format!("код {code:?} после {} с", uptime.as_secs()),
+                            )
+                        };
+                        self.journal(kind, &id, msg);
                     }
                     let want_open = self.open_when_ready.remove(&id);
                     if was_tracked {

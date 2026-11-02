@@ -363,6 +363,7 @@ impl App {
             Ok(r) => {
                 let url_now = r.url();
                 self.running.insert(id.to_string(), r);
+                self.journal(crate::util::JournalKind::RunStarted, id, String::new());
                 self.failed_runs.remove(id);
                 self.persist_running();
                 self.set_state(id, State::Idle);
@@ -372,6 +373,11 @@ impl App {
                 }
             }
             Err(e) => {
+                self.journal(
+                    crate::util::JournalKind::RunFailed,
+                    id,
+                    "не удалось запустить".to_string(),
+                );
                 self.toast(e.clone());
                 let logs = self.log_buf(id);
                 push_log(&logs, format!("[labshub] {e}"));

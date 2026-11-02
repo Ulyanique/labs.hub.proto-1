@@ -289,6 +289,12 @@ pub struct App {
     content_hits: Vec<(String, crate::util::FileHit)>,
     /// Query the current hits belong to (stale results dropped).
     content_done_query: String,
+    /// Activity journal window state (events loaded lazily on open).
+    journal_open: bool,
+    journal_events: Vec<crate::util::JournalEvent>,
+    journal_filter: String,
+    journal_dirty: bool,
+    journal_count: u64,
     /// Filename-search hits of the last content search: (id, rel path).
     content_name_hits: Vec<(String, String)>,
     /// "Find in log" filter text of the log panel.
@@ -496,6 +502,11 @@ impl App {
             content_busy: false,
             content_hits: Vec::new(),
             content_done_query: String::new(),
+            journal_open: false,
+            journal_events: Vec::new(),
+            journal_filter: String::new(),
+            journal_dirty: true,
+            journal_count: 0,
             content_name_hits: Vec::new(),
             log_find: String::new(),
             preset_draft: None,
@@ -947,6 +958,21 @@ impl eframe::App for App {
         self.override_window(ctx);
         self.content_search_window(ctx);
         self.palette_window(ctx);
+        self.journal_window(ctx);
+        // Template creation landing: once the fresh clone shows up
+        // as a local project, open its page (give up after 10 min).
+        if let Some((base, since)) = self.pending_open_base.clone() {
+            if self
+                .projects
+                .iter()
+                .any(|p| p.is_local() && base_of_project(p) == base)
+            {
+                self.pending_open_base = None;
+                self.open_repo = Some(base);
+            } else if since.elapsed() > Duration::from_secs(600) {
+                self.pending_open_base = None;
+            }
+        }
         self.template_window(ctx);
         // Template creation landing: once the fresh clone shows up
         // as a local project, open its page (give up after 10 min).

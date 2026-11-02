@@ -697,6 +697,138 @@ impl App {
         }
     }
 
+    /// Activity journal: persistent event log (launches, crashes,
+    /// installs, clones, updates), newest first, day-grouped.
+    pub(crate) fn journal_window(&mut self, ctx: &egui::Context) {
+        if !self.journal_open {
+            return;
+        }
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.journal_open = false;
+            return;
+        }
+        if self.journal_dirty {
+            self.journal_dirty = false;
+            self.journal_events = crate::util::journal_load(&crate::config::journal_path());
+        }
+        let mut close = false;
+        let mut open_base: Option<String> = None;
+        let screen = ctx.screen_rect();
+        ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Middle,
+            egui::Id::new("journal_dim"),
+        ))
+        .rect_filled(
+            screen,
+            Rounding::same(0.0),
+            Color32::from_rgba_unmultiplied(0, 0, 0, 130),
+        );
+        egui::Area::new(egui::Id::new("journal"))
+            .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+            .order(egui::Order::Foreground)
+            .show(ctx, |ui| {
+                egui::Frame::window(&ctx.style()).show(ui, |ui| {
+                    ui.set_min_width(dialog_w(ctx, 640.0));
+                    ui.set_max_width(dialog_w(ctx, 640.0));
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new("Журнал активности")
+                                .size(14.0)
+                                .strong()
+                                .color(C_TEXT),
+                        );
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.button("×").clicked() {
+                                close = true;
+                            }
+                        });
+                    });
+                    ui.add_space(6.0);
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.journal_filter)
+                            .hint_text("Фильтр: проект или текст…")
+                            .desired_width(320.0),
+                    );
+                    ui.add_space(6.0);
+                    let f = self.journal_filter.trim().to_lowercase();
+                    egui::ScrollArea::vertical()
+                        .max_height(dialog_scroll_h(ctx, 460.0))
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            let mut last_day = String::new();
+                            let mut shown = 0usize;
+                            for ev in self.journal_events.iter().rev().take(300) {
+                                let (name, base) =
+                                    match self.projects.iter().find(|p| p.id == ev.project) {
+                                        Some(p) => (p.name.clone(), base_of_project(p)),
+                                        None => (ev.project.clone(), ev.project.clone()),
+                                    };
+                                if !f.is_empty()
+                                    && !name.to_lowercase().contains(&f)
+                                    && !ev.msg.to_lowercase().contains(&f)
+                                {
+                                    continue;
+                                }
+                                shown += 1;
+                                let day = crate::util::date_stamp(ev.ts);
+                                if day != last_day {
+                                    ui.label(
+                                        RichText::new(day_header(&day))
+                                            .size(11.0)
+                                            .strong()
+                                            .color(C_DIM),
+                                    );
+                                    last_day = day;
+                                }
+                                ui.horizontal(|ui| {
+                                    let (label, color) = kind_label_color(ev.kind);
+                                    ui.label(
+                                        RichText::new(clock_hm(ev.ts))
+                                            .monospace()
+                                            .size(11.0)
+                                            .color(C_DIM),
+                                    );
+                                    if ev.project.is_empty() {
+                                        ui.label(
+                                            RichText::new("Labs Hub").size(11.5).color(C_TEXT),
+                                        );
+                                    } else if ui
+                                        .button(RichText::new(&name).size(11.5))
+                                        .on_hover_text("Открыть проект")
+                                        .clicked()
+                                    {
+                                        open_base = Some(base.clone());
+                                    }
+                                    ui.label(RichText::new(label).size(11.0).color(color));
+                                    if !ev.msg.is_empty() {
+                                        ui.label(RichText::new(&ev.msg).size(11.0).color(C_DIM));
+                                    }
+                                });
+                            }
+                            if shown == 0 {
+                                ui.label(
+                                    RichText::new(if self.journal_events.is_empty() {
+                                        "Журнал пуст"
+                                    } else {
+                                        "Ничего не находится"
+                                    })
+                                    .size(12.0)
+                                    .color(C_DIM),
+                                );
+                            }
+                        });
+                });
+            });
+        if close {
+            self.journal_open = false;
+            return;
+        }
+        if let Some(base) = open_base {
+            self.journal_open = false;
+            self.execute(Action::EnterProject(base));
+        }
+    }
+
     /// Command palette (Ctrl+K): jump to a project or fire a global
     /// action by typing. Enter/click runs, arrows move, Esc closes.
     pub(crate) fn palette_window(&mut self, ctx: &egui::Context) {
@@ -1548,4 +1680,34 @@ fn hit_job(prefix: &str, text: &str, q_low: &str, dim_text: bool) -> egui::text:
         );
     }
     job
+}
+
+fn kind_label_color(kind: crate::util::JournalKind) -> (&'static str, Color32) {
+    use crate::util::JournalKind::*;
+    match kind {
+        RunStarted => ("запуск", C_GREEN),
+        RunExited => ("остановился", C_DIM),
+        RunFailed => ("упал", C_RED),
+        Installed => ("установлен", C_BLUE),
+        InstallFailed => ("установка не удалась", C_RED),
+        Cloned => ("скачан", C_BLUE),
+        CloneFailed => ("клон не удался", C_RED),
+        Updated => ("обновлён", C_BLUE),
+        UpdateApplied => ("самообновление", C_AMBER),
+    }
+}
+
+/// "20251101" -> "01.11.2025" for journal day headers.
+fn day_header(stamp: &str) -> String {
+    if stamp.len() == 8 {
+        format!("{}.{}.{}", &stamp[6..8], &stamp[4..6], &stamp[0..4])
+    } else {
+        stamp.to_string()
+    }
+}
+
+/// "HH:MM" (UTC) for a unix timestamp.
+fn clock_hm(ts: i64) -> String {
+    let s = ts.rem_euclid(86_400);
+    format!("{:02}:{:02}", s / 3600, (s % 3600) / 60)
 }
