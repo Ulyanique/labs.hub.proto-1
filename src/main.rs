@@ -4,6 +4,7 @@ mod app;
 mod config;
 mod git;
 mod github;
+mod logic;
 mod msg;
 mod preview;
 mod project;

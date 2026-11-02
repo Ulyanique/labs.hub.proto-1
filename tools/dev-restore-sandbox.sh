@@ -295,6 +295,8 @@ pub mod git;
 pub mod project;
 #[path = "/home/user/labs.hub.proto-1/src/github.rs"]
 pub mod github;
+#[path = "/home/user/labs.hub.proto-1/src/logic.rs"]
+pub mod logic;
 #[path = "/home/user/labs.hub.proto-1/src/msg.rs"]
 pub mod msg;
 #[path = "/home/user/labs.hub.proto-1/src/runner.rs"]

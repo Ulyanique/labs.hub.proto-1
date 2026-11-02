@@ -2,38 +2,11 @@
 
 use super::*;
 
-/// Repository a card belongs to: variants group under their base
-/// folder, everything else under its own folder / repo name.
-pub(crate) fn base_of_project(p: &Project) -> String {
-    if let Some(v) = &p.variant_of {
-        return v.clone();
-    }
-    p.folder_name().unwrap_or_else(|| p.id.clone())
-}
-
-pub(crate) fn attach_repo(mut p: Project, repo: &RepoInfo) -> Project {
-    if let Some(ts) = repo
-        .pushed_at
-        .as_deref()
-        .and_then(crate::util::parse_github_time)
-    {
-        p.last_commit_ts = Some(p.last_commit_ts.map_or(ts, |old| old.max(ts)));
-    }
-    p.repo = Some(repo.clone());
-    p.repo_full_name = Some(repo.full_name.clone());
-    p.language = repo.language.clone();
-    p.description = repo.description.clone();
-    p
-}
-
-pub(crate) fn filter_match(filter: &str, name: &str) -> bool {
-    let f = filter.trim().to_lowercase();
-    f.is_empty() || name.to_lowercase().contains(&f)
-}
-
-pub(crate) fn first_line(s: &str) -> String {
-    s.lines().next().unwrap_or("").chars().take(160).collect()
-}
+// Pure business logic lives in `crate::logic` (unit-tested in the offline
+// harness); re-exported here so existing call sites keep working.
+pub(crate) use crate::logic::{
+    attach_repo, base_of_project, filter_match, first_line, want_partial_clone,
+};
 
 pub(crate) fn remove_dir(path: &Path) -> Result<(), String> {
     match std::fs::remove_dir_all(path) {
@@ -74,13 +47,6 @@ pub(crate) fn load_texture(ctx: &egui::Context, id: &str, path: &Path) -> Option
 pub(crate) fn send(tx: &Sender<Msg>, ctx: &egui::Context, m: Msg) {
     let _ = tx.send(m);
     ctx.request_repaint();
-}
-
-/// Clone lazily when the user opted into partial clones — or when
-/// the repo is huge (>500 MiB per GitHub), where a full clone is
-/// mostly waiting: blobs then fetch on demand.
-pub(crate) fn want_partial_clone(cfg: &Config, repo: &RepoInfo) -> bool {
-    cfg.partial_clone || repo.size > 500_000
 }
 
 /// Clone into a sibling `.name.part` folder and rename into place
