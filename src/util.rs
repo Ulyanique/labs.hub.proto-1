@@ -1277,7 +1277,7 @@ fn git_out(root: Option<&std::path::Path>, args: &[&str]) -> String {
 /// Assemble a self-contained diagnostics report: identity + the hub log tail
 /// + recent journal. This is what the app pushes to the branch for remote
 /// debugging when it can't otherwise be reached.
-pub fn build_diagnostics_report(reason: &str) -> String {
+pub fn build_diagnostics_report(reason: &str, git_root: Option<&std::path::Path>) -> String {
     let mut out = String::new();
     out.push_str(&format!("# Labs Hub diagnostics — {reason}\n"));
     out.push_str(&format!("version: {}\n", env!("CARGO_PKG_VERSION")));
@@ -1288,15 +1288,15 @@ pub fn build_diagnostics_report(reason: &str) -> String {
     ));
     out.push_str(&format!(
         "git toplevel: {}\n",
-        git_out(None, &["rev-parse", "--show-toplevel"])
+        git_out(git_root, &["rev-parse", "--show-toplevel"])
     ));
     out.push_str(&format!(
         "git branch: {}\n",
-        git_out(None, &["rev-parse", "--abbrev-ref", "HEAD"])
+        git_out(git_root, &["rev-parse", "--abbrev-ref", "HEAD"])
     ));
     out.push_str(&format!(
         "git head: {}\n",
-        git_out(None, &["rev-parse", "--short", "HEAD"])
+        git_out(git_root, &["rev-parse", "--short", "HEAD"])
     ));
 
     out.push_str("\n--- hub log (tail 400) ---\n");
@@ -1323,11 +1323,12 @@ pub fn build_diagnostics_report(reason: &str) -> String {
 }
 
 /// Write the diagnostics report into `<repo>/.ci/diagnostics.log` and push it
-/// to the current branch with `[skip ci]`. `repo_root` is used when known
-/// (self-update knows its source); otherwise the current working tree is used.
-/// Best-effort and idempotent; returns an error string describing what failed.
+/// to the dedicated `labshub-diagnostics` branch with `[skip ci]`.
+/// `repo_root` is used when known (self-update knows its source); otherwise
+/// the current working tree is used. Best-effort; returns an error string
+/// describing what failed. The current branch is never advanced (the commit
+/// is made on a throwaway branch), so this can never re-trigger self-update.
 pub fn push_diagnostics(repo_root: Option<&std::path::Path>, reason: &str) -> Result<(), String> {
-    let report = build_diagnostics_report(reason);
     let root: PathBuf = match repo_root {
         Some(p) => p.to_path_buf(),
         None => {
@@ -1338,14 +1339,18 @@ pub fn push_diagnostics(repo_root: Option<&std::path::Path>, reason: &str) -> Re
             PathBuf::from(t)
         }
     };
+    let report = build_diagnostics_report(reason, Some(&root));
     let ci = root.join(".ci");
     std::fs::create_dir_all(&ci).map_err(|e| e.to_string())?;
     std::fs::write(ci.join("diagnostics.log"), &report).map_err(|e| e.to_string())?;
 
-    let branch = git_out(Some(&root), &["rev-parse", "--abbrev-ref", "HEAD"]);
-    if branch.is_empty() {
-        return Err("cannot determine the current branch".into());
-    }
+    // The report goes to a DEDICATED side branch, never to the branch
+    // self-update watches: a report on the watched branch would look like a
+    // "new commit" and re-trigger self-update on every rebuild (loop). The
+    // commit is made on a throwaway branch so the current branch is never
+    // advanced — safe even on a dirty working tree (uncommitted work is kept).
+    const SIDE: &str = "labshub-diagnostics";
+    const TMP: &str = "labshub-diag-tmp";
     let run = |args: &[&str]| -> Result<(), String> {
         let mut c = std::process::Command::new("git");
         c.current_dir(&root).args(args);
@@ -1361,31 +1366,33 @@ pub fn push_diagnostics(repo_root: Option<&std::path::Path>, reason: &str) -> Re
             ))
         }
     };
-    run(&["add", "-f", ".ci/diagnostics.log"])?;
-    // Commit only if the report actually changed, to avoid empty commits.
-    let changed = std::process::Command::new("git")
-        .current_dir(&root)
-        .args(["diff", "--cached", "--quiet"])
-        .output()
-        .map(|o| o.status.code() != Some(0))
-        .unwrap_or(true);
-    if changed {
+    // Where to return to: the branch name, or the bare sha if detached.
+    let cur_ref = git_out(Some(&root), &["rev-parse", "--abbrev-ref", "HEAD"]);
+    let cur = if cur_ref == "HEAD" || cur_ref.is_empty() {
+        git_out(Some(&root), &["rev-parse", "HEAD"])
+    } else {
+        cur_ref
+    };
+    if cur.is_empty() {
+        return Err("cannot determine the current git position".into());
+    }
+    run(&["checkout", "-B", TMP, &cur])?;
+    let pushed = (|| -> Result<(), String> {
+        run(&["add", "-f", ".ci/diagnostics.log"])?;
         run(&["commit", "-m", &format!("diagnostics: {reason} [skip ci]")])?;
+        // Latest report wins on the side branch (force: each report is a
+        // snapshot based on the current code head, not a linear history).
+        run(&["push", "origin", &format!("+{TMP}:{SIDE}")])
+    })();
+    // Always return to the original position (no -f: keep uncommitted work)
+    // and drop the throwaway branch, no matter what happened above.
+    let restore = run(&["checkout", &cur]);
+    let _ = run(&["branch", "-D", TMP]);
+    match (pushed, restore) {
+        (Ok(()), Ok(())) => Ok(()),
+        (Err(e), _) => Err(e),
+        (Ok(()), Err(e)) => Err(e),
     }
-    // Push, rebasing and retrying if the branch moved under us.
-    for _ in 0..3 {
-        let push = std::process::Command::new("git")
-            .current_dir(&root)
-            .args(["push", "origin", &format!("HEAD:{branch}")])
-            .output();
-        if let Ok(o) = &push {
-            if o.status.success() {
-                return Ok(());
-            }
-        }
-        let _ = run(&["pull", "--rebase", "origin", &branch]);
-    }
-    Err("git push failed after retries".into())
 }
 
 #[cfg(test)]
@@ -1663,7 +1670,7 @@ mod copy_tests {
 
         // The report is structural: it reads the real ~/.labshub (harmless)
         // and git (empty outside a repo), so we only assert the shape.
-        let rep = build_diagnostics_report("self-test");
+        let rep = build_diagnostics_report("self-test", None);
         assert!(rep.contains("Labs Hub diagnostics — self-test"));
         assert!(rep.contains("version:"));
         assert!(rep.contains("--- hub log (tail 400) ---"));

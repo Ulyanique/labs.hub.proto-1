@@ -193,41 +193,41 @@ impl App {
                     Err("Собранный исполняемый файл не найден".to_string())
                 }
             })();
-            if let Err(e) = &result {
-                // Self-report: dump the build tail into the hub log and push a
-                // diagnostics report to the branch, so a broken build can be
-                // read and fixed without a manual round-trip.
-                let tail: String = logs
-                    .lock()
-                    .unwrap()
-                    .iter()
-                    .rev()
-                    .take(300)
-                    .map(String::as_str)
-                    .collect::<Vec<_>>()
-                    .into_iter()
-                    .rev()
-                    .collect::<Vec<_>>()
-                    .join("\n");
-                crate::util::hub_log_block(&format!(
-                    "\n[self-update] FAILED: {e}\n--- output (tail 300) ---\n{tail}\n--- end ---\n"
-                ));
-                let diag_root = candidates
-                    .iter()
-                    .find(|p| p.join(".git").exists())
-                    .cloned()
-                    .or_else(|| {
-                        if clone_dest.join(".git").exists() {
-                            Some(clone_dest.clone())
-                        } else {
-                            None
-                        }
-                    });
-                if let Err(pe) =
-                    crate::util::push_diagnostics(diag_root.as_deref(), "self-update failed")
-                {
-                    crate::util::hub_log(&format!("[self-update] diagnostics push failed: {pe}"));
-                }
+            // Self-report on EVERY rebuild (success AND failure): dump the
+            // build output into the hub log and push a diagnostics report, so
+            // what happened in the build is always readable remotely.
+            let tail: String = logs
+                .lock()
+                .unwrap()
+                .iter()
+                .rev()
+                .take(300)
+                .map(String::as_str)
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+                .collect::<Vec<_>>()
+                .join("\n");
+            let (outcome, detail) = match &result {
+                Ok(exe) => ("self-update ok", exe.to_string_lossy().to_string()),
+                Err(e) => ("self-update FAILED", e.clone()),
+            };
+            crate::util::hub_log_block(&format!(
+                "\n[self-update] {outcome} — {detail}\n--- output (tail 300) ---\n{tail}\n--- end ---\n"
+            ));
+            let diag_root = candidates
+                .iter()
+                .find(|p| p.join(".git").exists())
+                .cloned()
+                .or_else(|| {
+                    if clone_dest.join(".git").exists() {
+                        Some(clone_dest.clone())
+                    } else {
+                        None
+                    }
+                });
+            if let Err(pe) = crate::util::push_diagnostics(diag_root.as_deref(), outcome) {
+                crate::util::hub_log(&format!("[self-update] diagnostics push failed: {pe}"));
             }
             send(&tx, &ctx, Msg::UpdateBuilt(result));
         });
