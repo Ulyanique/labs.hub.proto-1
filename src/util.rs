@@ -1131,9 +1131,24 @@ pub struct JournalEvent {
     pub msg: String,
 }
 
+/// Process-wide guard serializing journal appends against the in-place
+/// rotation, which runs on a background thread (see `journal()` in the app).
+/// Without it, a rotate that reads the file and then rewrites it could
+/// truncate a line another thread just appended — a silent loss of a recent
+/// event. Both critical sections are tiny and non-nested, so this can never
+/// deadlock.
+static JOURNAL_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn journal_guard() -> std::sync::MutexGuard<'static, ()> {
+    JOURNAL_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// Append one event to the journal file (best-effort; the journal
 /// must never break the operation it describes).
 pub fn journal_append(path: &std::path::Path, ev: &JournalEvent) {
+    let _guard = journal_guard();
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
@@ -1149,8 +1164,11 @@ pub fn journal_append(path: &std::path::Path, ev: &JournalEvent) {
     }
 }
 
-/// Trim the journal file to its last `keep` lines (best-effort).
+/// Trim the journal file to its last `keep` lines (best-effort). Atomic
+/// (temp + rename) so a crash mid-write can't leave a torn journal, and
+/// serialized against appends via `JOURNAL_LOCK`.
 pub fn journal_rotate_in_place(path: &std::path::Path, keep: usize) {
+    let _guard = journal_guard();
     let Ok(text) = std::fs::read_to_string(path) else {
         return;
     };
@@ -1159,7 +1177,7 @@ pub fn journal_rotate_in_place(path: &std::path::Path, keep: usize) {
         return;
     }
     let kept = lines[lines.len() - keep..].join("\n") + "\n";
-    let _ = std::fs::write(path, kept);
+    let _ = crate::config::write_atomic(path, &kept);
 }
 
 /// Load journal events (oldest first); unparseable lines are
@@ -1366,6 +1384,71 @@ mod copy_tests {
         assert_eq!(loaded.len(), 3);
         assert_eq!(loaded[0].msg, "two");
         assert_eq!(loaded[2].msg, "four");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    // Exercises the JOURNAL_LOCK: appenders and a rotator hammer the same
+    // file from several threads. The invariant is not "no loss" (that is
+    // probabilistic) but well-formedness — with the lock every line in the
+    // file must be a complete event and the file must stay bounded. Without
+    // the lock, a rotate's truncate+rewrite interleaved with an append can
+    // leave a torn line, which the assertion below catches.
+    #[test]
+    fn journal_concurrent_append_and_rotate_stays_well_formed() {
+        let base =
+            std::env::temp_dir().join(format!("labshub-journal-conc-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let path = base.join("journal.jsonl");
+
+        let mut appenders = Vec::new();
+        for t in 0..4 {
+            let p = path.clone();
+            appenders.push(std::thread::spawn(move || {
+                for i in 0..40 {
+                    let ev = JournalEvent {
+                        ts: i as i64,
+                        kind: JournalKind::RunStarted,
+                        project: format!("t{t}"),
+                        msg: format!("e{i}"),
+                    };
+                    journal_append(&p, &ev);
+                }
+            }));
+        }
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let stop2 = stop.clone();
+        let rp = path.clone();
+        let rotator = std::thread::spawn(move || {
+            while !stop2.load(std::sync::atomic::Ordering::Relaxed) {
+                journal_rotate_in_place(&rp, 60);
+                std::thread::sleep(std::time::Duration::from_micros(200));
+            }
+        });
+
+        for h in appenders {
+            h.join().unwrap();
+        }
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        rotator.join().unwrap();
+
+        // Bound the file, then require every line to be a complete event.
+        journal_rotate_in_place(&path, 60);
+        let raw = std::fs::read_to_string(&path).unwrap_or_default();
+        let nonempty: Vec<&str> = raw.lines().filter(|l| !l.trim().is_empty()).collect();
+        assert!(!nonempty.is_empty(), "journal empty after 160 appends");
+        assert!(
+            nonempty.len() <= 60,
+            "rotate over-trimmed: {} lines > 60",
+            nonempty.len()
+        );
+        for l in &nonempty {
+            assert!(
+                serde_json::from_str::<JournalEvent>(l).is_ok(),
+                "torn/corrupt journal line: {l:?}"
+            );
+        }
+        let loaded = journal_load(&path);
+        assert_eq!(loaded.len(), nonempty.len());
         let _ = std::fs::remove_dir_all(&base);
     }
 }
