@@ -1,51 +1,24 @@
-== Labs Hub Windows CI 2026-11-02 22:00:16 ==
-commit: 57a9f31c575db1d1c94d65e4220ae8d6a3bbec47
+== Labs Hub Windows CI 2026-11-02 22:07:59 ==
+commit: 0044a347602eac7c38d9fb94f7c956fdabbe5f3f
 rustc: rustc 1.99.1 (58cf8f9c3 2026-10-13)
 cargo: cargo 1.99.1 (5f94df478 2026-08-27)
 
 -- check --
     Updating crates.io index
    Compiling labs-hub v0.1.0 (D:\a\labs.hub.proto-1\labs.hub.proto-1)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2m 22s
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1m 10s
 
 check exit: 0
 
 -- clippy --
    Compiling labs-hub v0.1.0 (D:\a\labs.hub.proto-1\labs.hub.proto-1)
-warning: the borrowed expression implements the required traits
-    --> src\app\cards.rs:1011:39
-     |
-1011 |         } else if gh_zone.is_some_and(&in_zone) {
-     |                                       ^^^^^^^^ help: change this to: `in_zone`
-     |
-     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#needless_borrows_for_generic_args
-     = note: `#[warn(clippy::needless_borrows_for_generic_args)]` on by default
-
-warning: the borrowed expression implements the required traits
-    --> src\app\cards.rs:1013:42
-     |
-1013 |         } else if badge_rect.is_some_and(&in_zone)
-     |                                          ^^^^^^^^ help: change this to: `in_zone`
-     |
-     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#needless_borrows_for_generic_args
-
-warning: the borrowed expression implements the required traits
-    --> src\app\cards.rs:1022:41
-     |
-1022 |         } else if fail_rect.is_some_and(&in_zone) {
-     |                                         ^^^^^^^^ help: change this to: `in_zone`
-     |
-     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#needless_borrows_for_generic_args
-
-warning: `labs-hub` (bin "LabsHub") generated 3 warnings (3 duplicates)
-warning: `labs-hub` (bin "LabsHub" test) generated 3 warnings (run `cargo clippy --fix --bin "LabsHub" -p labs-hub --tests -- ` to apply 3 suggestions)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 12.34s
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 11.28s
 
 clippy exit: 0
 
 -- test --
    Compiling labs-hub v0.1.0 (D:\a\labs.hub.proto-1\labs.hub.proto-1)
-    Finished `test` profile [unoptimized + debuginfo] target(s) in 16.90s
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 11.75s
      Running unittests src\main.rs (target\debug\deps\LabsHub-29049ae5c5307b89.exe)
 
 running 125 tests
@@ -173,17 +146,16 @@ test util::tests::par_for_each_covers_all_items_once ... ok
 test util::tests::parses_github_timestamps ... ok
 test util::tests::short_version_picks_version_token ... ok
 test util::tests::slug_sanitizes_branch_names ... ok
-test util::tests::detect_tools_finds_git has been running for over 60 seconds
 test util::tests::detect_tools_finds_git ... ok
 
-test result: ok. 125 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 91.18s
+test result: ok. 125 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 30.57s
 
 
 test exit: 0
 
 -- build --
    Compiling labs-hub v0.1.0 (D:\a\labs.hub.proto-1\labs.hub.proto-1)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 24.20s
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 13.74s
 
 build exit: 0
 
