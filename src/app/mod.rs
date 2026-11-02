@@ -312,6 +312,9 @@ pub struct App {
     tray_count: usize,
     /// Window hidden to the tray (close-to-tray); unhidden by tray Show.
     window_hidden: bool,
+    /// A real quit is in progress (self-update restart or tray "Выйти"):
+    /// let the window actually close instead of cancelling it into the tray.
+    force_close: bool,
     /// Folder-watch fingerprint of the scan roots (names only).
     roots_sig: u64,
     /// Last folder-watch poll.
@@ -440,6 +443,7 @@ impl App {
         let cfg = Config::load();
         let draft = cfg.clone();
         let first_run = cfg.token.is_empty();
+        let in_tray = cfg.in_tray;
         let (tx, rx) = channel();
         Self {
             cfg,
@@ -516,7 +520,8 @@ impl App {
             tray: None,
             tray_tried: false,
             tray_count: usize::MAX,
-            window_hidden: false,
+            window_hidden: in_tray,
+            force_close: false,
             roots_sig: 0,
             last_roots_poll: Instant::now(),
             auto_cleaned: false,
@@ -993,21 +998,16 @@ impl eframe::App for App {
         }
         // Close-to-tray: the X button hides the window instead of quitting;
         // only the tray "Выйти" (TrayCmd::Quit) actually closes. Screenshot
-        // mode keeps its deterministic close. We strip the close event so
-        // eframe doesn't also tear the window down.
-        if self.shot.is_none()
-            && ctx.input(|i| {
-                i.events
-                    .iter()
-                    .any(|e| matches!(e, egui::Event::WindowCloseButtonClicked))
-            })
+        // mode keeps its deterministic close. egui 0.29 signals a close via
+        // the viewport's close_requested(); we cancel the exit and hide to
+        // the tray, remembering the state so a restart restores it.
+        if self.shot.is_none() && !self.force_close && ctx.input(|i| i.viewport().close_requested())
         {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.window_hidden = true;
+            self.cfg.in_tray = true;
+            self.cfg.save();
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
-            ctx.input_mut(|i| {
-                i.events
-                    .retain(|e| !matches!(e, egui::Event::WindowCloseButtonClicked));
-            });
         }
         // System tray: created once on the first frame (never in
         // screenshot mode), then polled for menu/click commands.
@@ -1040,6 +1040,8 @@ impl eframe::App for App {
                         if self.window_hidden {
                             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
                             self.window_hidden = false;
+                            self.cfg.in_tray = false;
+                            self.cfg.save();
                         }
                         ctx.send_viewport_cmd(egui::ViewportCommand::Focus)
                     }
@@ -1073,6 +1075,7 @@ impl eframe::App for App {
                         });
                     }
                     crate::tray::TrayCmd::Quit => {
+                        self.force_close = true;
                         ctx.send_viewport_cmd(egui::ViewportCommand::Close)
                     }
                 }

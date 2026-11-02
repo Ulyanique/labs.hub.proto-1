@@ -52,6 +52,12 @@ pub struct Config {
     /// always retries on demand).
     #[serde(default)]
     pub skip_update_sha: String,
+    /// The main window was closed to the tray on the last run: restore
+    /// straight into the tray (window created hidden, no flash) instead of
+    /// popping the window back on top — so a self-update restart keeps the
+    /// app out of the way exactly where the user left it.
+    #[serde(default)]
+    pub in_tray: bool,
     /// After the first successful sync of a session, clean build
     /// artifacts from copies not launched in over 90 days.
     #[serde(default = "yes")]
@@ -192,6 +198,7 @@ impl Default for Config {
             auto_update: true,
             auto_self_update: true,
             skip_update_sha: String::new(),
+            in_tray: false,
             auto_clean_artifacts: true,
             disk_budget_gb: 0,
             partial_clone: false,

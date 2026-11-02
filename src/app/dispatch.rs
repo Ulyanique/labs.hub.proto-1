@@ -314,6 +314,10 @@ impl App {
                             Ok(()) => {
                                 self.update_status =
                                     Some("Перезапускаюсь в новую версию…".to_string());
+                                // Real quit: let the window actually close
+                                // (the close-to-tray handler must not cancel
+                                // this into the tray).
+                                self.force_close = true;
                                 self.egui_ctx
                                     .send_viewport_cmd(egui::ViewportCommand::Close);
                             }
