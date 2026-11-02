@@ -1,287 +1,287 @@
-== Labs Hub Windows CI 2026-11-02 18:05:50 ==
-commit: f91c03a124d778ab1057106d756156deb2d8c032
+== Labs Hub Windows CI 2026-11-02 18:15:34 ==
+commit: 40c190aecedf57e24eb46c1809c946bf55db084c
 rustc: rustc 1.99.1 (58cf8f9c3 2026-10-13)
 cargo: cargo 1.99.1 (5f94df478 2026-08-27)
 
 -- check --
     Updating crates.io index
  Downloading crates ...
-  Downloaded jobserver v0.1.35
-  Downloaded hexf-parse v0.2.1
-  Downloaded glutin-winit v0.5.0
-  Downloaded ab_glyph v0.2.32
-  Downloaded libloading v0.8.9
   Downloaded glutin_wgl_sys v0.6.1
+  Downloaded glutin-winit v0.5.0
   Downloaded gpu-alloc-types v0.3.1
-  Downloaded parking_lot_core v0.9.12
-  Downloaded open v5.4.5
-  Downloaded thiserror-impl v1.0.69
-  Downloaded gpu-descriptor v0.3.2
-  Downloaded gpu-allocator v0.26.0
   Downloaded gpu-alloc v0.6.2
-  Downloaded tauri-winrt-notification v0.8.1
-  Downloaded immutable-chunkmap v2.1.5
-  Downloaded itoa v1.0.18
-  Downloaded log v0.4.34
-  Downloaded glutin v0.32.3
-  Downloaded icu_locale_core v2.4.0
-  Downloaded keyboard-types v0.7.0
-  Downloaded icu_collections v2.4.0
-  Downloaded indexmap v2.14.2
-  Downloaded litemap v0.8.3
-  Downloaded moxcms v0.8.1
-  Downloaded num-traits v0.2.19
-  Downloaded syn v3.0.9
-  Downloaded glutin_egl_sys v0.7.1
+  Downloaded ab_glyph v0.2.32
   Downloaded gpu-descriptor-types v0.2.0
-  Downloaded httpdate v1.0.3
-  Downloaded litrs v1.0.1
-  Downloaded memoffset v0.9.1
-  Downloaded owned_ttf_parser v0.25.1
-  Downloaded parking_lot v0.12.5
-  Downloaded dpi v0.1.2
-  Downloaded hassle-rs v0.11.0
-  Downloaded icu_provider v2.4.0
-  Downloaded idna v1.1.0
+  Downloaded gpu-descriptor v0.3.2
+  Downloaded hexf-parse v0.2.1
+  Downloaded glutin_egl_sys v0.7.1
+  Downloaded equivalent v1.0.3
+  Downloaded type-map v0.5.1
+  Downloaded itoa v1.0.18
   Downloaded idna_adapter v1.2.2
-  Downloaded memchr v2.8.3
-  Downloaded miniz_oxide v0.8.9
-  Downloaded notify-rust v4.18.2
-  Downloaded once_cell v1.21.4
-  Downloaded hashbrown v0.17.1
-  Downloaded nohash-hasher v0.2.0
-  Downloaded stable_deref_trait v1.2.1
-  Downloaded windows-result v0.2.0
-  Downloaded hashbrown v0.15.5
-  Downloaded icu_normalizer_data v2.4.0
-  Downloaded icu_properties v2.4.0
-  Downloaded percent-encoding v2.3.2
-  Downloaded subtle v2.6.1
-  Downloaded khronos-egl v6.0.0
+  Downloaded glutin v0.32.3
   Downloaded lock_api v0.4.14
-  Downloaded byteorder-lite v0.1.0
-  Downloaded paste v1.0.15
-  Downloaded renderdoc-sys v1.1.0
-  Downloaded rustc-hash v1.1.0
+  Downloaded owned_ttf_parser v0.25.1
+  Downloaded smol_str v0.2.2
+  Downloaded potential_utf v0.1.6
+  Downloaded memoffset v0.9.1
+  Downloaded percent-encoding v2.3.2
+  Downloaded rustc-hash v2.1.3
+  Downloaded httpdate v1.0.3
+  Downloaded untrusted v0.9.0
+  Downloaded nohash-hasher v0.2.0
+  Downloaded profiling v1.0.18
+  Downloaded subtle v2.6.1
   Downloaded scopeguard v1.2.0
+  Downloaded stable_deref_trait v1.2.1
+  Downloaded hassle-rs v0.11.0
+  Downloaded jobserver v0.1.35
+  Downloaded rustc-hash v1.1.0
+  Downloaded renderdoc-sys v1.1.0
+  Downloaded byteorder-lite v0.1.0
+  Downloaded bit-set v0.6.0
+  Downloaded zerofrom v0.1.8
+  Downloaded form_urlencoded v1.2.2
+  Downloaded unicode-xid v0.2.6
+  Downloaded windows-implement v0.60.2
+  Downloaded error-code v3.4.0
+  Downloaded paste v1.0.15
+  Downloaded quote v1.0.47
+  Downloaded static_assertions v1.1.0
+  Downloaded thiserror v1.0.69
+  Downloaded thiserror v2.0.21
+  Downloaded thiserror-impl v2.0.21
+  Downloaded utf8_iter v1.1.0
+  Downloaded gpu-allocator v0.26.0
+  Downloaded libloading v0.8.9
+  Downloaded presser v0.3.1
   Downloaded shlex v2.0.1
+  Downloaded simd-adler32 v0.3.10
+  Downloaded thiserror-impl v1.0.69
+  Downloaded tinystr v0.8.5
+  Downloaded version_check v0.9.5
+  Downloaded pkg-config v0.3.34
+  Downloaded synstructure v0.14.0
+  Downloaded bytemuck_derive v1.12.1
+  Downloaded cfg-if v1.0.5
+  Downloaded chunked_transfer v1.5.0
+  Downloaded document-features v0.2.12
+  Downloaded khronos-egl v6.0.0
+  Downloaded litemap v0.8.3
+  Downloaded open v5.4.5
+  Downloaded parking_lot v0.12.5
+  Downloaded parking_lot_core v0.9.12
+  Downloaded raw-window-handle v0.6.2
+  Downloaded rustls-pki-types v1.15.1
   Downloaded smallvec v1.16.4
   Downloaded spirv v0.3.0+sdk-1.3.268.0
-  Downloaded static_assertions v1.1.0
-  Downloaded synstructure v0.14.0
-  Downloaded thiserror v1.0.69
-  Downloaded tinystr v0.8.5
-  Downloaded clipboard-win v5.4.3
-  Downloaded miniz_oxide v0.9.1
-  Downloaded png v0.18.1
-  Downloaded potential_utf v0.1.6
-  Downloaded presser v0.3.1
-  Downloaded rustc-hash v2.1.3
-  Downloaded rustls-webpki v0.103.16
-  Downloaded smol_str v0.2.2
   Downloaded termcolor v1.4.1
-  Downloaded tiny_http v0.12.0
   Downloaded tracing-attributes v0.1.31
-  Downloaded windows-collections v0.3.2
-  Downloaded zerofrom-derive v0.1.8
-  Downloaded egui-winit v0.29.1
-  Downloaded icu_properties_data v2.4.0
-  Downloaded pin-project-lite v0.2.17
-  Downloaded proc-macro2 v1.0.107
-  Downloaded profiling v1.0.18
-  Downloaded rustls-pki-types v1.15.1
-  Downloaded serde_derive v1.0.229
-  Downloaded serde_json v1.0.154
-  Downloaded thiserror-impl v2.0.21
-  Downloaded tracing-core v0.1.36
-  Downloaded untrusted v0.9.0
-  Downloaded webpki-roots v1.0.11
-  Downloaded crc32fast v1.5.3
-  Downloaded egui-wgpu v0.29.1
-  Downloaded flate2 v1.1.10
-  Downloaded foldhash v0.1.5
-  Downloaded form_urlencoded v1.2.2
-  Downloaded glow v0.13.1
-  Downloaded quote v1.0.47
-  Downloaded serde_core v1.0.229
-  Downloaded simd-adler32 v0.3.10
-  Downloaded thiserror v2.0.21
-  Downloaded tray-icon v0.19.3
-  Downloaded type-map v0.5.1
-  Downloaded unicode-segmentation v1.13.3
-  Downloaded unicode-width v0.1.14
-  Downloaded wgpu-core v22.1.0
-  Downloaded windows-future v0.3.2
-  Downloaded windows-strings v0.1.0
-  Downloaded zerocopy v0.8.63
-  Downloaded bit-set v0.6.0
-  Downloaded displaydoc v0.2.7
-  Downloaded egui v0.29.1
-  Downloaded image v0.25.10
-  Downloaded muda v0.15.3
-  Downloaded raw-window-handle v0.6.2
-  Downloaded rfd v0.15.4
-  Downloaded serde v1.0.229
-  Downloaded syn v2.0.119
-  Downloaded version_check v0.9.5
-  Downloaded wgpu-hal v22.0.0
-  Downloaded windows-numerics v0.3.1
+  Downloaded windows-implement v0.58.0
   Downloaded bit-vec v0.7.0
+  Downloaded clipboard-win v5.4.3
   Downloaded cursor-icon v1.2.0
-  Downloaded epaint v0.29.1
-  Downloaded epaint_default_fonts v0.29.1
-  Downloaded fdeflate v0.3.7
-  Downloaded getrandom v0.3.4
-  Downloaded getrandom v0.4.3
-  Downloaded pkg-config v0.3.34
+  Downloaded displaydoc v0.2.7
+  Downloaded keyboard-types v0.7.0
+  Downloaded pin-project-lite v0.2.17
+  Downloaded windows-version v0.1.7
+  Downloaded adler2 v2.0.1
   Downloaded cfg_aliases v0.1.1
-  Downloaded cfg-if v1.0.5
   Downloaded cfg_aliases v0.2.2
-  Downloaded chunked_transfer v1.5.0
   Downloaded com_macros v0.6.0
-  Downloaded document-features v0.2.12
-  Downloaded icu_normalizer v2.4.0
+  Downloaded codespan-reporting v0.11.1
+  Downloaded icu_provider v2.4.0
+  Downloaded immutable-chunkmap v2.1.5
+  Downloaded litrs v1.0.1
+  Downloaded log v0.4.34
+  Downloaded once_cell v1.21.4
+  Downloaded proc-macro2 v1.0.107
+  Downloaded rfd v0.15.4
+  Downloaded serde_core v1.0.229
+  Downloaded serde_derive v1.0.229
+  Downloaded tauri-winrt-notification v0.8.1
+  Downloaded tiny_http v0.12.0
+  Downloaded webpki-roots v0.26.11
+  Downloaded windows-collections v0.3.2
+  Downloaded windows-interface v0.58.0
+  Downloaded ecolor v0.29.1
+  Downloaded egui-wgpu v0.29.1
+  Downloaded egui-winit v0.29.1
+  Downloaded icu_locale_core v2.4.0
+  Downloaded icu_normalizer_data v2.4.0
+  Downloaded miniz_oxide v0.8.9
+  Downloaded num-traits v0.2.19
+  Downloaded tracing-core v0.1.36
   Downloaded bitflags v2.13.2
   Downloaded bytemuck v1.25.2
-  Downloaded com v0.6.0
+  Downloaded crc32fast v1.5.3
   Downloaded crossbeam-utils v0.8.23
-  Downloaded ecolor v0.29.1
-  Downloaded syn v1.0.109
-  Downloaded bytemuck_derive v1.12.1
-  Downloaded codespan-reporting v0.11.1
-  Downloaded crossbeam-channel v0.5.17
-  Downloaded com_macros_support v0.6.0
-  Downloaded naga v22.1.0
-  Downloaded winapi-util v0.1.11
-  Downloaded windows-interface v0.59.3
-  Downloaded windows-strings v0.5.1
-  Downloaded zerofrom v0.1.8
-  Downloaded cc v1.10.0
-  Downloaded tracing v0.1.44
-  Downloaded rustls v0.23.46
-  Downloaded khronos_api v3.1.0
-  Downloaded windows-implement v0.58.0
-  Downloaded windows-interface v0.58.0
-  Downloaded windows-version v0.1.7
-  Downloaded pxfm v0.1.30
-  Downloaded libc v0.2.191
-  Downloaded error-code v3.4.0
-  Downloaded utf8_iter v1.1.0
-  Downloaded windows-implement v0.60.2
-  Downloaded windows-core v0.62.2
-  Downloaded yoke-derive v0.8.4
-  Downloaded zmij v1.0.23
-  Downloaded find-msvc-tools v0.1.15
-  Downloaded gl_generator v0.14.0
-  Downloaded adler2 v2.0.1
-  Downloaded equivalent v1.0.3
-  Downloaded unicode-xid v0.2.6
-  Downloaded webpki-roots v0.26.11
-  Downloaded windows-link v0.2.1
+  Downloaded indexmap v2.14.2
+  Downloaded miniz_oxide v0.9.1
+  Downloaded notify-rust v4.18.2
+  Downloaded rustls-webpki v0.103.16
+  Downloaded serde v1.0.229
+  Downloaded windows-result v0.4.1
   Downloaded windows-targets v0.52.6
+  Downloaded windows-threading v0.2.1
+  Downloaded yoke-derive v0.8.4
+  Downloaded icu_collections v2.4.0
+  Downloaded memchr v2.8.3
+  Downloaded muda v0.15.3
+  Downloaded windows-interface v0.59.3
+  Downloaded windows-link v0.2.1
+  Downloaded windows-numerics v0.3.1
+  Downloaded windows-result v0.2.0
+  Downloaded windows-strings v0.1.0
+  Downloaded ab_glyph_rasterizer v0.1.10
+  Downloaded dpi v0.1.2
+  Downloaded emath v0.29.1
+  Downloaded fdeflate v0.3.7
+  Downloaded find-msvc-tools v0.1.15
+  Downloaded foldhash v0.1.5
+  Downloaded gl_generator v0.14.0
+  Downloaded png v0.18.1
   Downloaded utf_types v1.0.0
   Downloaded web-time v1.1.0
-  Downloaded windows-threading v0.2.1
-  Downloaded accesskit v0.16.3
-  Downloaded unicode-ident v1.0.27
-  Downloaded windows-core v0.52.0
-  Downloaded windows-result v0.4.1
-  Downloaded xml-rs v0.8.29
-  Downloaded yoke v0.8.4
+  Downloaded winapi-util v0.1.11
+  Downloaded windows-future v0.3.2
+  Downloaded windows-strings v0.5.1
+  Downloaded zerofrom-derive v0.1.8
   Downloaded zeroize v1.9.1
-  Downloaded zerovec-derive v0.11.7
+  Downloaded zmij v1.0.23
+  Downloaded com_macros_support v0.6.0
+  Downloaded hashbrown v0.15.5
+  Downloaded hashbrown v0.17.1
+  Downloaded serde_json v1.0.154
+  Downloaded icu_properties v2.4.0
+  Downloaded idna v1.1.0
+  Downloaded moxcms v0.8.1
+  Downloaded icu_properties_data v2.4.0
+  Downloaded cc v1.10.0
   Downloaded zune-core v0.5.3
-  Downloaded ab_glyph_rasterizer v0.1.10
+  Downloaded zerovec-derive v0.11.7
+  Downloaded accesskit v0.16.3
   Downloaded accesskit_consumer v0.24.3
   Downloaded accesskit_winit v0.22.4
-  Downloaded ahash v0.8.12
-  Downloaded arrayvec v0.7.8
   Downloaded autocfg v1.5.1
   Downloaded egui_glow v0.29.1
-  Downloaded emath v0.29.1
-  Downloaded getrandom v0.2.17
+  Downloaded syn v1.0.109
+  Downloaded unicode-ident v1.0.27
   Downloaded windows-core v0.58.0
-  Downloaded accesskit_windows v0.23.2
-  Downloaded arboard v3.7.0
+  Downloaded yoke v0.8.4
+  Downloaded arrayvec v0.7.8
+  Downloaded epaint v0.29.1
+  Downloaded getrandom v0.4.3
+  Downloaded windows-core v0.62.2
+  Downloaded ahash v0.8.12
   Downloaded ascii v1.1.0
-  Downloaded webbrowser v1.2.5
-  Downloaded wgpu-types v22.0.0
-  Downloaded widestring v1.2.1
+  Downloaded syn v3.0.9
   Downloaded writeable v0.6.4
+  Downloaded getrandom v0.3.4
+  Downloaded image v0.25.10
+  Downloaded syn v2.0.119
+  Downloaded windows-core v0.52.0
+  Downloaded getrandom v0.2.17
+  Downloaded webbrowser v1.2.5
+  Downloaded com v0.6.0
+  Downloaded wgpu-types v22.0.0
+  Downloaded xml-rs v0.8.29
+  Downloaded arboard v3.7.0
+  Downloaded rustls v0.23.46
   Downloaded base64 v0.22.1
-  Downloaded eframe v0.29.1
   Downloaded zerotrie v0.2.5
-  Downloaded zune-jpeg v0.5.15
-  Downloaded ureq v2.12.1
+  Downloaded tracing v0.1.44
+  Downloaded icu_normalizer v2.4.0
+  Downloaded khronos_api v3.1.0
+  Downloaded naga v22.1.0
+  Downloaded accesskit_windows v0.23.2
+  Downloaded flate2 v1.1.10
+  Downloaded tray-icon v0.19.3
   Downloaded url v2.5.8
-  Downloaded wgpu v22.1.0
+  Downloaded widestring v1.2.1
+  Downloaded unicode-segmentation v1.13.3
+  Downloaded zune-jpeg v0.5.15
+  Downloaded crossbeam-channel v0.5.17
+  Downloaded eframe v0.29.1
+  Downloaded ureq v2.12.1
   Downloaded zerovec v0.11.9
+  Downloaded glow v0.13.1
+  Downloaded wgpu v22.1.0
   Downloaded glow v0.14.2
-  Downloaded ring v0.17.14
   Downloaded zlib-rs v0.6.8
+  Downloaded libc v0.2.191
   Downloaded ttf-parser v0.25.1
+  Downloaded webpki-roots v1.0.11
+  Downloaded pxfm v0.1.30
+  Downloaded wgpu-core v22.1.0
+  Downloaded unicode-width v0.1.14
+  Downloaded zerocopy v0.8.63
+  Downloaded wgpu-hal v22.0.0
+  Downloaded egui v0.29.1
   Downloaded ash v0.38.0+1.3.281
   Downloaded winit v0.30.13
+  Downloaded epaint_default_fonts v0.29.1
   Downloaded windows_x86_64_msvc v0.52.6
+  Downloaded ring v0.17.14
   Downloaded winapi v0.3.9
   Downloaded windows-sys v0.59.0
-  Downloaded windows-sys v0.52.0
   Downloaded windows-sys v0.61.2
-  Downloaded windows v0.58.0
+  Downloaded windows-sys v0.52.0
   Downloaded windows v0.62.2
+  Downloaded windows v0.58.0
   Downloaded windows v0.52.0
    Compiling proc-macro2 v1.0.107
-   Compiling unicode-ident v1.0.27
    Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
     Checking windows-link v0.2.1
    Compiling windows_x86_64_msvc v0.52.6
     Checking windows-targets v0.52.6
-    Checking stable_deref_trait v1.2.1
    Compiling serde_core v1.0.229
+    Checking stable_deref_trait v1.2.1
     Checking cfg-if v1.0.5
    Compiling syn v3.0.9
    Compiling syn v2.0.119
    Compiling synstructure v0.14.0
-   Compiling zerovec-derive v0.11.7
    Compiling zerofrom-derive v0.1.8
-    Checking zerofrom v0.1.8
    Compiling yoke-derive v0.8.4
+    Checking zerofrom v0.1.8
+   Compiling zerovec-derive v0.11.7
+    Checking yoke v0.8.4
    Compiling displaydoc v0.2.7
     Checking smallvec v1.16.4
-    Checking yoke v0.8.4
-   Compiling cfg_aliases v0.2.2
     Checking log v0.4.34
     Checking zerovec v0.11.9
     Checking once_cell v1.21.4
+   Compiling cfg_aliases v0.2.2
    Compiling khronos_api v3.1.0
     Checking bitflags v2.13.2
     Checking tinystr v0.8.5
-    Checking utf_types v1.0.0
     Checking litemap v0.8.3
+    Checking utf_types v1.0.0
     Checking writeable v0.6.4
-    Checking utf8_iter v1.1.0
     Checking icu_locale_core v2.4.0
+    Checking utf8_iter v1.1.0
     Checking potential_utf v0.1.6
     Checking zerotrie v0.2.5
-   Compiling icu_normalizer_data v2.4.0
    Compiling xml-rs v0.8.29
    Compiling autocfg v1.5.1
    Compiling icu_properties_data v2.4.0
+   Compiling icu_normalizer_data v2.4.0
    Compiling gl_generator v0.14.0
     Checking icu_provider v2.4.0
     Checking icu_collections v2.4.0
    Compiling bytemuck_derive v1.12.1
-   Compiling zerocopy v0.8.63
-   Compiling shlex v2.0.1
-    Checking unicode-segmentation v1.13.3
-    Checking bytemuck v1.25.2
-   Compiling parking_lot_core v0.9.12
-   Compiling version_check v0.9.5
     Checking simd-adler32 v0.3.10
+   Compiling version_check v0.9.5
    Compiling find-msvc-tools v0.1.15
+    Checking bytemuck v1.25.2
+   Compiling zerocopy v0.8.63
+    Checking unicode-segmentation v1.13.3
+   Compiling parking_lot_core v0.9.12
+   Compiling shlex v2.0.1
+   Compiling cc v1.10.0
    Compiling ahash v0.8.12
     Checking icu_properties v2.4.0
-   Compiling cc v1.10.0
     Checking icu_normalizer v2.4.0
    Compiling windows-interface v0.59.3
    Compiling windows-implement v0.60.2
@@ -290,12 +290,12 @@ cargo: cargo 1.99.1 (5f94df478 2026-08-27)
     Checking windows-strings v0.5.1
     Checking windows-result v0.4.1
    Compiling crc32fast v1.5.3
-    Checking raw-window-handle v0.6.2
     Checking scopeguard v1.2.0
-    Checking ttf-parser v0.25.1
-    Checking accesskit v0.16.3
     Checking dpi v0.1.2
+    Checking raw-window-handle v0.6.2
     Checking adler2 v2.0.1
+    Checking accesskit v0.16.3
+    Checking ttf-parser v0.25.1
     Checking owned_ttf_parser v0.25.1
     Checking lock_api v0.4.14
     Checking windows-core v0.62.2
@@ -306,19 +306,19 @@ cargo: cargo 1.99.1 (5f94df478 2026-08-27)
    Compiling winit v0.30.13
    Compiling windows-implement v0.58.0
    Compiling windows-interface v0.58.0
-   Compiling paste v1.0.15
-    Checking ab_glyph_rasterizer v0.1.10
     Checking percent-encoding v2.3.2
-    Checking zeroize v1.9.1
     Checking arrayvec v0.7.8
-    Checking pin-project-lite v0.2.17
-    Checking tracing-core v0.1.36
+    Checking zeroize v1.9.1
+    Checking ab_glyph_rasterizer v0.1.10
    Compiling serde v1.0.229
+    Checking tracing-core v0.1.36
+   Compiling paste v1.0.15
+    Checking pin-project-lite v0.2.17
     Checking tracing v0.1.44
-    Checking immutable-chunkmap v2.1.5
-    Checking rustls-pki-types v1.15.1
-    Checking form_urlencoded v1.2.2
     Checking ab_glyph v0.2.32
+    Checking rustls-pki-types v1.15.1
+    Checking immutable-chunkmap v2.1.5
+    Checking form_urlencoded v1.2.2
     Checking windows-core v0.58.0
     Checking ecolor v0.29.1
     Checking parking_lot v0.12.5
@@ -329,11 +329,11 @@ cargo: cargo 1.99.1 (5f94df478 2026-08-27)
    Compiling num-traits v0.2.19
    Compiling serde_derive v1.0.229
     Checking smol_str v0.2.2
+   Compiling thiserror v2.0.21
+    Checking nohash-hasher v0.2.0
+    Checking epaint_default_fonts v0.29.1
    Compiling crossbeam-utils v0.8.23
     Checking cursor-icon v1.2.0
-    Checking nohash-hasher v0.2.0
-   Compiling thiserror v2.0.21
-    Checking epaint_default_fonts v0.29.1
     Checking epaint v0.29.1
     Checking flate2 v1.1.10
     Checking url v2.5.8
@@ -344,10 +344,10 @@ cargo: cargo 1.99.1 (5f94df478 2026-08-27)
    Compiling thiserror-impl v2.0.21
     Checking getrandom v0.2.17
     Checking windows-threading v0.2.1
-   Compiling zmij v1.0.23
     Checking untrusted v0.9.0
     Checking error-code v3.4.0
    Compiling thiserror v1.0.69
+   Compiling zmij v1.0.23
     Checking static_assertions v1.1.0
     Checking clipboard-win v5.4.3
     Checking windows-future v0.3.2
@@ -360,48 +360,48 @@ cargo: cargo 1.99.1 (5f94df478 2026-08-27)
    Compiling glutin-winit v0.5.0
    Compiling thiserror-impl v1.0.69
     Checking windows-sys v0.59.0
-    Checking libloading v0.8.9
     Checking windows-sys v0.61.2
-   Compiling rustls v0.23.46
-    Checking zune-core v0.5.3
-   Compiling winapi v0.3.9
+    Checking libloading v0.8.9
    Compiling serde_json v1.0.154
     Checking pxfm v0.1.30
+    Checking zune-core v0.5.3
+   Compiling rustls v0.23.46
+   Compiling winapi v0.3.9
     Checking zune-jpeg v0.5.15
+    Checking moxcms v0.8.1
     Checking arboard v3.7.0
     Checking png v0.18.1
     Checking windows v0.62.2
-    Checking moxcms v0.8.1
-    Checking accesskit_winit v0.22.4
     Checking crossbeam-channel v0.5.17
+    Checking accesskit_winit v0.22.4
     Checking rustls-webpki v0.103.16
     Checking webbrowser v1.2.5
     Checking keyboard-types v0.7.0
     Checking webpki-roots v1.0.11
     Checking windows-version v0.1.7
+   Compiling rfd v0.15.4
+    Checking byteorder-lite v0.1.0
+    Checking glow v0.14.2
+    Checking subtle v2.6.1
+    Checking web-time v1.1.0
     Checking itoa v1.0.18
    Compiling litrs v1.0.1
     Checking memchr v2.8.3
-   Compiling rfd v0.15.4
-    Checking byteorder-lite v0.1.0
-    Checking subtle v2.6.1
-    Checking glow v0.14.2
-    Checking web-time v1.1.0
-    Checking egui-winit v0.29.1
     Checking egui_glow v0.29.1
+   Compiling document-features v0.2.12
+    Checking egui-winit v0.29.1
     Checking image v0.25.10
     Checking muda v0.15.3
-   Compiling document-features v0.2.12
     Checking tauri-winrt-notification v0.8.1
     Checking webpki-roots v0.26.11
     Checking chunked_transfer v1.5.0
-    Checking base64 v0.22.1
-    Checking ascii v1.1.0
-   Compiling labs-hub v0.1.0 (D:\a\labs.hub.proto-1\labs.hub.proto-1)
     Checking httpdate v1.0.3
-    Checking tiny_http v0.12.0
+    Checking ascii v1.1.0
+    Checking base64 v0.22.1
+   Compiling labs-hub v0.1.0 (D:\a\labs.hub.proto-1\labs.hub.proto-1)
     Checking ureq v2.12.1
     Checking eframe v0.29.1
+    Checking tiny_http v0.12.0
     Checking notify-rust v4.18.2
     Checking tray-icon v0.19.3
     Checking open v5.4.5
@@ -790,52 +790,52 @@ clippy exit: 101
    Compiling log v0.4.34
    Compiling tinystr v0.8.5
    Compiling writeable v0.6.4
-   Compiling litemap v0.8.3
    Compiling utf_types v1.0.0
-   Compiling utf8_iter v1.1.0
+   Compiling litemap v0.8.3
    Compiling icu_locale_core v2.4.0
    Compiling bitflags v2.13.2
+   Compiling utf8_iter v1.1.0
    Compiling zerotrie v0.2.5
    Compiling potential_utf v0.1.6
-   Compiling icu_provider v2.4.0
    Compiling icu_collections v2.4.0
+   Compiling icu_provider v2.4.0
    Compiling bytemuck v1.25.2
-   Compiling icu_normalizer_data v2.4.0
    Compiling icu_properties_data v2.4.0
-   Compiling simd-adler32 v0.3.10
+   Compiling icu_normalizer_data v2.4.0
    Compiling unicode-segmentation v1.13.3
-   Compiling icu_properties v2.4.0
+   Compiling simd-adler32 v0.3.10
    Compiling icu_normalizer v2.4.0
+   Compiling icu_properties v2.4.0
    Compiling windows-result v0.2.0
    Compiling windows-sys v0.52.0
    Compiling windows-strings v0.5.1
    Compiling windows-result v0.4.1
-   Compiling accesskit v0.16.3
    Compiling raw-window-handle v0.6.2
+   Compiling adler2 v2.0.1
+   Compiling accesskit v0.16.3
+   Compiling dpi v0.1.2
    Compiling ttf-parser v0.25.1
    Compiling scopeguard v1.2.0
-   Compiling dpi v0.1.2
-   Compiling adler2 v2.0.1
    Compiling lock_api v0.4.14
-   Compiling owned_ttf_parser v0.25.1
    Compiling windows-core v0.62.2
+   Compiling owned_ttf_parser v0.25.1
    Compiling idna_adapter v1.2.2
    Compiling windows-strings v0.1.0
    Compiling zerocopy v0.8.63
    Compiling parking_lot_core v0.9.12
    Compiling emath v0.29.1
-   Compiling ab_glyph_rasterizer v0.1.10
-   Compiling percent-encoding v2.3.2
-   Compiling arrayvec v0.7.8
-   Compiling tracing-core v0.1.36
-   Compiling zeroize v1.9.1
    Compiling pin-project-lite v0.2.17
-   Compiling tracing v0.1.44
+   Compiling percent-encoding v2.3.2
+   Compiling tracing-core v0.1.36
+   Compiling arrayvec v0.7.8
+   Compiling ab_glyph_rasterizer v0.1.10
+   Compiling zeroize v1.9.1
    Compiling rustls-pki-types v1.15.1
-   Compiling immutable-chunkmap v2.1.5
-   Compiling form_urlencoded v1.2.2
    Compiling ab_glyph v0.2.32
    Compiling ahash v0.8.12
+   Compiling immutable-chunkmap v2.1.5
+   Compiling tracing v0.1.44
+   Compiling form_urlencoded v1.2.2
    Compiling windows-core v0.58.0
    Compiling ecolor v0.29.1
    Compiling parking_lot v0.12.5
@@ -843,11 +843,11 @@ clippy exit: 101
    Compiling crc32fast v1.5.3
    Compiling miniz_oxide v0.9.1
    Compiling nohash-hasher v0.2.0
-   Compiling cursor-icon v1.2.0
    Compiling epaint_default_fonts v0.29.1
+   Compiling cursor-icon v1.2.0
    Compiling smol_str v0.2.2
-   Compiling winit v0.30.13
    Compiling epaint v0.29.1
+   Compiling winit v0.30.13
    Compiling serde v1.0.229
    Compiling flate2 v1.1.10
    Compiling url v2.5.8
@@ -855,67 +855,67 @@ clippy exit: 101
    Compiling accesskit_consumer v0.24.3
    Compiling getrandom v0.2.17
    Compiling windows-threading v0.2.1
+   Compiling untrusted v0.9.0
    Compiling static_assertions v1.1.0
    Compiling error-code v3.4.0
-   Compiling untrusted v0.9.0
-   Compiling ring v0.17.14
    Compiling clipboard-win v5.4.3
+   Compiling ring v0.17.14
    Compiling thiserror v2.0.21
    Compiling windows-future v0.3.2
    Compiling glutin_wgl_sys v0.6.1
    Compiling glutin_egl_sys v0.7.1
    Compiling num-traits v0.2.19
+   Compiling crossbeam-utils v0.8.23
    Compiling egui v0.29.1
    Compiling accesskit_windows v0.23.2
-   Compiling crossbeam-utils v0.8.23
-   Compiling windows-numerics v0.3.1
    Compiling windows-collections v0.3.2
+   Compiling windows-numerics v0.3.1
    Compiling miniz_oxide v0.8.9
    Compiling fdeflate v0.3.7
    Compiling windows-sys v0.59.0
-   Compiling windows-sys v0.61.2
    Compiling libloading v0.8.9
-   Compiling zune-core v0.5.3
+   Compiling windows-sys v0.61.2
    Compiling pxfm v0.1.30
-   Compiling arboard v3.7.0
+   Compiling zune-core v0.5.3
    Compiling zune-jpeg v0.5.15
+   Compiling moxcms v0.8.1
+   Compiling arboard v3.7.0
    Compiling thiserror v1.0.69
    Compiling glutin v0.32.3
-   Compiling moxcms v0.8.1
    Compiling png v0.18.1
    Compiling windows v0.62.2
-   Compiling crossbeam-channel v0.5.17
    Compiling accesskit_winit v0.22.4
+   Compiling crossbeam-channel v0.5.17
    Compiling memoffset v0.9.1
-   Compiling zmij v1.0.23
    Compiling rustls-webpki v0.103.16
+   Compiling zmij v1.0.23
    Compiling webbrowser v1.2.5
    Compiling keyboard-types v0.7.0
    Compiling webpki-roots v1.0.11
    Compiling windows-version v0.1.7
-   Compiling subtle v2.6.1
-   Compiling itoa v1.0.18
-   Compiling web-time v1.1.0
    Compiling glow v0.14.2
+   Compiling itoa v1.0.18
+   Compiling subtle v2.6.1
    Compiling byteorder-lite v0.1.0
    Compiling memchr v2.8.3
-   Compiling egui_glow v0.29.1
+   Compiling web-time v1.1.0
    Compiling serde_json v1.0.154
-   Compiling image v0.25.10
    Compiling egui-winit v0.29.1
-   Compiling muda v0.15.3
+   Compiling image v0.25.10
+   Compiling egui_glow v0.29.1
    Compiling rustls v0.23.46
+   Compiling muda v0.15.3
    Compiling tauri-winrt-notification v0.8.1
    Compiling webpki-roots v0.26.11
    Compiling glutin-winit v0.5.0
    Compiling winapi v0.3.9
-   Compiling chunked_transfer v1.5.0
    Compiling base64 v0.22.1
    Compiling ascii v1.1.0
    Compiling httpdate v1.0.3
+   Compiling chunked_transfer v1.5.0
    Compiling tiny_http v0.12.0
-   Compiling ureq v2.12.1
    Compiling eframe v0.29.1
+   Compiling ureq v2.12.1
    Compiling notify-rust v4.18.2
    Compiling tray-icon v0.19.3
    Compiling rfd v0.15.4
