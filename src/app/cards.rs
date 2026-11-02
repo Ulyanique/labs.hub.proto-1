@@ -1008,9 +1008,9 @@ pub(crate) fn card_paint(
         let in_zone = |z: Rect| pos.is_some_and(|pt| z.contains(pt));
         if in_zone(menu_zone) {
             // handled by the MenuButton widget above
-        } else if gh_zone.is_some_and(&in_zone) {
+        } else if gh_zone.is_some_and(in_zone) {
             actions.push(Action::OpenGitHub(p.id.clone()));
-        } else if badge_rect.is_some_and(&in_zone)
+        } else if badge_rect.is_some_and(in_zone)
             && !matches!(p.state, State::Busy(_))
             && (info.enter.is_some() || !info.running)
         {
@@ -1019,7 +1019,7 @@ pub(crate) fn card_paint(
             } else {
                 actions.push(Action::Pull(p.id.clone()));
             }
-        } else if fail_rect.is_some_and(&in_zone) {
+        } else if fail_rect.is_some_and(in_zone) {
             if let Some(fid) = info.failed_id {
                 actions.push(Action::ToggleLogs(fid.to_string()));
             }
