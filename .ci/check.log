@@ -1,306 +1,168 @@
-== Labs Hub Windows CI 2026-11-02 23:24:47 ==
-commit: 6bd6573bd0f32ac669f163a83a96222e954fc18a
+== Labs Hub Windows CI 2026-11-02 23:28:46 ==
+commit: edb1f690f791729da4276e3f434b251302f9c94d
 rustc: rustc 1.99.1 (58cf8f9c3 2026-10-13)
 cargo: cargo 1.99.1 (5f94df478 2026-08-27)
 
 -- check --
     Updating crates.io index
    Compiling labs-hub v0.1.0 (D:\a\labs.hub.proto-1\labs.hub.proto-1)
-error[E0308]: mismatched types
-    --> src\app\selfupd.rs:290:21
-     |
- 289 |                   crate::util::hub_log(
-     |                   -------------------- arguments to this function are incorrect
- 290 | /                     "[self-heal] UI не отвечает >3 мин — пробую самообновиться (фоновый watchdog)"
- 291 | |                         .to_string(),
-     | |____________________________________^ expected `&str`, found `String`
-     |
-note: function defined here
-    --> src\util.rs:1252:8
-     |
-1252 | pub fn hub_log(msg: &str) {
-     |        ^^^^^^^ ---------
-help: try removing the method call
-     |
- 290 -                     "[self-heal] UI не отвечает >3 мин — пробую самообновиться (фоновый watchdog)"
- 291 -                         .to_string(),
- 290 +                     "[self-heal] UI не отвечает >3 мин — пробую самообновиться (фоновый watchdog)",
-     |
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 26.53s
 
-error[E0308]: mismatched types
-   --> src\app\selfupd.rs:304:43
-    |
-304 | ...                   .and_then(|e| crate::self_update::find_repo_root_upwards(&e));
-    |                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `Result<_, Error>`, found `Option<PathBuf>`
-    |
-    = note: expected enum `Result<_, std::io::Error>`
-               found enum `std::option::Option<std::path::PathBuf>`
-help: try wrapping the expression in `Ok`
-    |
-304 |                             .and_then(|e| Ok(crate::self_update::find_repo_root_upwards(&e)));
-    |                                           +++                                              +
-
-error[E0308]: mismatched types
-   --> src\app\selfupd.rs:305:32
-    |
-305 |                         if let Some(root) = &diag {
-    |                                ^^^^^^^^^^   ----- this expression has type `&Result<_, std::io::Error>`
-    |                                |
-    |                                expected `Result<_, Error>`, found `Option<_>`
-    |
-    = note: expected enum `Result<_, std::io::Error>`
-               found enum `std::option::Option<_>`
-
-error[E0308]: mismatched types
-    --> src\app\selfupd.rs:329:29
-     |
- 328 |                           crate::util::hub_log(
-     |                           -------------------- arguments to this function are incorrect
- 329 | /                             "[self-heal] сборка нового коммита упала — помечен как «пропустить»"
- 330 | |                                 .to_string(),
-     | |____________________________________________^ expected `&str`, found `String`
-     |
-note: function defined here
-    --> src\util.rs:1252:8
-     |
-1252 | pub fn hub_log(msg: &str) {
-     |        ^^^^^^^ ---------
-help: try removing the method call
-     |
- 329 -                             "[self-heal] сборка нового коммита упала — помечен как «пропустить»"
- 330 -                                 .to_string(),
- 329 +                             "[self-heal] сборка нового коммита упала — помечен как «пропустить»",
-     |
-
-For more information about this error, try `rustc --explain E0308`.
-error: could not compile `labs-hub` (bin "LabsHub") due to 4 previous errors
-warning: build failed, waiting for other jobs to finish...
-error: could not compile `labs-hub` (bin "LabsHub" test) due to 4 previous errors
-
-check exit: 101
+check exit: 0
 
 -- clippy --
    Compiling labs-hub v0.1.0 (D:\a\labs.hub.proto-1\labs.hub.proto-1)
-error[E0308]: mismatched types
-    --> src\app\selfupd.rs:290:21
-     |
- 289 |                   crate::util::hub_log(
-     |                   -------------------- arguments to this function are incorrect
- 290 | /                     "[self-heal] UI не отвечает >3 мин — пробую самообновиться (фоновый watchdog)"
- 291 | |                         .to_string(),
-     | |____________________________________^ expected `&str`, found `String`
-     |
-note: function defined here
-    --> src\util.rs:1252:8
-     |
-1252 | pub fn hub_log(msg: &str) {
-     |        ^^^^^^^ ---------
-help: try removing the method call
-     |
- 290 -                     "[self-heal] UI не отвечает >3 мин — пробую самообновиться (фоновый watchdog)"
- 291 -                         .to_string(),
- 290 +                     "[self-heal] UI не отвечает >3 мин — пробую самообновиться (фоновый watchdog)",
-     |
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 4.10s
 
-error[E0308]: mismatched types
-   --> src\app\selfupd.rs:304:43
-    |
-304 | ...                   .and_then(|e| crate::self_update::find_repo_root_upwards(&e));
-    |                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `Result<_, Error>`, found `Option<PathBuf>`
-    |
-    = note: expected enum `std::result::Result<_, std::io::Error>`
-               found enum `std::option::Option<std::path::PathBuf>`
-help: try wrapping the expression in `Ok`
-    |
-304 |                             .and_then(|e| Ok(crate::self_update::find_repo_root_upwards(&e)));
-    |                                           +++                                              +
-
-error[E0308]: mismatched types
-   --> src\app\selfupd.rs:305:32
-    |
-305 |                         if let Some(root) = &diag {
-    |                                ^^^^^^^^^^   ----- this expression has type `&std::result::Result<_, std::io::Error>`
-    |                                |
-    |                                expected `Result<_, Error>`, found `Option<_>`
-    |
-    = note: expected enum `std::result::Result<_, std::io::Error>`
-               found enum `std::option::Option<_>`
-
-error[E0308]: mismatched types
-    --> src\app\selfupd.rs:329:29
-     |
- 328 |                           crate::util::hub_log(
-     |                           -------------------- arguments to this function are incorrect
- 329 | /                             "[self-heal] сборка нового коммита упала — помечен как «пропустить»"
- 330 | |                                 .to_string(),
-     | |____________________________________________^ expected `&str`, found `String`
-     |
-note: function defined here
-    --> src\util.rs:1252:8
-     |
-1252 | pub fn hub_log(msg: &str) {
-     |        ^^^^^^^ ---------
-help: try removing the method call
-     |
- 329 -                             "[self-heal] сборка нового коммита упала — помечен как «пропустить»"
- 330 -                                 .to_string(),
- 329 +                             "[self-heal] сборка нового коммита упала — помечен как «пропустить»",
-     |
-
-For more information about this error, try `rustc --explain E0308`.
-error: could not compile `labs-hub` (bin "LabsHub") due to 4 previous errors
-warning: build failed, waiting for other jobs to finish...
-error: could not compile `labs-hub` (bin "LabsHub" test) due to 4 previous errors
-
-clippy exit: 101
+clippy exit: 0
 
 -- test --
    Compiling labs-hub v0.1.0 (D:\a\labs.hub.proto-1\labs.hub.proto-1)
-error[E0308]: mismatched types
-    --> src\app\selfupd.rs:290:21
-     |
- 289 |                   crate::util::hub_log(
-     |                   -------------------- arguments to this function are incorrect
- 290 | /                     "[self-heal] UI не отвечает >3 мин — пробую самообновиться (фоновый watchdog)"
- 291 | |                         .to_string(),
-     | |____________________________________^ expected `&str`, found `String`
-     |
-note: function defined here
-    --> src\util.rs:1252:8
-     |
-1252 | pub fn hub_log(msg: &str) {
-     |        ^^^^^^^ ---------
-help: try removing the method call
-     |
- 290 -                     "[self-heal] UI не отвечает >3 мин — пробую самообновиться (фоновый watchdog)"
- 291 -                         .to_string(),
- 290 +                     "[self-heal] UI не отвечает >3 мин — пробую самообновиться (фоновый watchdog)",
-     |
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.73s
+     Running unittests src\main.rs (target\debug\deps\LabsHub-29049ae5c5307b89.exe)
 
-error[E0308]: mismatched types
-   --> src\app\selfupd.rs:304:43
-    |
-304 | ...                   .and_then(|e| crate::self_update::find_repo_root_upwards(&e));
-    |                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `Result<_, Error>`, found `Option<PathBuf>`
-    |
-    = note: expected enum `Result<_, std::io::Error>`
-               found enum `std::option::Option<std::path::PathBuf>`
-help: try wrapping the expression in `Ok`
-    |
-304 |                             .and_then(|e| Ok(crate::self_update::find_repo_root_upwards(&e)));
-    |                                           +++                                              +
+running 127 tests
+test config::curation_tests::tags_normalize_sort_dedup ... ok
+test config::curation_tests::curation_import_merges ... ok
+test config::io_tests::load_falls_back_to_backup_when_main_is_corrupt ... ok
+test config::io_tests::write_atomic_replaces_and_leaves_no_tmp ... ok
+test config::store_tests::env_lines_parse ... ok
+test config::store_tests::projects_paths_primary_first_dedup ... ok
+test config::store_tests::smart_defaults_are_on ... ok
+test config::store_tests::store_root_sits_next_to_projects ... ok
+test git::tests::branches_full_refnames ... ok
+test git::tests::branches_keep_order_and_dedupe ... ok
+test git::tests::branches_skip_head_and_blank_lines ... ok
+test git::tests::commits_parse ... ok
+test git::tests::deps_touched_matches_basenames ... ok
+test git::tests::gone_branches_parse ... ok
+test git::tests::numstat_parse ... ok
+test git::tests::porcelain_names_parse ... ok
+test git::tests::gc_runs_on_a_real_repo ... ok
+test git::tests::root_commit_shared_by_clones_only ... ok
+test git::tests::sync_repo_keep_saves_insurance_patch ... ok
+test github::tests::lacks_private_access_only_when_account_has_private ... ok
+test github::tests::parses_https_remotes ... ok
+test github::tests::parses_latest_commit_list ... ok
+test github::tests::parses_ssh_remotes ... ok
+test github::tests::rejects_non_github_and_incomplete ... ok
+test github::tests::repo_cache_roundtrips ... ok
+test github::tests::summary_mentions_counts_and_scopes ... ok
+test github::tests::trims_surrounding_whitespace ... ok
+test logic::tests::attach_copies_metadata ... ok
+test logic::tests::attach_keeps_higher_of_local_and_remote_ts ... ok
+test logic::tests::attach_unparseable_pushed_at_is_ignored ... ok
+test logic::tests::attach_without_pushed_at_leaves_ts_untouched ... ok
+test logic::tests::base_falls_back_to_id_when_no_path ... ok
+test logic::tests::base_uses_folder_name_when_no_variant ... ok
+test logic::tests::base_variant_wins_over_folder ... ok
+test logic::tests::filter_empty_matches_all ... ok
+test logic::tests::filter_is_case_insensitive_substring ... ok
+test logic::tests::filter_is_trimmed ... ok
+test logic::tests::first_line_clamped_to_160 ... ok
+test logic::tests::first_line_empty_and_multiline ... ok
+test logic::tests::no_partial_clone_for_small_repos ... ok
+test logic::tests::partial_clone_for_huge_repos ... ok
+test logic::tests::partial_clone_when_opted_in ... ok
+test project::tests::artifacts_are_found_and_cleaned ... ok
+test project::tests::bun_entry_fallback_without_package_json ... ok
+test project::tests::deno_task_and_entry_plans ... ok
+test project::tests::deno_wins_over_node ... ok
+test project::tests::detects_by_marker_files ... ok
+test project::tests::detects_new_kinds ... ok
+test project::tests::dotnet_plans_set_urls_env ... ok
+test project::tests::hub_json_custom_run ... ok
+test project::tests::hub_json_env_parsed_and_attached ... ok
+test project::tests::hub_json_root_override ... ok
+test project::tests::hub_run_wins_over_start_script ... ok
+test project::tests::invalid_hub_json_ignored ... ok
+test project::tests::kind_label_roundtrip ... ok
+test project::tests::local_override_beats_hub_and_detection ... ok
+test project::tests::matches_kind_uses_language_for_cloud ... ok
+test project::tests::node_install_spec_shapes ... ok
+test project::tests::node_wins_over_rust ... ok
+test project::tests::parse_bin_packages_from_metadata ... ok
+test project::tests::php_plans_builtin_server_and_laravel ... ok
+test project::tests::pick_pm_respects_learned_npm_fallback ... ok
+test project::tests::pm_for_npm_lock_policy ... ok
+test project::tests::python_install_uses_shared_cache ... ok
+test project::tests::python_plans_plain_without_deps ... ok
+test project::tests::python_plans_use_venv_with_requirements ... ok
+test project::tests::readme_image_targets_parse ... ok
+test project::tests::readme_preview_resolution_order ... ok
+test project::tests::ruby_plans_rails ... ok
+test project::tests::rust_lib_only_is_friendly_error ... ok
+test project::tests::rust_root_bin_runs_plain ... ok
+test project::tests::rust_shared_target_env ... ok
+test project::tests::rust_subdir_bin_outside_workspace ... ok
+test project::tests::rust_subdir_scan_and_pick ... ok
+test project::tests::rust_workspace_picks_member_bin ... ok
+test project::tests::scan_dir_finds_folders_sorted ... ok
+test project::tests::start_script_fallback_rescues_lib_only_rust ... ok
+test project::tests::start_script_spec_none_without_script ... ok
+test project::tests::static_in_subfolder ... ok
+test project::tests::toml_package_name_parse ... ok
+test runner::tests::finds_dev_server_urls ... ok
+test runner::tests::free_port_exhausted_range ... ok
+test runner::tests::free_port_skips_used ... ok
+test runner::tests::log_line_kinds_classify ... ok
+test runner::tests::normalizes_wildcard_hosts ... ok
+test runner::tests::skips_external_urls ... ok
+test runner::tests::spawn_err_explains_missing_program ... ok
+test runner::tests::strips_csi_codes_and_cr ... ok
+test runner::tests::strips_osc_sequences ... ok
+test runner::tests::subst_port_replaces_all_placeholders ... ok
+test runner::tests::trims_trailing_punctuation ... ok
+test self_update::tests::finds_repo_root_upwards ... ok
+test self_update::tests::now_secs_is_reasonable_and_monotonic ... ok
+test self_update::tests::short_sha_truncates ... ok
+test self_update::tests::ui_stuck_threshold_and_zero_guard ... ok
+test self_update::tests::unix_script_waits_copies_and_starts ... ok
+test self_update::tests::windows_script_waits_copies_and_starts ... ok
+test util::copy_tests::copy_dir_recursive_copies_tree ... ok
+test util::copy_tests::date_stamp_known_days ... ok
+test util::copy_tests::hub_log_appends_and_report_is_structured ... ok
+test util::copy_tests::journal_append_load_rotate ... ok
+test util::copy_tests::journal_concurrent_append_and_rotate_stays_well_formed ... ok
+test util::copy_tests::orphaned_subdirs_finds_only_unknown_names ... ok
+test util::copy_tests::prune_daily_keeps_newest ... ok
+test util::copy_tests::repo_name_rules ... ok
+test util::copy_tests::roots_signature_changes_with_names ... ok
+test util::copy_tests::search_filenames_matches_paths_and_skips ... ok
+test util::copy_tests::search_in_files_finds_and_skips ... ok
+test util::copy_tests::terminal_candidates_prefers_env ... ok
+test util::tests::age_string_buckets ... ok
+test util::tests::base64_decodes ... ok
+test git::tests::sync_repo_force_resets_dirty_to_upstream ... ok
+test util::tests::dir_size_sums_recursively ... ok
+test util::tests::duration_formats ... ok
+test util::tests::family_key_strips_versions ... ok
+test util::tests::format_date_renders_civil_date ... ok
+test util::tests::fuzzy_matching_and_ranking ... ok
+test util::tests::git_path_keeps_plain_paths ... ok
+test util::tests::git_path_strips_verbatim_prefix ... ok
+test util::tests::human_size_formats ... ok
+test util::tests::image_kind_by_magic ... ok
+test util::tests::md_lines_classify_and_strip ... ok
+test util::tests::par_for_each_covers_all_items_once ... ok
+test util::tests::parses_github_timestamps ... ok
+test util::tests::short_version_picks_version_token ... ok
+test util::tests::slug_sanitizes_branch_names ... ok
+test util::tests::detect_tools_finds_git ... ok
 
-error[E0308]: mismatched types
-   --> src\app\selfupd.rs:305:32
-    |
-305 |                         if let Some(root) = &diag {
-    |                                ^^^^^^^^^^   ----- this expression has type `&Result<_, std::io::Error>`
-    |                                |
-    |                                expected `Result<_, Error>`, found `Option<_>`
-    |
-    = note: expected enum `Result<_, std::io::Error>`
-               found enum `std::option::Option<_>`
+test result: ok. 127 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.29s
 
-error[E0308]: mismatched types
-    --> src\app\selfupd.rs:329:29
-     |
- 328 |                           crate::util::hub_log(
-     |                           -------------------- arguments to this function are incorrect
- 329 | /                             "[self-heal] сборка нового коммита упала — помечен как «пропустить»"
- 330 | |                                 .to_string(),
-     | |____________________________________________^ expected `&str`, found `String`
-     |
-note: function defined here
-    --> src\util.rs:1252:8
-     |
-1252 | pub fn hub_log(msg: &str) {
-     |        ^^^^^^^ ---------
-help: try removing the method call
-     |
- 329 -                             "[self-heal] сборка нового коммита упала — помечен как «пропустить»"
- 330 -                                 .to_string(),
- 329 +                             "[self-heal] сборка нового коммита упала — помечен как «пропустить»",
-     |
 
-For more information about this error, try `rustc --explain E0308`.
-error: could not compile `labs-hub` (bin "LabsHub" test) due to 4 previous errors
-
-test exit: 101
+test exit: 0
 
 -- build --
    Compiling labs-hub v0.1.0 (D:\a\labs.hub.proto-1\labs.hub.proto-1)
-error[E0308]: mismatched types
-    --> src\app\selfupd.rs:290:21
-     |
- 289 |                   crate::util::hub_log(
-     |                   -------------------- arguments to this function are incorrect
- 290 | /                     "[self-heal] UI не отвечает >3 мин — пробую самообновиться (фоновый watchdog)"
- 291 | |                         .to_string(),
-     | |____________________________________^ expected `&str`, found `String`
-     |
-note: function defined here
-    --> src\util.rs:1252:8
-     |
-1252 | pub fn hub_log(msg: &str) {
-     |        ^^^^^^^ ---------
-help: try removing the method call
-     |
- 290 -                     "[self-heal] UI не отвечает >3 мин — пробую самообновиться (фоновый watchdog)"
- 291 -                         .to_string(),
- 290 +                     "[self-heal] UI не отвечает >3 мин — пробую самообновиться (фоновый watchdog)",
-     |
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 9.54s
 
-error[E0308]: mismatched types
-   --> src\app\selfupd.rs:304:43
-    |
-304 | ...                   .and_then(|e| crate::self_update::find_repo_root_upwards(&e));
-    |                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `Result<_, Error>`, found `Option<PathBuf>`
-    |
-    = note: expected enum `Result<_, std::io::Error>`
-               found enum `std::option::Option<std::path::PathBuf>`
-help: try wrapping the expression in `Ok`
-    |
-304 |                             .and_then(|e| Ok(crate::self_update::find_repo_root_upwards(&e)));
-    |                                           +++                                              +
-
-error[E0308]: mismatched types
-   --> src\app\selfupd.rs:305:32
-    |
-305 |                         if let Some(root) = &diag {
-    |                                ^^^^^^^^^^   ----- this expression has type `&Result<_, std::io::Error>`
-    |                                |
-    |                                expected `Result<_, Error>`, found `Option<_>`
-    |
-    = note: expected enum `Result<_, std::io::Error>`
-               found enum `std::option::Option<_>`
-
-error[E0308]: mismatched types
-    --> src\app\selfupd.rs:329:29
-     |
- 328 |                           crate::util::hub_log(
-     |                           -------------------- arguments to this function are incorrect
- 329 | /                             "[self-heal] сборка нового коммита упала — помечен как «пропустить»"
- 330 | |                                 .to_string(),
-     | |____________________________________________^ expected `&str`, found `String`
-     |
-note: function defined here
-    --> src\util.rs:1252:8
-     |
-1252 | pub fn hub_log(msg: &str) {
-     |        ^^^^^^^ ---------
-help: try removing the method call
-     |
- 329 -                             "[self-heal] сборка нового коммита упала — помечен как «пропустить»"
- 330 -                                 .to_string(),
- 329 +                             "[self-heal] сборка нового коммита упала — помечен как «пропустить»",
-     |
-
-For more information about this error, try `rustc --explain E0308`.
-error: could not compile `labs-hub` (bin "LabsHub") due to 4 previous errors
-
-build exit: 101
+build exit: 0
 
 -- smoke: LabsHub.exe --version --
-smoke: exe not found
+Labs Hub 0.1.0
+smoke exit: 0
 
-OVERALL: FAILED (first failing step: check)
+OVERALL: OK
