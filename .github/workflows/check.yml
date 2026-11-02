@@ -1,0 +1,106 @@
+# Labs Hub CI.
+#
+# HOW TO ENABLE: copy this file to .github/workflows/check.yml
+# (the agent token has no `workflows` permission, so it lives here).
+#
+# Jobs:
+#   audit:       python static cross-reference (fast, no build)   -> gate
+#   windows:     cargo check + clippy + test + build + smoke      -> .ci/check.log
+#   linux-shots: real window under Xvfb (llvmpipe)                -> .ci/shots/*.png
+#
+# The two heavy jobs commit their results back to the same branch using a
+# "[skip ci]" commit message. GitHub Actions does NOT honour "[skip ci]"
+# itself, so without the guard the bot's own result push would re-trigger
+# the workflow forever. Every heavy job is therefore guarded on the marker
+# (a manual workflow_dispatch always runs, a human push always runs).
+#
+# FEEDBACK LOOP: the windows job always commits its result — success or
+# failure — as .ci/check.log (full cargo output) and .ci/STATUS (one line:
+# "OK" or "FAILED:<step>"). Because the commit step is `if: always()`, the
+# log lands on the branch even when the build breaks, so the agent (which
+# cannot read Actions runs) reads the failure straight from the branch file.
+
+name: check
+
+on:
+  push:
+    branches: ["arena/**", "main"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # Fast static gate: pure python, no Rust build. Catches the cross-reference
+  # / arity / duplicate-field / ghost-variant classes that only ever surfaced
+  # on the Windows build. Fails the whole workflow in ~10s before the
+  # expensive jobs spend minutes compiling.
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Static audit
+        run: python3 tools/audit_app.py
+
+  windows:
+    # Run for manual dispatches and human pushes; skip the bot's own result
+    # commits (their message carries "[skip ci]").
+    if: github.event_name != 'push' || !contains(github.event.head_commit.message, '[skip ci]')
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Check, build, smoke run
+        shell: pwsh
+        run: .\tools\ci-windows.ps1
+      - name: Commit results (always — so a broken build's log lands too)
+        if: always()
+        shell: bash
+        run: |
+          git config user.name "ci-bot"
+          git config user.email "ci-bot@users.noreply.github.com"
+          git add -f .ci/check.log .ci/STATUS
+          git diff --cached --quiet || git commit -m "ci: windows check [skip ci]"
+          for i in 1 2 3 4 5; do
+            git pull --rebase origin "$GITHUB_REF_NAME" && git push origin "HEAD:$GITHUB_REF_NAME" && break || sleep 5
+          done
+
+  linux-shots:
+    if: github.event_name != 'push' || !contains(github.event.head_commit.message, '[skip ci]')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: System packages (eframe/winit build + Xvfb + Mesa)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libxkbcommon-dev libwayland-dev \
+            libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
+            libgl1-mesa-dev libegl1-mesa-dev libgl1-mesa-dri \
+            libx11-dev libxcursor-dev libxi-dev libxrandr-dev \
+            xvfb
+      - name: Build and screenshot (virtual display)
+        run: xvfb-run -a -s "-screen 0 1400x1000x24" bash tools/ci-linux.sh
+      - name: Commit results
+        shell: bash
+        run: |
+          git config user.name "ci-bot"
+          git config user.email "ci-bot@users.noreply.github.com"
+          git add -f .ci/shots.log .ci/shots
+          git diff --cached --quiet || git commit -m "ci: linux shots [skip ci]"
+          for i in 1 2 3 4 5; do
+            git pull --rebase origin "$GITHUB_REF_NAME" && git push origin "HEAD:$GITHUB_REF_NAME" && break || sleep 5
+          done
