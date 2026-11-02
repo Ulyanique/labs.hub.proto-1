@@ -268,6 +268,7 @@ impl App {
                         branch: out.branch,
                         behind: out.behind,
                         discarded: out.discarded,
+                        saved_patch: out.saved_patch,
                         deps_changed: out.deps_changed,
                         new_commits: out.new_commits,
                         new_count: out.new_count,
