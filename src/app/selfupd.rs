@@ -287,8 +287,7 @@ pub(crate) fn start_selfheal(ui_tick: std::sync::Arc<std::sync::atomic::AtomicU6
                     continue;
                 }
                 crate::util::hub_log(
-                    "[self-heal] UI не отвечает >3 мин — пробую самообновиться (фоновый watchdog)"
-                        .to_string(),
+                    "[self-heal] UI не отвечает >3 мин — пробую самообновиться (фоновый watchdog)",
                 );
                 let mut cfg = crate::config::Config::load();
                 if !cfg.auto_self_update || cfg.token.is_empty() {
@@ -301,6 +300,7 @@ pub(crate) fn start_selfheal(ui_tick: std::sync::Arc<std::sync::atomic::AtomicU6
                             exe.display()
                         ));
                         let diag = std::env::current_exe()
+                            .ok()
                             .and_then(|e| crate::self_update::find_repo_root_upwards(&e));
                         if let Some(root) = &diag {
                             let _ =
@@ -326,8 +326,7 @@ pub(crate) fn start_selfheal(ui_tick: std::sync::Arc<std::sync::atomic::AtomicU6
                         cfg.skip_update_sha = sha;
                         cfg.save();
                         crate::util::hub_log(
-                            "[self-heal] сборка нового коммита упала — помечен как «пропустить»"
-                                .to_string(),
+                            "[self-heal] сборка нового коммита упала — помечен как «пропустить»",
                         );
                     }
                     SelfHeal::None => {}
