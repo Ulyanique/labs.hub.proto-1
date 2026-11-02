@@ -194,6 +194,101 @@ def type_dups_in_file(text: str, fname: str) -> list[str]:
     return sorted(f"{fname}: {n} x{c}" for n, c in names.items() if c > 1)
 
 
+def paren_block(text: str, open_idx: int):
+    """Given the index of a '(', return (inner_text, close_idx) by balancing
+    round parens. Strings/chars are already blanked by strip_code, so a naive
+    paren balance is safe here. Returns (None, -1) if unbalanced."""
+    depth = 0
+    j = open_idx
+    n = len(text)
+    while j < n:
+        if text[j] == "(":
+            depth += 1
+        elif text[j] == ")":
+            depth -= 1
+            if depth == 0:
+                return text[open_idx + 1 : j], j
+        j += 1
+    return None, -1
+
+
+def split_top_level(s: str) -> list[str]:
+    """Split s on top-level commas, ignoring commas nested in ( [ { (closures,
+    nested calls, array/struct literals)."""
+    out, depth, cur = [], 0, []
+    for ch in s:
+        if ch in "([{":
+            depth += 1
+            cur.append(ch)
+        elif ch in ")]}":
+            depth -= 1
+            cur.append(ch)
+        elif ch == "," and depth == 0:
+            out.append("".join(cur))
+            cur = []
+        else:
+            cur.append(ch)
+    out.append("".join(cur))
+    return out
+
+
+def _is_receiver(p: str) -> bool:
+    t = p.strip()
+    if t in ("self", "mut self"):
+        return True
+    if re.fullmatch(r"&\s*(?:'\w+\s*)?(?:mut\s+)?self", t):
+        return True
+    return False
+
+
+def def_arities(text: str) -> dict[str, int]:
+    """Map each `fn name` to the number of caller arguments (the `self`
+    receiver is NOT counted — a `self.foo(a)` call passes exactly this many)."""
+    ar: dict[str, int] = {}
+    for m in re.finditer(r"(?m)^\s*(?:pub(?:\(crate\))? )?fn ([a-z_][a-z0-9_]*)", text):
+        name = m.group(1)
+        i = m.end()
+        n = len(text)
+        while i < n and text[i] != "(":
+            i += 1
+        if i >= n:
+            continue
+        inner, _ = paren_block(text, i)
+        if inner is None:
+            continue
+        args = [p for p in split_top_level(inner) if p.strip() and not _is_receiver(p)]
+        ar.setdefault(name, len(args))
+    return ar
+
+
+def call_inner(rest: str) -> str | None:
+    """rest is the text starting right after a method name. Skip whitespace /
+    optional turbofish <...>; if a call `(` follows, return its inner arg
+    text. None if not a call / unbalanced."""
+    k = 0
+    n = len(rest)
+    while k < n and rest[k] in " \t":
+        k += 1
+    if k < n and rest[k] == "<":
+        depth = 0
+        k += 1
+        while k < n:
+            if rest[k] == "<":
+                depth += 1
+            elif rest[k] == ">":
+                depth -= 1
+                if depth == 0:
+                    k += 1
+                    break
+            k += 1
+        while k < n and rest[k] in " \t":
+            k += 1
+    if k >= n or rest[k] != "(":
+        return None
+    inner, _ = paren_block(rest, k)
+    return inner
+
+
 def report(title: str, items: list[str]):
     print(f"\n== {title} ({len(items)}) ==")
     for it in items[:40]:
@@ -301,6 +396,67 @@ def main() -> int:
             problems += 1
     if not (bad_methods or bad_fields or bad_cfg):
         print("self.* audit: all fields and methods resolve")
+
+    # ---- arity check (call arg count vs fn definition) --------------------
+    # Catches the class the name-only check above cannot: a call that resolves
+    # to a real method but with the wrong number of arguments (e.g. the
+    # no-arg `Self::journal()` pointed at a 3-arg writer).
+    #
+    # Conservative on purpose: a call whose argument list contains a `|`
+    # (a closure parameter list, e.g. `self.spawn(move |_tx, _ctx| {…})`) is
+    # skipped — counting through closure params reliably needs a real
+    # tokenizer. Every plain-arg call (the common + the bug-bearing shape)
+    # is checked exactly.
+    app_arities: dict[str, int] = {}
+    for text in app_text.values():
+        for name, a in def_arities(text).items():
+            app_arities.setdefault(name, a)
+    cfg_arities = def_arities(config_rs)
+    arity_mismatch: list[str] = []
+    arity_checked = 0
+    arity_skipped = 0
+
+    def check_call(fname: str, text: str, pos: int, label: str, want: int) -> None:
+        nonlocal arity_checked, arity_skipped
+        inner = call_inner(text[pos:])
+        if inner is None:
+            return  # not a call (field access) or unbalanced
+        if "|" in inner:
+            arity_skipped += 1  # closure arg — can't reliably count
+            return
+        got = len([p for p in split_top_level(inner) if p.strip()])
+        arity_checked += 1
+        if got != want:
+            line_no = text[:pos].count("\n") + 1
+            arity_mismatch.append(f"{fname}:{line_no}: {label} got {got} arg(s), def has {want}")
+
+    for fname, text in app_text.items():
+        for m in re.finditer(r"(?<![\w.])self\.([a-z_][a-z0-9_]*)\b", text):
+            ident = m.group(1)
+            if ident in ("cfg", "draft"):
+                continue
+            if ident in app_arities:
+                check_call(fname, text, m.end(), f"self.{ident}()", app_arities[ident])
+            elif ident in cfg_arities:
+                check_call(fname, text, m.end(), f"self.{ident}()", cfg_arities[ident])
+        for m in re.finditer(r"Self::([a-z_][a-z0-9_]*)\b", text):
+            ident = m.group(1)
+            if ident in app_arities:
+                check_call(fname, text, m.end(), f"Self::{ident}()", app_arities[ident])
+        for m in re.finditer(r"(?<![\w.])self\.(cfg|draft)\.([a-z_][a-z0-9_]*)\b", text):
+            ident = m.group(2)
+            if ident in cfg_arities:
+                check_call(
+                    fname, text, m.end(),
+                    f"self.{m.group(1)}.{ident}()", cfg_arities[ident],
+                )
+    if arity_mismatch:
+        report("method calls with wrong arg count (arity)", sorted(set(arity_mismatch)))
+        problems += 1
+    else:
+        print(
+            f"arity check: {arity_checked} calls match, {arity_skipped} closure-args skipped"
+        )
 
     # ---- Action / Msg variants --------------------------------------------
     def variant_audit(enum_name: str, declared: set[str], handler_text: str):
