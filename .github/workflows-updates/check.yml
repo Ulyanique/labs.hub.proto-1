@@ -3,10 +3,16 @@
 # HOW TO ENABLE: copy this file to .github/workflows/check.yml
 # (the agent token has no `workflows` permission, so it lives here).
 #
-# Windows job: cargo check + clippy + build + smoke run  -> .ci/check.log
-# Linux job:   real window under Xvfb (llvmpipe)         -> .ci/shots/*.png
-# Both jobs commit their results back to the same branch ([skip ci]),
-# so results and screenshots can be read from the branch itself.
+# Jobs:
+#   audit:       python static cross-reference (fast, no build)   -> gate
+#   windows:     cargo check + clippy + test + build + smoke      -> .ci/check.log
+#   linux-shots: real window under Xvfb (llvmpipe)                -> .ci/shots/*.png
+#
+# The two heavy jobs commit their results back to the same branch using a
+# "[skip ci]" commit message. GitHub Actions does NOT honour "[skip ci]"
+# itself, so without the guard the bot's own result push would re-trigger
+# the workflow forever. Every heavy job is therefore guarded on the marker
+# (a manual workflow_dispatch always runs, a human push always runs).
 
 name: check
 
@@ -23,7 +29,21 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Fast static gate: pure python, no Rust build. Catches the cross-reference
+  # / arity / duplicate-field / ghost-variant classes that only ever surfaced
+  # on the Windows build. Fails the whole workflow in ~10s before the
+  # expensive jobs spend minutes compiling.
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Static audit
+        run: python3 tools/audit_app.py
+
   windows:
+    # Run for manual dispatches and human pushes; skip the bot's own result
+    # commits (their message carries "[skip ci]").
+    if: github.event_name != 'push' || !contains(github.event.head_commit.message, '[skip ci]')
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -48,6 +68,7 @@ jobs:
           done
 
   linux-shots:
+    if: github.event_name != 'push' || !contains(github.event.head_commit.message, '[skip ci]')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
