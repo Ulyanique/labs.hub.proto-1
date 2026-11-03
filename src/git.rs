@@ -675,7 +675,7 @@ impl Git {
         {
             let _ = self.run(
                 Some(dir),
-                &["branch", "--set-upstream-to", &remote_ref, branch],
+                &["branch", "--set-upstream-to", &remote_ref, &branch],
             );
         }
         self.has_upstream(dir)
