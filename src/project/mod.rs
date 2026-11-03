@@ -1,7 +1,7 @@
-use crate::config::{previews_dir, Config};
+use crate::config::previews_dir;
 use crate::git::Git;
 use crate::github::{parse_full_name, RepoInfo};
-use crate::util::{exe_exists, slug};
+use crate::util::slug;
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
 
@@ -787,6 +787,8 @@ pub use plans::{build_plans, CmdSpec, InstallAuto, ServerPlan};
 mod tests {
     use super::plans::*;
     use super::*;
+    use crate::config::Config;
+    use crate::util::exe_exists;
     use std::sync::atomic::{AtomicU32, Ordering};
 
     static COUNTER: AtomicU32 = AtomicU32::new(0);
