@@ -1,40 +1,76 @@
-== Labs Hub Windows CI 2026-11-03 00:24:00 ==
-commit: 19d7cb52ac72a256f2c4b9a274d566f2db00b082
+== Labs Hub Windows CI 2026-11-03 07:31:05 ==
+commit: ad1f2d885128237857646de2dad1d94806bf44db
 rustc: rustc 1.99.1 (58cf8f9c3 2026-10-13)
 cargo: cargo 1.99.1 (5f94df478 2026-08-27)
 
 -- check --
     Updating crates.io index
    Compiling labs-hub v0.1.0 (D:\a\labs.hub.proto-1\labs.hub.proto-1)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 34.96s
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1m 27s
 
 check exit: 0
 
 -- clippy --
    Compiling labs-hub v0.1.0 (D:\a\labs.hub.proto-1\labs.hub.proto-1)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 8.38s
+warning: manual `RangeInclusive::contains` implementation
+   --> src\util.rs:316:8
+    |
+316 |     if n100 >= 11 && n100 <= 14 {
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^ help: use: `(11..=14).contains(&n100)`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#manual_range_contains
+    = note: `#[warn(clippy::manual_range_contains)]` on by default
+
+warning: manual `RangeInclusive::contains` implementation
+   --> src\util.rs:320:15
+    |
+320 |     } else if n10 >= 2 && n10 <= 4 {
+    |               ^^^^^^^^^^^^^^^^^^^^ help: use: `(2..=4).contains(&n10)`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#manual_range_contains
+
+warning: useless use of `vec!`
+    --> src\project.rs:1768:44
+     |
+1768 |             toolchain_status(Kind::Static, &vec![]),
+     |                                            ^^^^^^^ help: you can use a slice directly: `&[]`
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#useless_vec
+     = note: `#[warn(clippy::useless_vec)]` on by default
+
+warning: useless use of `vec!`
+    --> src\project.rs:1772:45
+     |
+1772 |             toolchain_status(Kind::Unknown, &vec![]),
+     |                                             ^^^^^^^ help: you can use a slice directly: `&[]`
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#useless_vec
+
+warning: `labs-hub` (bin "LabsHub") generated 2 warnings (2 duplicates)
+warning: `labs-hub` (bin "LabsHub" test) generated 4 warnings (run `cargo clippy --fix --bin "LabsHub" -p labs-hub --tests -- ` to apply 4 suggestions)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 6.32s
 
 clippy exit: 0
 
 -- test --
    Compiling labs-hub v0.1.0 (D:\a\labs.hub.proto-1\labs.hub.proto-1)
-    Finished `test` profile [unoptimized + debuginfo] target(s) in 10.01s
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 10.22s
      Running unittests src\main.rs (target\debug\deps\LabsHub-29049ae5c5307b89.exe)
 
-running 132 tests
-test config::curation_tests::curation_import_merges ... ok
+running 135 tests
 test config::curation_tests::tags_normalize_sort_dedup ... ok
+test config::curation_tests::curation_import_merges ... ok
 test config::io_tests::load_falls_back_to_backup_when_main_is_corrupt ... ok
 test config::io_tests::write_atomic_replaces_and_leaves_no_tmp ... ok
 test config::store_tests::env_lines_parse ... ok
 test config::store_tests::projects_paths_primary_first_dedup ... ok
 test config::store_tests::smart_defaults_are_on ... ok
 test git::tests::branches_full_refnames ... ok
-test config::store_tests::store_root_sits_next_to_projects ... ok
 test git::tests::branches_keep_order_and_dedupe ... ok
 test git::tests::branches_skip_head_and_blank_lines ... ok
-test git::tests::commits_parse ... ok
+test config::store_tests::store_root_sits_next_to_projects ... ok
 test git::tests::deps_touched_matches_basenames ... ok
+test git::tests::commits_parse ... ok
 test git::tests::gone_branches_parse ... ok
 test git::tests::numstat_parse ... ok
 test git::tests::porcelain_names_parse ... ok
@@ -71,6 +107,7 @@ test project::tests::deno_wins_over_node ... ok
 test project::tests::detects_by_marker_files ... ok
 test project::tests::detects_new_kinds ... ok
 test project::tests::dotnet_plans_set_urls_env ... ok
+test project::tests::env_missing_aggregates_across_local_projects ... ok
 test project::tests::hub_json_custom_run ... ok
 test project::tests::hub_json_env_parsed_and_attached ... ok
 test project::tests::hub_json_root_override ... ok
@@ -102,6 +139,7 @@ test project::tests::start_script_fallback_rescues_lib_only_rust ... ok
 test project::tests::start_script_spec_none_without_script ... ok
 test project::tests::static_in_subfolder ... ok
 test project::tests::toml_package_name_parse ... ok
+test project::tests::toolchain_status_ready_missing_none ... ok
 test runner::tests::finds_dev_server_urls ... ok
 test runner::tests::free_port_exhausted_range ... ok
 test runner::tests::free_port_skips_used ... ok
@@ -151,18 +189,19 @@ test util::tests::image_kind_by_magic ... ok
 test util::tests::md_lines_classify_and_strip ... ok
 test util::tests::par_for_each_covers_all_items_once ... ok
 test util::tests::parses_github_timestamps ... ok
+test util::tests::plural_forms ... ok
 test util::tests::short_version_picks_version_token ... ok
 test util::tests::slug_sanitizes_branch_names ... ok
 test util::tests::detect_tools_finds_git ... ok
 
-test result: ok. 132 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 24.78s
+test result: ok. 135 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 15.96s
 
 
 test exit: 0
 
 -- build --
    Compiling labs-hub v0.1.0 (D:\a\labs.hub.proto-1\labs.hub.proto-1)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 13.53s
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 12.05s
 
 build exit: 0
 
