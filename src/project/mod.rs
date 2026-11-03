@@ -781,7 +781,7 @@ pub(crate) mod plans;
 // API is re-exported here so `crate::project::{build_plans, Plans, …}`
 
 // keeps working.
-pub use plans::{build_plans, CmdSpec, InstallAuto, Plans, ServerPlan};
+pub use plans::{build_plans, CmdSpec, InstallAuto, ServerPlan};
 
 #[cfg(test)]
 mod tests {

@@ -146,7 +146,7 @@ impl Git {
         }
     }
 
-    fn cmd(&self) -> Command {
+    pub(crate) fn cmd(&self) -> Command {
         let mut c = Command::new("git");
         crate::util::no_window(&mut c);
         // Never block on a credential prompt inside a GUI app.
@@ -188,6 +188,7 @@ impl Git {
         dir.join(".git").exists()
     }
 
+    /// A linked worktree has a `.git` *file* instead of a directory.
     pub fn is_worktree(dir: &Path) -> bool {
         dir.join(".git").is_file()
     }

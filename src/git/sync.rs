@@ -3,6 +3,9 @@ use super::{deps_touched, parse_branches, save_discard_patch, Git, SyncOutcome};
 use std::path::Path;
 
 impl Git {
+    /// Clone a repository. With `partial`, blobs are fetched lazily
+    /// (--filter=blob:none): much faster for big repos, but touching
+    /// old history (rollback copies, diffs) then needs the network.
     pub fn clone_repo(&self, url: &str, dest: &Path, partial: bool) -> Result<(), String> {
         let dest_s = crate::util::git_path_string(dest);
         if partial {
@@ -13,10 +16,13 @@ impl Git {
         }
     }
 
+    /// Compact the object store (git gc) — reclaims space in
+    /// long-lived clones that accumulated loose objects.
     pub fn gc(&self, dir: &Path) -> Result<(), String> {
         self.run(Some(dir), &["gc", "--quiet"]).map(|_| ())
     }
 
+    /// Unix time of the newest commit in this repo (freshness).
     pub fn last_commit_ts(&self, dir: &Path) -> Option<i64> {
         self.run(Some(dir), &["log", "-1", "--format=%ct"])
             .ok()
@@ -73,6 +79,8 @@ impl Git {
         self.run(Some(dir), &["switch", branch]).map(|_| ())
     }
 
+    /// All branches (local + remote), most recently committed first,
+    /// deduplicated, without the origin/ prefix.
     pub fn branches(&self, dir: &Path) -> Vec<String> {
         let out = self
             .run(
@@ -88,6 +96,8 @@ impl Git {
         parse_branches(&out)
     }
 
+    /// Fetch + measure only (auto-update off): refreshes the ↓N
+    /// badge data without touching HEAD or the working tree.
     pub fn fetch_state(&self, dir: &Path) -> SyncOutcome {
         let branch = self.current_branch(dir);
         let _ = self.fetch(dir);
@@ -107,12 +117,15 @@ impl Git {
 
     /// sync_repo without an insurance patch (tests, internal use).
     #[allow(dead_code)]
-
     pub fn sync_repo(&self, dir: &Path, force: bool) -> SyncOutcome {
         self.sync_repo_keep(dir, force, None, "")
     }
 
-    fn discard_patch_text(
+    /// Human-recoverable snapshot of what a forced reset is about
+    /// to throw away: local commit subjects + uncommitted diff +
+    /// the diff of local commits vs upstream. Best-effort text;
+    /// the diff sections apply with git apply in the common cases.
+    pub(crate) fn discard_patch_text(
         &self,
         dir: &Path,
         head_before: &Option<String>,
@@ -158,6 +171,21 @@ impl Git {
         out
     }
 
+    /// fetch + bring this copy up to date with its upstream.
+    ///
+    /// Cautious mode (force=false): fast-forward only, and only when
+    /// the tree is clean — local changes are never touched.
+    ///
+    /// Mirror mode (force=true): the copy is a disposable viewer
+    /// mirror of GitHub — `reset --hard @{u}` whenever HEAD differs
+    /// from the upstream or the tree has tracked changes. Local
+    /// commits and tracked modifications are DISCARDED (reported via
+    /// `discarded`), untracked files are left alone.
+    ///
+    /// Branch-variant copies are created without an upstream, so after the
+    /// fetch we re-link the tracking ref when `origin/<branch>` exists
+    /// (`ensure_upstream`). Only a copy whose branch is truly gone from the
+    /// remote is left without an upstream (reported via `upstream: false`).
     pub fn sync_repo_keep(
         &self,
         dir: &Path,
@@ -258,7 +286,11 @@ impl Git {
         }
     }
 
-    fn ensure_upstream(&self, dir: &Path) -> bool {
+    /// Re-link a branch to `origin/<branch>` when it lost its upstream but the
+    /// remote branch still exists (branch-variant copies are created without
+    /// tracking). No-op when the branch already tracks an upstream or the
+    /// remote branch is absent (e.g. deleted on GitHub after a prune).
+    pub(crate) fn ensure_upstream(&self, dir: &Path) -> bool {
         if self.has_upstream(dir) {
             return true;
         }

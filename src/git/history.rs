@@ -6,6 +6,10 @@ use super::{
 use std::path::Path;
 
 impl Git {
+    /// Newest `limit` commits reachable from HEAD (current copy's history).
+    /// Recent commits reachable from `rev` (a branch name). Histories
+    /// are per-branch: a branch that exists only on the remote still
+    /// works via its remote-tracking ref.
     pub fn recent_commits(&self, dir: &Path, rev: &str, limit: usize) -> Vec<CommitInfo> {
         let n = limit.to_string();
         let fmt = "--format=%H%x09%h%x09%ct%x09%s%x09%D";
@@ -22,6 +26,8 @@ impl Git {
         parse_commits(&out)
     }
 
+    /// Local branches whose upstream was deleted on the remote
+    /// (after `fetch --prune` git reports them as "[gone]").
     pub fn gone_branches(&self, dir: &Path) -> Vec<String> {
         let out = self
             .run(
@@ -32,6 +38,9 @@ impl Git {
         parse_gone_branches(&out)
     }
 
+    /// True when the current branch's upstream ref is gone (the
+    /// branch was deleted on the remote and `fetch --prune` dropped
+    /// its remote-tracking ref). Such copies are cleanup candidates.
     pub fn upstream_gone(&self, dir: &Path) -> bool {
         let Some(branch) = self.current_branch(dir) else {
             return false;
@@ -45,12 +54,17 @@ impl Git {
         .unwrap_or(false)
     }
 
+    /// Resolve a revision to a full commit sha.
     pub fn rev_parse(&self, dir: &Path, rev: &str) -> Option<String> {
         self.run(Some(dir), &["rev-parse", rev])
             .ok()
             .filter(|s| !s.is_empty())
     }
 
+    /// The root (first) commit of the repo's history — identical
+    /// for clones/forks of the same origin, handy to spot duplicate
+    /// repositories. The smallest hash wins when a history has
+    /// several roots (deterministic across copies).
     pub fn root_commit(&self, dir: &Path) -> Option<String> {
         let out = self
             .run(Some(dir), &["rev-list", "--max-parents=0", "HEAD"])
@@ -62,22 +76,30 @@ impl Git {
             .map(|s| s.to_string())
     }
 
+    /// Per-file added/deleted line counts between two revisions
+    /// (how copy B differs from copy A; both must be reachable from
+    /// this repo's object store — true for a clone and its
+    /// worktree variants).
     pub fn diff_numstat(&self, dir: &Path, a: &str, b: &str) -> Result<Vec<NumStat>, String> {
         let out = self.run(Some(dir), &["diff", "--numstat", a, b])?;
         Ok(parse_numstat(&out))
     }
 
+    /// Full unified diff of one file between two revisions.
     pub fn diff_file(&self, dir: &Path, a: &str, b: &str, path: &str) -> Result<String, String> {
         self.run(Some(dir), &["diff", "--no-color", a, b, "--", path])
     }
 
-    fn head_sha(&self, dir: &Path) -> Option<String> {
+    pub(crate) fn head_sha(&self, dir: &Path) -> Option<String> {
         self.run(Some(dir), &["rev-parse", "HEAD"])
             .ok()
             .filter(|s| !s.is_empty())
     }
 
-    fn has_upstream(&self, dir: &Path) -> bool {
+    /// True when the current branch tracks an upstream. Detached
+    /// rollback copies ("name@<sha>") have none — they are frozen on
+    /// purpose and sync must never reset them.
+    pub(crate) fn has_upstream(&self, dir: &Path) -> bool {
         self.run(
             Some(dir),
             &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"],
@@ -86,12 +108,19 @@ impl Git {
         .unwrap_or(false)
     }
 
-    fn is_ancestor(&self, dir: &Path, anc: &str, desc: &str) -> bool {
+    pub(crate) fn is_ancestor(&self, dir: &Path, anc: &str, desc: &str) -> bool {
         self.run(Some(dir), &["merge-base", "--is-ancestor", anc, desc])
             .is_ok()
     }
 
-    fn subjects_between(&self, dir: &Path, from: &str, to: &str, limit: usize) -> Vec<String> {
+    /// Subjects of commits in `from..to`, newest first.
+    pub(crate) fn subjects_between(
+        &self,
+        dir: &Path,
+        from: &str,
+        to: &str,
+        limit: usize,
+    ) -> Vec<String> {
         let range = format!("{from}..{to}");
         self.run(
             Some(dir),
@@ -113,7 +142,7 @@ impl Git {
         .unwrap_or_default()
     }
 
-    fn count_between(&self, dir: &Path, from: &str, to: &str) -> usize {
+    pub(crate) fn count_between(&self, dir: &Path, from: &str, to: &str) -> usize {
         let range = format!("{from}..{to}");
         self.run(Some(dir), &["rev-list", "--count", &range])
             .ok()
@@ -121,7 +150,8 @@ impl Git {
             .unwrap_or(0)
     }
 
-    fn changed_files(&self, dir: &Path) -> Vec<String> {
+    /// Tracked files with uncommitted changes.
+    pub(crate) fn changed_files(&self, dir: &Path) -> Vec<String> {
         self.run(
             Some(dir),
             &["status", "--porcelain", "--untracked-files=no"],

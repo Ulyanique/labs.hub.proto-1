@@ -1,4 +1,4 @@
-use super::{HubFile, Project};
+use super::{Kind, Project};
 use crate::config::Config;
 use crate::util::{exe_exists, slug};
 use std::path::{Path, PathBuf};
