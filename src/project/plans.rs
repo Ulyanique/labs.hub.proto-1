@@ -1,6 +1,6 @@
 use super::{HubFile, Project};
 use crate::config::Config;
-use crate::util::exe_exists;
+use crate::util::{exe_exists, slug};
 use std::path::{Path, PathBuf};
 
 /// Build a runnable plan for a project: install command, auto-install
