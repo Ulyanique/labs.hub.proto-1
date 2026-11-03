@@ -1,29 +1,71 @@
-== Labs Hub Windows CI 2026-11-02 23:28:46 ==
-commit: edb1f690f791729da4276e3f434b251302f9c94d
+== Labs Hub Windows CI 2026-11-03 00:15:19 ==
+commit: bdf906099f290f292d31dc047b999845df3adbbe
 rustc: rustc 1.99.1 (58cf8f9c3 2026-10-13)
 cargo: cargo 1.99.1 (5f94df478 2026-08-27)
 
 -- check --
     Updating crates.io index
    Compiling labs-hub v0.1.0 (D:\a\labs.hub.proto-1\labs.hub.proto-1)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 26.53s
+warning: function `fetch_latest_commit` is never used
+   --> src\github.rs:362:8
+    |
+362 | pub fn fetch_latest_commit(
+    |        ^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `labs-hub` (bin "LabsHub") generated 1 warning
+warning: `labs-hub` (bin "LabsHub" test) generated 1 warning (1 duplicate)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 39.12s
 
 check exit: 0
 
 -- clippy --
    Compiling labs-hub v0.1.0 (D:\a\labs.hub.proto-1\labs.hub.proto-1)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 4.10s
+warning: function `fetch_latest_commit` is never used
+   --> src\github.rs:362:8
+    |
+362 | pub fn fetch_latest_commit(
+    |        ^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: this pattern reimplements `Result::unwrap_or`
+   --> src\self_update.rs:112:18
+    |
+112 |           let cc = match crate::github::code_changed(token, SELF_REPO, &current, &latest) {
+    |  __________________^
+113 | |             Ok(cc) => cc,
+114 | |             Err(_) => true, // compare failed → assume a real update (safe)
+115 | |         };
+    | |_________^ help: replace with: `crate::github::code_changed(token, SELF_REPO, &current, &latest).unwrap_or(true)`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#manual_unwrap_or
+    = note: `#[warn(clippy::manual_unwrap_or)]` on by default
+
+warning: `labs-hub` (bin "LabsHub") generated 2 warnings (run `cargo clippy --fix --bin "LabsHub" -p labs-hub -- ` to apply 1 suggestion)
+warning: `labs-hub` (bin "LabsHub" test) generated 2 warnings (2 duplicates)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 8.97s
 
 clippy exit: 0
 
 -- test --
    Compiling labs-hub v0.1.0 (D:\a\labs.hub.proto-1\labs.hub.proto-1)
-    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.73s
+warning: function `fetch_latest_commit` is never used
+   --> src\github.rs:362:8
+    |
+362 | pub fn fetch_latest_commit(
+    |        ^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `labs-hub` (bin "LabsHub" test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 9.86s
      Running unittests src\main.rs (target\debug\deps\LabsHub-29049ae5c5307b89.exe)
 
-running 127 tests
-test config::curation_tests::tags_normalize_sort_dedup ... ok
+running 132 tests
 test config::curation_tests::curation_import_merges ... ok
+test config::curation_tests::tags_normalize_sort_dedup ... ok
 test config::io_tests::load_falls_back_to_backup_when_main_is_corrupt ... ok
 test config::io_tests::write_atomic_replaces_and_leaves_no_tmp ... ok
 test config::store_tests::env_lines_parse ... ok
@@ -113,6 +155,11 @@ test runner::tests::strips_csi_codes_and_cr ... ok
 test runner::tests::strips_osc_sequences ... ok
 test runner::tests::subst_port_replaces_all_placeholders ... ok
 test runner::tests::trims_trailing_punctuation ... ok
+test self_update::tests::decide_available_on_green_or_unknown_ci ... ok
+test self_update::tests::decide_ci_only_keeps_build ... ok
+test self_update::tests::decide_code_head_equals_latest_only_when_available ... ok
+test self_update::tests::decide_red_ci_blocks_update ... ok
+test self_update::tests::decide_up_to_date_and_unknown_base ... ok
 test self_update::tests::finds_repo_root_upwards ... ok
 test self_update::tests::now_secs_is_reasonable_and_monotonic ... ok
 test self_update::tests::short_sha_truncates ... ok
@@ -150,14 +197,23 @@ test util::tests::short_version_picks_version_token ... ok
 test util::tests::slug_sanitizes_branch_names ... ok
 test util::tests::detect_tools_finds_git ... ok
 
-test result: ok. 127 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.29s
+test result: ok. 132 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 41.08s
 
 
 test exit: 0
 
 -- build --
    Compiling labs-hub v0.1.0 (D:\a\labs.hub.proto-1\labs.hub.proto-1)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 9.54s
+warning: function `fetch_latest_commit` is never used
+   --> src\github.rs:362:8
+    |
+362 | pub fn fetch_latest_commit(
+    |        ^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `labs-hub` (bin "LabsHub") generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 15.06s
 
 build exit: 0
 
