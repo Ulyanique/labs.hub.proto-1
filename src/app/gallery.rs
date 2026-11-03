@@ -931,6 +931,11 @@ impl App {
                 tag_line: tag_line.as_deref(),
                 selected: self.gallery_sel.as_deref() == Some(base_self.as_str()),
                 in_multi: self.gallery_multi.contains(base_self.as_str()),
+                readiness: self
+                    .diag
+                    .as_ref()
+                    .map(|tools| crate::project::run_readiness(&self.projects[idx], tools))
+                    .flatten(),
             };
             card_paint(ui, p, info, actions);
         });

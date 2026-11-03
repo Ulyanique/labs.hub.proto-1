@@ -57,6 +57,9 @@ pub(crate) struct CardInfo<'a> {
     pub(crate) selected: bool,
     /// In the multi-selection set (bulk actions).
     pub(crate) in_multi: bool,
+    /// Ready-to-run inference for this copy (Some(Ready)/NeedsInstall/
+    /// MissingTools from metadata); None = not inferable (cloud/custom).
+    pub(crate) readiness: Option<crate::project::Readiness>,
 }
 
 /// Card for a branch that has no local copy yet (project page).
@@ -900,6 +903,12 @@ pub(crate) fn card_paint(
     };
     if info.deps_stale {
         chip(&mut cx, "ЗАВИСИМОСТИ", C_AMBER);
+    }
+    // Ready-to-run inference: warn only when the copy cannot run as-is.
+    match info.readiness {
+        Some(crate::project::Readiness::MissingTools) => chip(&mut cx, "НЕТ СРЕДЫ", C_RED),
+        Some(crate::project::Readiness::NeedsInstall) => chip(&mut cx, "УСТАНОВИТЬ", C_AMBER),
+        _ => {}
     }
     if let Some(key) = info.status {
         chip(

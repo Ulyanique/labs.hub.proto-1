@@ -132,6 +132,53 @@ pub fn env_missing(tools: &[crate::util::ToolInfo], projects: &[Project]) -> Vec
     map.into_iter().map(|(n, c)| (n.to_string(), c)).collect()
 }
 
+/// A local copy's readiness to run, predicted from metadata alone (no launch):
+/// the stack's tools are present AND its dependencies are installed. Drives the
+/// gallery "ready-to-run" inference.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Readiness {
+    /// Tools present and dependencies installed — can run now.
+    Ready,
+    /// Tools present, but dependencies need installing before the first run.
+    NeedsInstall,
+    /// The stack requires external tools that are not installed.
+    MissingTools,
+}
+
+/// Predict whether a local copy can run right now, purely from its metadata
+/// (kind + on-disk dependency artifacts + the detected environment). Stacks
+/// with no external tools (static pages) are simply `Ready`; `Custom`/`Unknown`
+/// stacks have no inferable readiness.
+pub fn run_readiness(p: &Project, tools: &[crate::util::ToolInfo]) -> Option<Readiness> {
+    if !p.is_local() || p.kind == Kind::Custom || p.kind == Kind::Unknown {
+        return None;
+    }
+    match toolchain_status(p.kind, tools) {
+        ToolchainStatus::Missing(_) => return Some(Readiness::MissingTools),
+        ToolchainStatus::Ready | ToolchainStatus::None => {}
+    }
+    let root = p.path.as_deref()?;
+    let (marker, artifact) = match p.kind {
+        Kind::Node => ("package.json", "node_modules"),
+        Kind::Deno | Kind::Bun => ("deno.json", "node_modules"),
+        Kind::Rust => ("Cargo.toml", "target"),
+        Kind::Go => ("go.mod", "go.sum"),
+        Kind::Php => ("composer.json", "vendor"),
+        Kind::Ruby => ("Gemfile", "vendor"),
+        Kind::Python => ("requirements.txt", ".venv"),
+        _ => return Some(Readiness::Ready),
+    };
+    if !root.join(marker).is_file() {
+        // No dependency manifest for this kind: nothing to install.
+        return Some(Readiness::Ready);
+    }
+    if root.join(artifact).exists() {
+        Some(Readiness::Ready)
+    } else {
+        Some(Readiness::NeedsInstall)
+    }
+}
+
 #[derive(Clone, PartialEq)]
 pub enum State {
     Idle,
@@ -1790,6 +1837,41 @@ mod tests {
         let tools = vec![ti("node", true), ti("npm", false), ti("cargo", false)];
         let m = env_missing(&tools, &[n1, n2, r1, s1]);
         assert_eq!(m, vec![("cargo".to_string(), 1), ("npm".to_string(), 2)]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn run_readiness_infers_from_metadata() {
+        let tools = vec![ti("node", true), ti("npm", true), ti("cargo", true)];
+        // Node project, dependencies not installed yet → NeedsInstall.
+        let dir = tmp_proj(&[("package.json", "{}")]);
+        let p = proj_at(&dir);
+        assert_eq!(run_readiness(&p, &tools), Some(Readiness::NeedsInstall));
+        let _ = std::fs::remove_dir_all(&dir);
+        // Same project with node_modules present → Ready.
+        let dir = tmp_proj(&[("package.json", "{}"), ("node_modules/x.js", "")]);
+        let p = proj_at(&dir);
+        assert_eq!(run_readiness(&p, &tools), Some(Readiness::Ready));
+        let _ = std::fs::remove_dir_all(&dir);
+        // A required tool is missing → MissingTools (regardless of deps).
+        let tools_no_node = vec![ti("npm", true), ti("cargo", true)];
+        let dir = tmp_proj(&[("package.json", "{}")]);
+        let p = proj_at(&dir);
+        assert_eq!(
+            run_readiness(&p, &tools_no_node),
+            Some(Readiness::MissingTools)
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+        // Static needs no external tool → Ready; cloud / custom → None.
+        let dir = tmp_proj(&[("index.html", "<html>")]);
+        let mut s = proj_at(&dir);
+        s.kind = Kind::Static;
+        assert_eq!(run_readiness(&s, &vec![]), Some(Readiness::Ready));
+        s.path = None;
+        assert_eq!(run_readiness(&s, &vec![]), None);
+        let mut c = proj_at(&dir);
+        c.kind = Kind::Custom;
+        assert_eq!(run_readiness(&c, &vec![]), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
