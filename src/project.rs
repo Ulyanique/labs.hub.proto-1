@@ -1915,7 +1915,14 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    fn with_state(mut p: Project, dirty: bool, behind: usize, ts: Option<i64>) -> Project {
+    fn with_state(
+        mut p: Project,
+        id: &str,
+        dirty: bool,
+        behind: usize,
+        ts: Option<i64>,
+    ) -> Project {
+        p.id = id.to_string();
         p.dirty = dirty;
         p.behind = behind;
         p.last_commit_ts = ts;
@@ -1925,9 +1932,9 @@ mod tests {
     #[test]
     fn project_insights_aggregates_collection() {
         let dir = tmp_proj(&[("package.json", "{}")]);
-        let a = with_state(proj_at(&dir), false, 3, Some(100)); // local, behind, fresh
-        let b = with_state(proj_at(&dir.clone()), true, 0, Some(200)); // local, dirty, old
-        let mut c = with_state(proj_at(&dir.clone()), true, 2, Some(999)); // cloud
+        let a = with_state(proj_at(&dir), "a", false, 3, Some(100)); // local, behind, fresh
+        let b = with_state(proj_at(&dir.clone()), "b", true, 0, Some(200)); // local, dirty, old
+        let mut c = with_state(proj_at(&dir.clone()), "c", true, 2, Some(999)); // cloud
         c.path = None;
         let now = 3_000_000; // b age 2,999,800s ≈ 34 days → stale; a is fresh
         let s = project_insights(&[a, b, c], now);
