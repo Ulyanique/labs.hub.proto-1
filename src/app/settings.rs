@@ -407,6 +407,61 @@ impl App {
                         }
                     }
                 }
+                // Collection insight: at-a-glance summary over the local copies.
+                {
+                    let ins = crate::project::project_insights(
+                        &self.projects,
+                        crate::self_update::now_secs() as i64,
+                    );
+                    ui.add_space(6.0);
+                    ui.label(
+                        RichText::new(format!(
+                            "Сводка по проектам: {} локальных копий",
+                            ins.local_copies
+                        ))
+                        .size(11.5)
+                        .color(C_DIM),
+                    );
+                    if !ins.need_update.is_empty() {
+                        ui.label(
+                            RichText::new(format!(
+                                "  • ждёт обновления — {} {}",
+                                ins.need_update.len(),
+                                crate::util::plural(
+                                    ins.need_update.len(),
+                                    "копия",
+                                    "копии",
+                                    "копий"
+                                )
+                            ))
+                            .size(11.5)
+                            .color(C_AMBER),
+                        );
+                    }
+                    if !ins.dirty.is_empty() {
+                        ui.label(
+                            RichText::new(format!(
+                                "  • с локальными изменениями — {} {}",
+                                ins.dirty.len(),
+                                crate::util::plural(ins.dirty.len(), "копия", "копии", "копий")
+                            ))
+                            .size(11.5)
+                            .color(C_AMBER),
+                        );
+                    }
+                    if !ins.stale.is_empty() {
+                        for (id, days) in &ins.stale {
+                            ui.label(
+                                RichText::new(format!(
+                                    "  • заброшен {} дней: {}",
+                                    days, id
+                                ))
+                                .size(11.5)
+                                .color(C_DIM),
+                            );
+                        }
+                    }
+                }
                 // Collection health: copies whose GitHub repo is gone
                 // or whose git metadata looks empty/damaged.
                 let mut problems: Vec<(String, String, String)> = Vec::new();

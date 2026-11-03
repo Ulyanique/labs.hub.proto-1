@@ -179,6 +179,46 @@ pub fn run_readiness(p: &Project, tools: &[crate::util::ToolInfo]) -> Option<Rea
     }
 }
 
+/// Aggregate "insight" over the collection: which local copies are waiting on
+/// an update, which have uncommitted changes, and which look abandoned. Drives
+/// the Settings → Диагностика project summary.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct InsightStats {
+    pub local_copies: usize,
+    /// Copies with an upstream commit they lack (behind > 0).
+    pub need_update: Vec<String>,
+    /// Copies with local uncommitted changes.
+    pub dirty: Vec<String>,
+    /// (copy id, days since last activity) for copies untouched for a while.
+    pub stale: Vec<(String, i64)>,
+}
+
+/// Compute the collection insight from the project list and the current epoch
+/// seconds. Pure (harness-testable): no network or filesystem beyond what the
+/// `Project` fields already carry. ("Needs install" is shown per-copy by the
+/// gallery's ready-to-run inference, so it is not re-aggregated here.)
+pub fn project_insights(projects: &[Project], now: i64) -> InsightStats {
+    let mut s = InsightStats::default();
+    const STALE_SECS: i64 = 14 * 24 * 3600;
+    let local: Vec<&Project> = projects.iter().filter(|p| p.is_local()).collect();
+    s.local_copies = local.len();
+    for p in &local {
+        if p.behind > 0 {
+            s.need_update.push(p.id.clone());
+        }
+        if p.dirty {
+            s.dirty.push(p.id.clone());
+        }
+        if let Some(ts) = p.last_commit_ts {
+            let age = now.saturating_sub(ts);
+            if age >= STALE_SECS {
+                s.stale.push((p.id.clone(), age / (24 * 3600)));
+            }
+        }
+    }
+    s
+}
+
 #[derive(Clone, PartialEq)]
 pub enum State {
     Idle,
@@ -1872,6 +1912,29 @@ mod tests {
         let mut c = proj_at(&dir);
         c.kind = Kind::Custom;
         assert_eq!(run_readiness(&c, &[]), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn with_state(mut p: Project, dirty: bool, behind: usize, ts: Option<i64>) -> Project {
+        p.dirty = dirty;
+        p.behind = behind;
+        p.last_commit_ts = ts;
+        p
+    }
+
+    #[test]
+    fn project_insights_aggregates_collection() {
+        let dir = tmp_proj(&[("package.json", "{}")]);
+        let a = with_state(proj_at(&dir), false, 3, Some(100)); // local, behind, fresh
+        let b = with_state(proj_at(&dir.clone()), true, 0, Some(200)); // local, dirty, old
+        let mut c = with_state(proj_at(&dir.clone()), true, 2, Some(999)); // cloud
+        c.path = None;
+        let now = 3_000_000; // ~34 days → b (age 2.8e6) is stale, a is not
+        let s = project_insights(&[a, b, c], now);
+        assert_eq!(s.local_copies, 2);
+        assert_eq!(s.need_update, ["a".to_string()]);
+        assert_eq!(s.dirty, ["b".to_string()]);
+        assert_eq!(s.stale, [("b".to_string(), 33)]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
