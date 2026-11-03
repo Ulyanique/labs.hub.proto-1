@@ -1929,12 +1929,12 @@ mod tests {
         let b = with_state(proj_at(&dir.clone()), true, 0, Some(200)); // local, dirty, old
         let mut c = with_state(proj_at(&dir.clone()), true, 2, Some(999)); // cloud
         c.path = None;
-        let now = 3_000_000; // ~34 days → b (age 2.8e6) is stale, a is not
+        let now = 3_000_000; // b age 2,999,800s ≈ 34 days → stale; a is fresh
         let s = project_insights(&[a, b, c], now);
         assert_eq!(s.local_copies, 2);
         assert_eq!(s.need_update, ["a".to_string()]);
         assert_eq!(s.dirty, ["b".to_string()]);
-        assert_eq!(s.stale, [("b".to_string(), 33)]);
+        assert_eq!(s.stale, [("b".to_string(), 34)]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
