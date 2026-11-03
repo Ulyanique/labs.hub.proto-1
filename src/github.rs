@@ -267,8 +267,16 @@ pub fn check_token(token: &str) -> Result<TokenInfo, String> {
 }
 
 #[derive(Deserialize)]
-struct CommitInfo {
-    sha: String,
+pub(crate) struct CommitInfo {
+    pub(crate) sha: String,
+    #[serde(default)]
+    pub(crate) commit: CommitMsg,
+}
+
+#[derive(Deserialize, Default)]
+pub(crate) struct CommitMsg {
+    #[serde(default)]
+    pub(crate) message: String,
 }
 
 /// Archive a repository on GitHub (sets archived=true via PATCH;
@@ -328,14 +336,13 @@ pub fn generate_from_template(
     Ok((created.name, created.clone_url))
 }
 
-/// Latest commit sha on `branch` (the repo's default branch when None).
-/// Used by the self-update check. The list form (?sha=) tolerates branch
-/// names containing slashes, unlike the /commits/{ref} path form.
-pub fn fetch_latest_commit(
+/// The branch head commit (sha + message). The list form (?sha=) tolerates
+/// branch names containing slashes, unlike the /commits/{ref} path form.
+pub fn fetch_head_commit(
     token: &str,
     full_name: &str,
     branch: Option<&str>,
-) -> Result<String, String> {
+) -> Result<CommitInfo, String> {
     let mut url = format!("https://api.github.com/repos/{full_name}/commits?per_page=1");
     if let Some(b) = branch {
         url.push_str("&sha=");
@@ -348,8 +355,16 @@ pub fn fetch_latest_commit(
     commits
         .into_iter()
         .next()
-        .map(|c| c.sha)
         .ok_or_else(|| "GitHub: в репозитории нет коммитов".to_string())
+}
+
+/// Latest commit sha on `branch` (the repo's default branch when None).
+pub fn fetch_latest_commit(
+    token: &str,
+    full_name: &str,
+    branch: Option<&str>,
+) -> Result<String, String> {
+    fetch_head_commit(token, full_name, branch).map(|c| c.sha)
 }
 
 /// True if the range `base...head` touches any file outside the CI/diag
@@ -387,6 +402,58 @@ pub fn code_changed(token: &str, full_name: &str, base: &str, head: &str) -> Res
 fn ci_only_path(path: &str) -> bool {
     let p = path.to_lowercase();
     p.starts_with(".ci/") || p.starts_with("docs/") || p.ends_with(".md")
+}
+
+/// CI build result for the branch head, read from `.ci/STATUS`. CI writes its
+/// verdict back to the tracked branch after each build.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CiStatus {
+    /// `.ci/STATUS` == "OK" — the latest build is green.
+    Green,
+    /// `.ci/STATUS` starts with "FAILED" — the latest build is red.
+    Red,
+    /// Not determinable (no `.ci/STATUS` at this ref, or it couldn't be read).
+    Unknown,
+}
+
+/// api_get that reports a 404 (file not present at this ref) as Ok(None).
+fn api_get_opt(url: &str, token: &str) -> Result<Option<ureq::Response>, String> {
+    match api_get_match(url, token, None) {
+        Ok(r) => Ok(Some(r)),
+        Err(e) if e.contains("404") => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// Read `.ci/STATUS` at `branch` (the CI verdict of the latest build).
+/// Unknown when the file is absent (CI not run yet, or head is a code commit).
+pub fn fetch_ci_status(
+    token: &str,
+    full_name: &str,
+    branch: Option<&str>,
+) -> Result<CiStatus, String> {
+    let mut url = format!("https://api.github.com/repos/{full_name}/contents/.ci/STATUS");
+    if let Some(b) = branch {
+        url.push_str("?ref=");
+        url.push_str(b);
+    }
+    let Some(resp) = api_get_opt(&url, token)? else {
+        return Ok(CiStatus::Unknown);
+    };
+    let v: serde_json::Value = resp
+        .into_json()
+        .map_err(|e| format!("GitHub: не удалось прочитать .ci/STATUS ({e})"))?;
+    let content = v.get("content").and_then(|c| c.as_str()).unwrap_or("");
+    let text = crate::util::base64_decode(content)
+        .map(|b| String::from_utf8_lossy(&b).trim().to_string())
+        .unwrap_or_default();
+    Ok(if text == "OK" {
+        CiStatus::Green
+    } else if text.to_lowercase().starts_with("failed") {
+        CiStatus::Red
+    } else {
+        CiStatus::Unknown
+    })
 }
 
 #[derive(Deserialize)]

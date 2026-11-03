@@ -250,30 +250,33 @@ impl App {
                 Msg::UpdateChecked(res) => {
                     self.update_checking = false;
                     match res {
-                        Ok(sha) => {
-                            if crate::self_update::update_available(&sha) {
-                                let skipped = self.cfg.skip_update_sha == sha;
+                        Ok(check) => match check.reason {
+                            crate::self_update::UpdateReason::Available => {
+                                let skipped = self.cfg.skip_update_sha == check.latest;
+                                let ci_note = match check.ci {
+                                    crate::github::CiStatus::Green => " · CI зелёный",
+                                    _ => "",
+                                };
+                                self.update_latest = Some(check.latest.clone());
                                 self.update_status = Some(format!(
-                                    "Доступно обновление: коммит {} (у вас {}){}",
-                                    crate::self_update::short(&sha),
-                                    crate::self_update::short(crate::self_update::current_commit()),
+                                    "Доступно обновление: коммит {} (у вас {}){}{}",
+                                    crate::self_update::short(&check.latest),
+                                    crate::self_update::short(&check.current),
                                     if skipped {
-                                        " · авто-сборка этого коммита уже падала — обновитесь вручную по кнопке"
+                                        " · авто-сборка этого коммита уже падала — обновитесь вручную"
                                     } else {
                                         ""
-                                    }
+                                    },
+                                    ci_note
                                 ));
-                                // Automatic self-update: a new commit
-                                // queues the update right away (the
-                                // build still waits for a quiet moment).
-                                // A commit whose build already failed
-                                // once is never auto-retried.
+                                // A new CI-green code build: queue the auto-update
+                                // (the build still waits for a quiet moment). A commit
+                                // whose build already failed once is never auto-retried.
                                 let auto = self.cfg.auto_self_update
                                     && self.shot.is_none()
                                     && !skipped
                                     && !self.update_pending
                                     && !self.update_building;
-                                self.update_latest = Some(sha);
                                 if auto {
                                     self.update_hint_shown = true;
                                     self.toast(
@@ -286,10 +289,25 @@ impl App {
                                         "Доступно обновление Labs Hub — Настройки → LABS HUB",
                                     );
                                 }
-                            } else {
+                            }
+                            crate::self_update::UpdateReason::CiFailed => {
+                                self.update_latest = None;
+                                self.update_status = Some(format!(
+                                    "Новый коммит {} есть, но его CI-сборка упала — остаёмся на рабочей версии.",
+                                    crate::self_update::short(&check.latest),
+                                ));
+                            }
+                            crate::self_update::UpdateReason::CiOnly => {
                                 self.update_latest = None;
                                 self.update_status = Some(
-                                    if crate::self_update::current_commit() == "unknown" {
+                                    "Установлена последняя версия (в коде изменений нет)."
+                                        .to_string(),
+                                );
+                            }
+                            crate::self_update::UpdateReason::UpToDate => {
+                                self.update_latest = None;
+                                self.update_status = Some(
+                                    if check.current == "unknown" || check.current.is_empty() {
                                         "Текущий коммит неизвестен (сборка без git) — свежесть определить нельзя."
                                             .to_string()
                                     } else {
@@ -297,7 +315,7 @@ impl App {
                                     },
                                 );
                             }
-                        }
+                        },
                         Err(e) => {
                             self.update_status =
                                 Some(format!("Проверка обновлений: {}", first_line(&e)));

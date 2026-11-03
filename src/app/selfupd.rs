@@ -347,16 +347,21 @@ enum SelfHeal {
 }
 
 fn selfheal_try(cfg: &crate::config::Config) -> SelfHeal {
-    let sha = match crate::self_update::effective_update(&cfg.token) {
-        Ok(s) => s,
+    let check = match crate::self_update::effective_update(&cfg.token) {
+        Ok(c) => c,
         Err(e) => {
             crate::util::hub_log(&format!("[self-heal] проверка обновлений: {e}"));
             return SelfHeal::None;
         }
     };
-    if !crate::self_update::update_available(&sha) || cfg.skip_update_sha == sha {
+    // Heal only onto a real, CI-green code build; never onto a red one (we would
+    // just reboot into a broken build) and never for CI-only / already-current.
+    if check.reason != crate::self_update::UpdateReason::Available
+        || cfg.skip_update_sha == check.code_head
+    {
         return SelfHeal::None;
     }
+    let sha = check.code_head;
     match selfheal_build(&cfg.token, &cfg.projects_path()) {
         Ok(exe) => SelfHeal::Updated(exe),
         Err(e) => {

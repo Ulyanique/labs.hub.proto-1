@@ -98,8 +98,8 @@ pub enum Msg {
         code: Option<i32>,
         requested: bool,
     },
-    /// Latest commit of the app's own repo (self-update check).
-    UpdateChecked(Result<String, String>),
+    /// Self-update check: the reason to (not) update (see `UpdateCheck`).
+    UpdateChecked(Result<crate::self_update::UpdateCheck, String>),
     /// Human-readable self-update progress for the Settings window.
     UpdateStatus(String),
     /// New binary built; Ok(path) → hand over to the updater script.

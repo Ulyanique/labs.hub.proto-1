@@ -44,21 +44,87 @@ pub fn update_available(latest_sha: &str) -> bool {
     cur != "unknown" && !cur.is_empty() && !latest_sha.is_empty() && latest_sha != cur
 }
 
-/// Fetch the latest commit of the tracked branch and decide what to report:
-/// the real latest when CODE changed since this build, or this build's own
-/// commit when only CI/diag files changed — so `update_available` reports
-/// "no update" and we don't rebuild needlessly on every CI report. The manual
-/// "Обновить" button bypasses this gate (it always builds on demand).
-pub fn effective_update(token: &str) -> Result<String, String> {
-    let sha = crate::github::fetch_latest_commit(token, SELF_REPO, current_branch())?;
-    if !update_available(&sha) {
-        return Ok(sha);
+/// Why a self-update check produced its result — drives the status line, the
+/// watchdog, and the manual "Обновить" flow.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UpdateReason {
+    /// No new code to run (same commit, or the current one is unknown).
+    UpToDate,
+    /// Newer commit, but it only changed CI/diagnostic files — keep the build.
+    CiOnly,
+    /// Newer code commit, but its CI build is red — keep the working build.
+    CiFailed,
+    /// Newer code commit, CI-green (or unknown) — safe to update.
+    Available,
+}
+
+/// Result of one self-update check.
+pub struct UpdateCheck {
+    pub current: String,
+    pub latest: String,
+    /// The commit representing the current CODE build (== latest only when
+    /// `reason == Available`) — the watchdog rebuilds when this != its own sha.
+    pub code_head: String,
+    pub ci: crate::github::CiStatus,
+    pub reason: UpdateReason,
+}
+
+/// Pure self-update decision: given the running commit, the remote head,
+/// whether the range actually changed code, and the CI verdict — what to do.
+/// `code_head == latest` holds exactly when `reason == Available`.
+/// (Harness-testable: no network.)
+pub fn decide_update(
+    current: &str,
+    latest: &str,
+    code_changed: bool,
+    ci: crate::github::CiStatus,
+) -> UpdateCheck {
+    let base_known = !current.is_empty() && current != "unknown";
+    let needs_check = base_known && !latest.is_empty() && latest != current;
+    let (code_head, reason) = if !needs_check {
+        (current.to_string(), UpdateReason::UpToDate)
+    } else if !code_changed {
+        (current.to_string(), UpdateReason::CiOnly)
+    } else if ci == crate::github::CiStatus::Red {
+        (current.to_string(), UpdateReason::CiFailed)
+    } else {
+        (latest.to_string(), UpdateReason::Available)
+    };
+    UpdateCheck {
+        current: current.to_string(),
+        latest: latest.to_string(),
+        code_head,
+        ci,
+        reason,
     }
-    match crate::github::code_changed(token, SELF_REPO, current_commit(), &sha) {
-        Ok(true) => Ok(sha),
-        Ok(false) => Ok(current_commit().to_string()),
-        Err(_) => Ok(sha), // compare failed → assume a real update (safe)
-    }
+}
+
+/// Check the tracked branch and decide what to do: fetch the head, and only
+/// when it is a candidate (differs, code actually changed) fetch its CI verdict
+/// — trusting `.ci/STATUS` only at a `ci:` head (a code head merely inherits a
+/// stale ancestor's value, so it is treated as unknown → local build). The
+/// manual "Обновить" button bypasses this gate (it always builds on demand).
+pub fn effective_update(token: &str) -> Result<UpdateCheck, String> {
+    let current = current_commit().to_string();
+    let head = crate::github::fetch_head_commit(token, SELF_REPO, current_branch())?;
+    let latest = head.sha.clone();
+    let (code_changed, ci) = if update_available(&latest) {
+        let cc = match crate::github::code_changed(token, SELF_REPO, &current, &latest) {
+            Ok(cc) => cc,
+            Err(_) => true, // compare failed → assume a real update (safe)
+        };
+        let head_is_ci = head.commit.message.to_lowercase().starts_with("ci:");
+        let ci = if cc && head_is_ci {
+            crate::github::fetch_ci_status(token, SELF_REPO, current_branch())
+                .unwrap_or(crate::github::CiStatus::Unknown)
+        } else {
+            crate::github::CiStatus::Unknown
+        };
+        (cc, ci)
+    } else {
+        (false, crate::github::CiStatus::Unknown)
+    };
+    Ok(decide_update(&current, &latest, code_changed, ci))
 }
 
 /// Walk up from `start` (usually the running exe path) looking for a
@@ -232,5 +298,58 @@ mod tests {
         let a = now_secs();
         assert!(a > 1_580_000_000);
         assert!(now_secs() >= a);
+    }
+
+    #[test]
+    fn decide_up_to_date_and_unknown_base() {
+        // Same commit → UpToDate, code head stays current.
+        let u = decide_update("aaa", "aaa", true, crate::github::CiStatus::Green);
+        assert_eq!(u.reason, UpdateReason::UpToDate);
+        assert_eq!(u.code_head, "aaa");
+        // Unknown current (fresh local clone) → never a needless rebuild.
+        let u = decide_update("unknown", "bbb", true, crate::github::CiStatus::Green);
+        assert_eq!(u.reason, UpdateReason::UpToDate);
+        assert_eq!(u.code_head, "unknown");
+        let u = decide_update("", "bbb", true, crate::github::CiStatus::Green);
+        assert_eq!(u.reason, UpdateReason::UpToDate);
+    }
+
+    #[test]
+    fn decide_ci_only_keeps_build() {
+        let u = decide_update("aaa", "bbb", false, crate::github::CiStatus::Green);
+        assert_eq!(u.reason, UpdateReason::CiOnly);
+        assert_eq!(u.code_head, "aaa");
+    }
+
+    #[test]
+    fn decide_red_ci_blocks_update() {
+        // Code changed but CI is red → stay on the working build.
+        let u = decide_update("aaa", "bbb", true, crate::github::CiStatus::Red);
+        assert_eq!(u.reason, UpdateReason::CiFailed);
+        assert_eq!(u.code_head, "aaa");
+        assert!(u.latest != u.code_head);
+    }
+
+    #[test]
+    fn decide_available_on_green_or_unknown_ci() {
+        let g = decide_update("aaa", "bbb", true, crate::github::CiStatus::Green);
+        assert_eq!(g.reason, UpdateReason::Available);
+        assert_eq!(g.code_head, "bbb");
+        // Unknown CI (e.g. head is a code commit) → still updates (local build).
+        let u = decide_update("aaa", "bbb", true, crate::github::CiStatus::Unknown);
+        assert_eq!(u.reason, UpdateReason::Available);
+        assert_eq!(u.code_head, "bbb");
+    }
+
+    #[test]
+    fn decide_code_head_equals_latest_only_when_available() {
+        for (cc, ci) in [
+            (true, crate::github::CiStatus::Green),
+            (true, crate::github::CiStatus::Red),
+            (false, crate::github::CiStatus::Unknown),
+        ] {
+            let u = decide_update("aaa", "bbb", cc, ci);
+            assert_eq!(u.code_head == u.latest, u.reason == UpdateReason::Available);
+        }
     }
 }
