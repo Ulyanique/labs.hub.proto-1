@@ -1,31 +1,31 @@
-== Labs Hub Windows CI 2026-11-03 08:03:32 ==
-commit: 6a293097ab59213aa065a4907bcc04b98ba3e4f6
+== Labs Hub Windows CI 2026-11-03 08:08:03 ==
+commit: 2d58cb66605591711e8734243b89d293f8ddbbe1
 rustc: rustc 1.99.1 (58cf8f9c3 2026-10-13)
 cargo: cargo 1.99.1 (5f94df478 2026-08-27)
 
 -- check --
     Updating crates.io index
    Compiling labs-hub v0.1.0 (D:\a\labs.hub.proto-1\labs.hub.proto-1)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 40.21s
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 31.00s
 
 check exit: 0
 
 -- clippy --
    Compiling labs-hub v0.1.0 (D:\a\labs.hub.proto-1\labs.hub.proto-1)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 6.31s
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 6.09s
 
 clippy exit: 0
 
 -- test --
    Compiling labs-hub v0.1.0 (D:\a\labs.hub.proto-1\labs.hub.proto-1)
-    Finished `test` profile [unoptimized + debuginfo] target(s) in 9.65s
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 8.98s
      Running unittests src\main.rs (target\debug\deps\LabsHub-29049ae5c5307b89.exe)
 
 running 137 tests
 test config::curation_tests::curation_import_merges ... ok
 test config::curation_tests::tags_normalize_sort_dedup ... ok
-test config::io_tests::load_falls_back_to_backup_when_main_is_corrupt ... ok
 test config::io_tests::write_atomic_replaces_and_leaves_no_tmp ... ok
+test config::io_tests::load_falls_back_to_backup_when_main_is_corrupt ... ok
 test config::store_tests::env_lines_parse ... ok
 test config::store_tests::projects_paths_primary_first_dedup ... ok
 test config::store_tests::smart_defaults_are_on ... ok
@@ -164,17 +164,17 @@ failures:
 
 ---- project::tests::project_insights_aggregates_collection stdout ----
 
-thread 'project::tests::project_insights_aggregates_collection' (6604) panicked at src\project.rs:1935:9:
+thread 'project::tests::project_insights_aggregates_collection' (5196) panicked at src\project.rs:1944:9:
 assertion `left == right` failed
-  left: ["t"]
- right: ["a"]
+  left: [("a", 34), ("b", 34)]
+ right: [("b", 34)]
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
 
 failures:
     project::tests::project_insights_aggregates_collection
 
-test result: FAILED. 136 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 14.37s
+test result: FAILED. 136 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 13.22s
 
 error: test failed, to rerun pass `--bin LabsHub`
 
@@ -182,7 +182,7 @@ test exit: 101
 
 -- build --
    Compiling labs-hub v0.1.0 (D:\a\labs.hub.proto-1\labs.hub.proto-1)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 14.37s
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 13.67s
 
 build exit: 0
 
