@@ -358,15 +358,6 @@ pub fn fetch_head_commit(
         .ok_or_else(|| "GitHub: в репозитории нет коммитов".to_string())
 }
 
-/// Latest commit sha on `branch` (the repo's default branch when None).
-pub fn fetch_latest_commit(
-    token: &str,
-    full_name: &str,
-    branch: Option<&str>,
-) -> Result<String, String> {
-    fetch_head_commit(token, full_name, branch).map(|c| c.sha)
-}
-
 /// True if the range `base...head` touches any file outside the CI/diag
 /// allowlist — i.e. real CODE changed. Used to skip needless self-updates on
 /// `.ci/`-only commits: CI writes build results back to the tracked branch,

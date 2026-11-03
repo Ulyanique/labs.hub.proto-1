@@ -109,10 +109,8 @@ pub fn effective_update(token: &str) -> Result<UpdateCheck, String> {
     let head = crate::github::fetch_head_commit(token, SELF_REPO, current_branch())?;
     let latest = head.sha.clone();
     let (code_changed, ci) = if update_available(&latest) {
-        let cc = match crate::github::code_changed(token, SELF_REPO, &current, &latest) {
-            Ok(cc) => cc,
-            Err(_) => true, // compare failed → assume a real update (safe)
-        };
+        // compare failed → assume a real update (safe).
+        let cc = crate::github::code_changed(token, SELF_REPO, &current, &latest).unwrap_or(true);
         let head_is_ci = head.commit.message.to_lowercase().starts_with("ci:");
         let ci = if cc && head_is_ci {
             crate::github::fetch_ci_status(token, SELF_REPO, current_branch())
