@@ -1,5 +1,5 @@
-== Labs Hub Linux shots 2026-11-03 19:23:51 ==
-commit: 71f172805b74f0c96e9cf33429cab0594c23631b
+== Labs Hub Linux shots 2026-11-03 19:30:43 ==
+commit: 4e13f6898b85935ead495b90990675b5890d9036
 rustc 1.99.1 (58cf8f9c3 2026-10-13)
 cargo 1.99.1 (5f94df478 2026-08-27)
 -- build --
@@ -52,5 +52,5 @@ build exit: 101
 tools/ci-linux.sh: line 32: ./target/debug/LabsHub: No such file or directory
 app exit: 127
 total 8
-drwxr-xr-x 2 runner runner 4096 Nov  3 19:23 .
-drwxr-xr-x 4 runner runner 4096 Nov  3 19:23 ..
+drwxr-xr-x 2 runner runner 4096 Nov  3 19:30 .
+drwxr-xr-x 4 runner runner 4096 Nov  3 19:30 ..
