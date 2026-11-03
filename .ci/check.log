@@ -1,77 +1,39 @@
-== Labs Hub Windows CI 2026-11-03 07:47:42 ==
-commit: dd3ada4854c74a1f559ea3b3870bb43c0a0c597c
+== Labs Hub Windows CI 2026-11-03 07:50:24 ==
+commit: 056a92a5492cd276bb0fa3aca2a32826d80e2b5b
 rustc: rustc 1.99.1 (58cf8f9c3 2026-10-13)
 cargo: cargo 1.99.1 (5f94df478 2026-08-27)
 
 -- check --
     Updating crates.io index
    Compiling labs-hub v0.1.0 (D:\a\labs.hub.proto-1\labs.hub.proto-1)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 38.19s
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 46.32s
 
 check exit: 0
 
 -- clippy --
    Compiling labs-hub v0.1.0 (D:\a\labs.hub.proto-1\labs.hub.proto-1)
-warning: called `map(..).flatten()` on `Option`
-   --> src\app\gallery.rs:937:22
-    |
-937 |                       .map(|tools| crate::project::run_readiness(&self.projects[idx], tools))
-    |  ______________________^
-938 | |                     .flatten(),
-    | |______________________________^ help: try replacing `map` with `and_then` and remove the `.flatten()`: `and_then(|tools| crate::project::run_readiness(&self.projects[idx], tools))`
-    |
-    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#map_flatten
-    = note: `#[warn(clippy::map_flatten)]` on by default
-
-warning: useless use of `vec!`
-    --> src\project.rs:1869:38
-     |
-1869 |         assert_eq!(run_readiness(&s, &vec![]), Some(Readiness::Ready));
-     |                                      ^^^^^^^ help: you can use a slice directly: `&[]`
-     |
-     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#useless_vec
-     = note: `#[warn(clippy::useless_vec)]` on by default
-
-warning: useless use of `vec!`
-    --> src\project.rs:1871:38
-     |
-1871 |         assert_eq!(run_readiness(&s, &vec![]), None);
-     |                                      ^^^^^^^ help: you can use a slice directly: `&[]`
-     |
-     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#useless_vec
-
-warning: useless use of `vec!`
-    --> src\project.rs:1874:38
-     |
-1874 |         assert_eq!(run_readiness(&c, &vec![]), None);
-     |                                      ^^^^^^^ help: you can use a slice directly: `&[]`
-     |
-     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#useless_vec
-
-warning: `labs-hub` (bin "LabsHub") generated 1 warning (run `cargo clippy --fix --bin "LabsHub" -p labs-hub -- ` to apply 1 suggestion)
-warning: `labs-hub` (bin "LabsHub" test) generated 4 warnings (1 duplicate) (run `cargo clippy --fix --bin "LabsHub" -p labs-hub --tests -- ` to apply 3 suggestions)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 6.24s
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 6.57s
 
 clippy exit: 0
 
 -- test --
    Compiling labs-hub v0.1.0 (D:\a\labs.hub.proto-1\labs.hub.proto-1)
-    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.62s
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 10.02s
      Running unittests src\main.rs (target\debug\deps\LabsHub-29049ae5c5307b89.exe)
 
 running 136 tests
-test config::curation_tests::tags_normalize_sort_dedup ... ok
 test config::curation_tests::curation_import_merges ... ok
+test config::curation_tests::tags_normalize_sort_dedup ... ok
 test config::io_tests::load_falls_back_to_backup_when_main_is_corrupt ... ok
-test config::store_tests::env_lines_parse ... ok
 test config::io_tests::write_atomic_replaces_and_leaves_no_tmp ... ok
-test config::store_tests::smart_defaults_are_on ... ok
+test config::store_tests::env_lines_parse ... ok
 test config::store_tests::projects_paths_primary_first_dedup ... ok
+test config::store_tests::smart_defaults_are_on ... ok
 test git::tests::branches_full_refnames ... ok
+test config::store_tests::store_root_sits_next_to_projects ... ok
 test git::tests::branches_keep_order_and_dedupe ... ok
 test git::tests::branches_skip_head_and_blank_lines ... ok
 test git::tests::commits_parse ... ok
-test config::store_tests::store_root_sits_next_to_projects ... ok
 test git::tests::deps_touched_matches_basenames ... ok
 test git::tests::gone_branches_parse ... ok
 test git::tests::numstat_parse ... ok
@@ -197,14 +159,14 @@ test util::tests::short_version_picks_version_token ... ok
 test util::tests::slug_sanitizes_branch_names ... ok
 test util::tests::detect_tools_finds_git ... ok
 
-test result: ok. 136 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 14.14s
+test result: ok. 136 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 15.55s
 
 
 test exit: 0
 
 -- build --
    Compiling labs-hub v0.1.0 (D:\a\labs.hub.proto-1\labs.hub.proto-1)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 11.73s
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 15.57s
 
 build exit: 0
 
