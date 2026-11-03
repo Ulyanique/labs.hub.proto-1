@@ -1932,11 +1932,13 @@ mod tests {
     #[test]
     fn project_insights_aggregates_collection() {
         let dir = tmp_proj(&[("package.json", "{}")]);
-        let a = with_state(proj_at(&dir), "a", false, 3, Some(100)); // local, behind, fresh
-        let b = with_state(proj_at(&dir.clone()), "b", true, 0, Some(200)); // local, dirty, old
-        let mut c = with_state(proj_at(&dir.clone()), "c", true, 2, Some(999)); // cloud
+        let now = 3_000_000;
+        // a: local, behind, fresh (activity 100s ago) → needs update, not stale.
+        let a = with_state(proj_at(&dir), "a", false, 3, Some(now - 100));
+        // b: local, dirty, old (age 2,999,800s ≈ 34 days) → dirty AND stale.
+        let b = with_state(proj_at(&dir.clone()), "b", true, 0, Some(200));
+        let mut c = with_state(proj_at(&dir.clone()), "c", true, 2, Some(now - 50)); // cloud
         c.path = None;
-        let now = 3_000_000; // b age 2,999,800s ≈ 34 days → stale; a is fresh
         let s = project_insights(&[a, b, c], now);
         assert_eq!(s.local_copies, 2);
         assert_eq!(s.need_update, ["a".to_string()]);
