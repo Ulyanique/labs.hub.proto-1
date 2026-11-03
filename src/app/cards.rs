@@ -906,8 +906,12 @@ pub(crate) fn card_paint(
     }
     // Ready-to-run inference: warn only when the copy cannot run as-is.
     match info.readiness {
-        Some(crate::project::Readiness::MissingTools) => chip(&mut cx, "НЕТ СРЕДЫ", C_RED),
-        Some(crate::project::Readiness::NeedsInstall) => chip(&mut cx, "УСТАНОВИТЬ", C_AMBER),
+        Some(crate::project::Readiness::MissingTools) => {
+            let _ = chip(&mut cx, "НЕТ СРЕДЫ", C_RED);
+        }
+        Some(crate::project::Readiness::NeedsInstall) => {
+            let _ = chip(&mut cx, "УСТАНОВИТЬ", C_AMBER);
+        }
         _ => {}
     }
     if let Some(key) = info.status {
