@@ -1764,14 +1764,8 @@ mod tests {
             ToolchainStatus::Missing(vec!["npm"])
         );
         // Stacks that need no external tool → None.
-        assert_eq!(
-            toolchain_status(Kind::Static, &vec![]),
-            ToolchainStatus::None
-        );
-        assert_eq!(
-            toolchain_status(Kind::Unknown, &vec![]),
-            ToolchainStatus::None
-        );
+        assert_eq!(toolchain_status(Kind::Static, &[]), ToolchainStatus::None);
+        assert_eq!(toolchain_status(Kind::Unknown, &[]), ToolchainStatus::None);
         // A tool on PATH that failed --version (no version) still counts as missing.
         let tools = vec![ti("node", false), ti("npm", true)];
         assert_eq!(

@@ -313,11 +313,11 @@ pub struct ToolInfo {
 pub fn plural(n: usize, one: &'static str, few: &'static str, many: &'static str) -> &'static str {
     let n10 = n % 10;
     let n100 = n % 100;
-    if n100 >= 11 && n100 <= 14 {
+    if (11..=14).contains(&n100) {
         many
     } else if n10 == 1 {
         one
-    } else if n10 >= 2 && n10 <= 4 {
+    } else if (2..=4).contains(&n10) {
         few
     } else {
         many
