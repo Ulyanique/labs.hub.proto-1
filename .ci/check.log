@@ -1,36 +1,36 @@
-== Labs Hub Windows CI 2026-11-03 08:08:03 ==
-commit: 2d58cb66605591711e8734243b89d293f8ddbbe1
+== Labs Hub Windows CI 2026-11-03 08:11:00 ==
+commit: 08e1d846cd6c549b98b9ed606c9e3ca08476d078
 rustc: rustc 1.99.1 (58cf8f9c3 2026-10-13)
 cargo: cargo 1.99.1 (5f94df478 2026-08-27)
 
 -- check --
     Updating crates.io index
    Compiling labs-hub v0.1.0 (D:\a\labs.hub.proto-1\labs.hub.proto-1)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 31.00s
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 33.80s
 
 check exit: 0
 
 -- clippy --
    Compiling labs-hub v0.1.0 (D:\a\labs.hub.proto-1\labs.hub.proto-1)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 6.09s
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 6.32s
 
 clippy exit: 0
 
 -- test --
    Compiling labs-hub v0.1.0 (D:\a\labs.hub.proto-1\labs.hub.proto-1)
-    Finished `test` profile [unoptimized + debuginfo] target(s) in 8.98s
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 10.09s
      Running unittests src\main.rs (target\debug\deps\LabsHub-29049ae5c5307b89.exe)
 
 running 137 tests
 test config::curation_tests::curation_import_merges ... ok
 test config::curation_tests::tags_normalize_sort_dedup ... ok
-test config::io_tests::write_atomic_replaces_and_leaves_no_tmp ... ok
 test config::io_tests::load_falls_back_to_backup_when_main_is_corrupt ... ok
+test config::io_tests::write_atomic_replaces_and_leaves_no_tmp ... ok
 test config::store_tests::env_lines_parse ... ok
 test config::store_tests::projects_paths_primary_first_dedup ... ok
 test config::store_tests::smart_defaults_are_on ... ok
-test git::tests::branches_full_refnames ... ok
 test config::store_tests::store_root_sits_next_to_projects ... ok
+test git::tests::branches_full_refnames ... ok
 test git::tests::branches_keep_order_and_dedupe ... ok
 test git::tests::branches_skip_head_and_blank_lines ... ok
 test git::tests::commits_parse ... ok
@@ -86,7 +86,7 @@ test project::tests::parse_bin_packages_from_metadata ... ok
 test project::tests::php_plans_builtin_server_and_laravel ... ok
 test project::tests::pick_pm_respects_learned_npm_fallback ... ok
 test project::tests::pm_for_npm_lock_policy ... ok
-test project::tests::project_insights_aggregates_collection ... FAILED
+test project::tests::project_insights_aggregates_collection ... ok
 test project::tests::python_install_uses_shared_cache ... ok
 test project::tests::python_plans_plain_without_deps ... ok
 test project::tests::python_plans_use_venv_with_requirements ... ok
@@ -160,29 +160,14 @@ test util::tests::short_version_picks_version_token ... ok
 test util::tests::slug_sanitizes_branch_names ... ok
 test util::tests::detect_tools_finds_git ... ok
 
-failures:
-
----- project::tests::project_insights_aggregates_collection stdout ----
-
-thread 'project::tests::project_insights_aggregates_collection' (5196) panicked at src\project.rs:1944:9:
-assertion `left == right` failed
-  left: [("a", 34), ("b", 34)]
- right: [("b", 34)]
-note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test result: ok. 137 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 14.16s
 
 
-failures:
-    project::tests::project_insights_aggregates_collection
-
-test result: FAILED. 136 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 13.22s
-
-error: test failed, to rerun pass `--bin LabsHub`
-
-test exit: 101
+test exit: 0
 
 -- build --
    Compiling labs-hub v0.1.0 (D:\a\labs.hub.proto-1\labs.hub.proto-1)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 13.67s
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 15.28s
 
 build exit: 0
 
@@ -190,4 +175,4 @@ build exit: 0
 Labs Hub 0.1.0
 smoke exit: 0
 
-OVERALL: FAILED (first failing step: test)
+OVERALL: OK
