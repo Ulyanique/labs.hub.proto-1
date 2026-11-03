@@ -1866,12 +1866,12 @@ mod tests {
         let dir = tmp_proj(&[("index.html", "<html>")]);
         let mut s = proj_at(&dir);
         s.kind = Kind::Static;
-        assert_eq!(run_readiness(&s, &vec![]), Some(Readiness::Ready));
+        assert_eq!(run_readiness(&s, &[]), Some(Readiness::Ready));
         s.path = None;
-        assert_eq!(run_readiness(&s, &vec![]), None);
+        assert_eq!(run_readiness(&s, &[]), None);
         let mut c = proj_at(&dir);
         c.kind = Kind::Custom;
-        assert_eq!(run_readiness(&c, &vec![]), None);
+        assert_eq!(run_readiness(&c, &[]), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

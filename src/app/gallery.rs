@@ -934,8 +934,7 @@ impl App {
                 readiness: self
                     .diag
                     .as_ref()
-                    .map(|tools| crate::project::run_readiness(&self.projects[idx], tools))
-                    .flatten(),
+                    .and_then(|tools| crate::project::run_readiness(&self.projects[idx], tools)),
             };
             card_paint(ui, p, info, actions);
         });
