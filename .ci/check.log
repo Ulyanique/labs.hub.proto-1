@@ -1,176 +1,106 @@
-== Labs Hub Windows CI 2026-11-03 07:35:54 ==
-commit: eabd837bded3bce1061ec9015e4209f81d7156ae
+== Labs Hub Windows CI 2026-11-03 07:42:19 ==
+commit: 218a7e1d39ae4e221052ea87d8f2f27a1fd7370a
 rustc: rustc 1.99.1 (58cf8f9c3 2026-10-13)
 cargo: cargo 1.99.1 (5f94df478 2026-08-27)
 
 -- check --
     Updating crates.io index
    Compiling labs-hub v0.1.0 (D:\a\labs.hub.proto-1\labs.hub.proto-1)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 52.02s
+error[E0308]: `match` arms have incompatible types
+   --> src\app\cards.rs:911:14
+    |
+908 | /     match info.readiness {
+909 | |         Some(crate::project::Readiness::MissingTools) => chip(&mut cx, "НЕТ СРЕДЫ", C_RED),
+    | |                                                          --------------------------------- this is found to be of type `std::option::Option<egui::Rect>`
+910 | |         Some(crate::project::Readiness::NeedsInstall) => chip(&mut cx, "УСТАНОВИТЬ", C_AMBER),
+    | |                                                          ------------------------------------ this is found to be of type `std::option::Option<egui::Rect>`
+911 | |         _ => {}
+    | |              ^^ expected `Option<Rect>`, found `()`
+912 | |     }
+    | |_____- `match` arms have incompatible types
+    |
+    = note:   expected enum `std::option::Option<egui::Rect>`
+            found unit type `()`
 
-check exit: 0
+For more information about this error, try `rustc --explain E0308`.
+error: could not compile `labs-hub` (bin "LabsHub") due to 1 previous error
+warning: build failed, waiting for other jobs to finish...
+error: could not compile `labs-hub` (bin "LabsHub" test) due to 1 previous error
+
+check exit: 101
 
 -- clippy --
    Compiling labs-hub v0.1.0 (D:\a\labs.hub.proto-1\labs.hub.proto-1)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 5.80s
+error[E0308]: `match` arms have incompatible types
+   --> src\app\cards.rs:911:14
+    |
+908 | /     match info.readiness {
+909 | |         Some(crate::project::Readiness::MissingTools) => chip(&mut cx, "НЕТ СРЕДЫ", C_RED),
+    | |                                                          --------------------------------- this is found to be of type `std::option::Option<egui::Rect>`
+910 | |         Some(crate::project::Readiness::NeedsInstall) => chip(&mut cx, "УСТАНОВИТЬ", C_AMBER),
+    | |                                                          ------------------------------------ this is found to be of type `std::option::Option<egui::Rect>`
+911 | |         _ => {}
+    | |              ^^ expected `Option<Rect>`, found `()`
+912 | |     }
+    | |_____- `match` arms have incompatible types
+    |
+    = note:   expected enum `std::option::Option<egui::Rect>`
+            found unit type `()`
 
-clippy exit: 0
+For more information about this error, try `rustc --explain E0308`.
+error: could not compile `labs-hub` (bin "LabsHub") due to 1 previous error
+warning: build failed, waiting for other jobs to finish...
+error: could not compile `labs-hub` (bin "LabsHub" test) due to 1 previous error
+
+clippy exit: 101
 
 -- test --
    Compiling labs-hub v0.1.0 (D:\a\labs.hub.proto-1\labs.hub.proto-1)
-    Finished `test` profile [unoptimized + debuginfo] target(s) in 9.12s
-     Running unittests src\main.rs (target\debug\deps\LabsHub-29049ae5c5307b89.exe)
+error[E0308]: `match` arms have incompatible types
+   --> src\app\cards.rs:911:14
+    |
+908 | /     match info.readiness {
+909 | |         Some(crate::project::Readiness::MissingTools) => chip(&mut cx, "НЕТ СРЕДЫ", C_RED),
+    | |                                                          --------------------------------- this is found to be of type `std::option::Option<egui::Rect>`
+910 | |         Some(crate::project::Readiness::NeedsInstall) => chip(&mut cx, "УСТАНОВИТЬ", C_AMBER),
+    | |                                                          ------------------------------------ this is found to be of type `std::option::Option<egui::Rect>`
+911 | |         _ => {}
+    | |              ^^ expected `Option<Rect>`, found `()`
+912 | |     }
+    | |_____- `match` arms have incompatible types
+    |
+    = note:   expected enum `std::option::Option<egui::Rect>`
+            found unit type `()`
 
-running 135 tests
-test config::curation_tests::curation_import_merges ... ok
-test config::curation_tests::tags_normalize_sort_dedup ... ok
-test config::io_tests::load_falls_back_to_backup_when_main_is_corrupt ... ok
-test config::io_tests::write_atomic_replaces_and_leaves_no_tmp ... ok
-test config::store_tests::env_lines_parse ... ok
-test config::store_tests::projects_paths_primary_first_dedup ... ok
-test config::store_tests::smart_defaults_are_on ... ok
-test git::tests::branches_full_refnames ... ok
-test config::store_tests::store_root_sits_next_to_projects ... ok
-test git::tests::branches_keep_order_and_dedupe ... ok
-test git::tests::branches_skip_head_and_blank_lines ... ok
-test git::tests::commits_parse ... ok
-test git::tests::deps_touched_matches_basenames ... ok
-test git::tests::gone_branches_parse ... ok
-test git::tests::numstat_parse ... ok
-test git::tests::porcelain_names_parse ... ok
-test git::tests::gc_runs_on_a_real_repo ... ok
-test git::tests::root_commit_shared_by_clones_only ... ok
-test git::tests::sync_repo_keep_saves_insurance_patch ... ok
-test github::tests::lacks_private_access_only_when_account_has_private ... ok
-test github::tests::parses_https_remotes ... ok
-test github::tests::parses_latest_commit_list ... ok
-test github::tests::parses_ssh_remotes ... ok
-test github::tests::rejects_non_github_and_incomplete ... ok
-test github::tests::repo_cache_roundtrips ... ok
-test github::tests::summary_mentions_counts_and_scopes ... ok
-test github::tests::trims_surrounding_whitespace ... ok
-test logic::tests::attach_copies_metadata ... ok
-test logic::tests::attach_keeps_higher_of_local_and_remote_ts ... ok
-test logic::tests::attach_unparseable_pushed_at_is_ignored ... ok
-test logic::tests::attach_without_pushed_at_leaves_ts_untouched ... ok
-test logic::tests::base_falls_back_to_id_when_no_path ... ok
-test logic::tests::base_uses_folder_name_when_no_variant ... ok
-test logic::tests::base_variant_wins_over_folder ... ok
-test logic::tests::filter_empty_matches_all ... ok
-test logic::tests::filter_is_case_insensitive_substring ... ok
-test logic::tests::filter_is_trimmed ... ok
-test logic::tests::first_line_clamped_to_160 ... ok
-test logic::tests::first_line_empty_and_multiline ... ok
-test logic::tests::no_partial_clone_for_small_repos ... ok
-test logic::tests::partial_clone_for_huge_repos ... ok
-test logic::tests::partial_clone_when_opted_in ... ok
-test project::tests::artifacts_are_found_and_cleaned ... ok
-test project::tests::bun_entry_fallback_without_package_json ... ok
-test project::tests::deno_task_and_entry_plans ... ok
-test project::tests::deno_wins_over_node ... ok
-test project::tests::detects_by_marker_files ... ok
-test project::tests::detects_new_kinds ... ok
-test project::tests::dotnet_plans_set_urls_env ... ok
-test project::tests::env_missing_aggregates_across_local_projects ... ok
-test project::tests::hub_json_custom_run ... ok
-test project::tests::hub_json_env_parsed_and_attached ... ok
-test project::tests::hub_json_root_override ... ok
-test project::tests::hub_run_wins_over_start_script ... ok
-test project::tests::invalid_hub_json_ignored ... ok
-test project::tests::kind_label_roundtrip ... ok
-test project::tests::local_override_beats_hub_and_detection ... ok
-test project::tests::matches_kind_uses_language_for_cloud ... ok
-test project::tests::node_install_spec_shapes ... ok
-test project::tests::node_wins_over_rust ... ok
-test project::tests::parse_bin_packages_from_metadata ... ok
-test project::tests::php_plans_builtin_server_and_laravel ... ok
-test project::tests::pick_pm_respects_learned_npm_fallback ... ok
-test project::tests::pm_for_npm_lock_policy ... ok
-test project::tests::python_install_uses_shared_cache ... ok
-test project::tests::python_plans_plain_without_deps ... ok
-test project::tests::python_plans_use_venv_with_requirements ... ok
-test project::tests::readme_image_targets_parse ... ok
-test project::tests::readme_preview_resolution_order ... ok
-test project::tests::ruby_plans_rails ... ok
-test project::tests::rust_lib_only_is_friendly_error ... ok
-test project::tests::rust_root_bin_runs_plain ... ok
-test project::tests::rust_shared_target_env ... ok
-test project::tests::rust_subdir_bin_outside_workspace ... ok
-test project::tests::rust_subdir_scan_and_pick ... ok
-test project::tests::rust_workspace_picks_member_bin ... ok
-test project::tests::scan_dir_finds_folders_sorted ... ok
-test project::tests::start_script_fallback_rescues_lib_only_rust ... ok
-test project::tests::start_script_spec_none_without_script ... ok
-test project::tests::static_in_subfolder ... ok
-test project::tests::toml_package_name_parse ... ok
-test project::tests::toolchain_status_ready_missing_none ... ok
-test runner::tests::finds_dev_server_urls ... ok
-test runner::tests::free_port_exhausted_range ... ok
-test runner::tests::free_port_skips_used ... ok
-test runner::tests::log_line_kinds_classify ... ok
-test runner::tests::normalizes_wildcard_hosts ... ok
-test runner::tests::skips_external_urls ... ok
-test runner::tests::spawn_err_explains_missing_program ... ok
-test runner::tests::strips_csi_codes_and_cr ... ok
-test runner::tests::strips_osc_sequences ... ok
-test runner::tests::subst_port_replaces_all_placeholders ... ok
-test runner::tests::trims_trailing_punctuation ... ok
-test self_update::tests::decide_available_on_green_or_unknown_ci ... ok
-test self_update::tests::decide_ci_only_keeps_build ... ok
-test self_update::tests::decide_code_head_equals_latest_only_when_available ... ok
-test self_update::tests::decide_red_ci_blocks_update ... ok
-test self_update::tests::decide_up_to_date_and_unknown_base ... ok
-test self_update::tests::finds_repo_root_upwards ... ok
-test self_update::tests::now_secs_is_reasonable_and_monotonic ... ok
-test self_update::tests::short_sha_truncates ... ok
-test self_update::tests::ui_stuck_threshold_and_zero_guard ... ok
-test self_update::tests::unix_script_waits_copies_and_starts ... ok
-test self_update::tests::windows_script_waits_copies_and_starts ... ok
-test util::copy_tests::copy_dir_recursive_copies_tree ... ok
-test util::copy_tests::date_stamp_known_days ... ok
-test util::copy_tests::hub_log_appends_and_report_is_structured ... ok
-test util::copy_tests::journal_append_load_rotate ... ok
-test util::copy_tests::journal_concurrent_append_and_rotate_stays_well_formed ... ok
-test util::copy_tests::orphaned_subdirs_finds_only_unknown_names ... ok
-test util::copy_tests::prune_daily_keeps_newest ... ok
-test util::copy_tests::repo_name_rules ... ok
-test util::copy_tests::roots_signature_changes_with_names ... ok
-test util::copy_tests::search_filenames_matches_paths_and_skips ... ok
-test util::copy_tests::search_in_files_finds_and_skips ... ok
-test util::copy_tests::terminal_candidates_prefers_env ... ok
-test util::tests::age_string_buckets ... ok
-test util::tests::base64_decodes ... ok
-test git::tests::sync_repo_force_resets_dirty_to_upstream ... ok
-test util::tests::dir_size_sums_recursively ... ok
-test util::tests::duration_formats ... ok
-test util::tests::family_key_strips_versions ... ok
-test util::tests::format_date_renders_civil_date ... ok
-test util::tests::fuzzy_matching_and_ranking ... ok
-test util::tests::git_path_keeps_plain_paths ... ok
-test util::tests::git_path_strips_verbatim_prefix ... ok
-test util::tests::human_size_formats ... ok
-test util::tests::image_kind_by_magic ... ok
-test util::tests::md_lines_classify_and_strip ... ok
-test util::tests::par_for_each_covers_all_items_once ... ok
-test util::tests::parses_github_timestamps ... ok
-test util::tests::plural_forms ... ok
-test util::tests::short_version_picks_version_token ... ok
-test util::tests::slug_sanitizes_branch_names ... ok
-test util::tests::detect_tools_finds_git ... ok
+For more information about this error, try `rustc --explain E0308`.
+error: could not compile `labs-hub` (bin "LabsHub" test) due to 1 previous error
 
-test result: ok. 135 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 16.51s
-
-
-test exit: 0
+test exit: 101
 
 -- build --
    Compiling labs-hub v0.1.0 (D:\a\labs.hub.proto-1\labs.hub.proto-1)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 13.81s
+error[E0308]: `match` arms have incompatible types
+   --> src\app\cards.rs:911:14
+    |
+908 | /     match info.readiness {
+909 | |         Some(crate::project::Readiness::MissingTools) => chip(&mut cx, "НЕТ СРЕДЫ", C_RED),
+    | |                                                          --------------------------------- this is found to be of type `std::option::Option<egui::Rect>`
+910 | |         Some(crate::project::Readiness::NeedsInstall) => chip(&mut cx, "УСТАНОВИТЬ", C_AMBER),
+    | |                                                          ------------------------------------ this is found to be of type `std::option::Option<egui::Rect>`
+911 | |         _ => {}
+    | |              ^^ expected `Option<Rect>`, found `()`
+912 | |     }
+    | |_____- `match` arms have incompatible types
+    |
+    = note:   expected enum `std::option::Option<egui::Rect>`
+            found unit type `()`
 
-build exit: 0
+For more information about this error, try `rustc --explain E0308`.
+error: could not compile `labs-hub` (bin "LabsHub") due to 1 previous error
+
+build exit: 101
 
 -- smoke: LabsHub.exe --version --
-Labs Hub 0.1.0
-smoke exit: 0
+smoke: exe not found
 
-OVERALL: OK
+OVERALL: FAILED (first failing step: check)
