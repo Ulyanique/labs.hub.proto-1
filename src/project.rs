@@ -78,6 +78,60 @@ impl Kind {
     }
 }
 
+/// Whether a stack's required external tools are available in the detected
+/// environment — the per-project half of the environment health scan.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ToolchainStatus {
+    /// The stack needs no external tool (static pages, unknown, custom).
+    None,
+    /// Every required tool is present on PATH.
+    Ready,
+    /// These required tools are missing from the environment.
+    Missing(Vec<&'static str>),
+}
+
+/// Cross-check a stack's required tools against the detected environment.
+/// A tool counts as present when it was found AND reported a version.
+pub fn toolchain_status(kind: Kind, tools: &[crate::util::ToolInfo]) -> ToolchainStatus {
+    let needed = kind.needed_tools();
+    if needed.is_empty() {
+        return ToolchainStatus::None;
+    }
+    let missing: Vec<&'static str> = needed
+        .iter()
+        .filter(|name| {
+            !tools
+                .iter()
+                .any(|t| t.name == **name && t.version.is_some())
+        })
+        .copied()
+        .collect();
+    if missing.is_empty() {
+        ToolchainStatus::Ready
+    } else {
+        ToolchainStatus::Missing(missing)
+    }
+}
+
+/// Aggregate, across the local projects, which required tools are missing from
+/// the environment and how many local projects each one blocks — the
+/// environment half of the health scan (shown in Settings → Диагностика).
+pub fn env_missing(tools: &[crate::util::ToolInfo], projects: &[Project]) -> Vec<(String, usize)> {
+    let mut map: std::collections::BTreeMap<&'static str, usize> =
+        std::collections::BTreeMap::new();
+    for p in projects.iter().filter(|p| p.is_local()) {
+        match toolchain_status(p.kind, tools) {
+            ToolchainStatus::Missing(missing) => {
+                for name in missing {
+                    *map.entry(name).or_default() += 1;
+                }
+            }
+            ToolchainStatus::Ready | ToolchainStatus::None => {}
+        }
+    }
+    map.into_iter().map(|(n, c)| (n.to_string(), c)).collect()
+}
+
 #[derive(Clone, PartialEq)]
 pub enum State {
     Idle,
@@ -1688,6 +1742,61 @@ mod tests {
             assert_eq!(Kind::from_label(k.label()), Some(k));
         }
         assert_eq!(Kind::from_label("нет такого"), None);
+    }
+
+    fn ti(name: &'static str, found: bool) -> crate::util::ToolInfo {
+        crate::util::ToolInfo {
+            name,
+            version: if found { Some("1.0.0".into()) } else { None },
+        }
+    }
+
+    #[test]
+    fn toolchain_status_ready_missing_none() {
+        // All required tools present → Ready.
+        let tools = vec![ti("node", true), ti("npm", true), ti("cargo", true)];
+        assert_eq!(toolchain_status(Kind::Node, &tools), ToolchainStatus::Ready);
+        assert_eq!(toolchain_status(Kind::Rust, &tools), ToolchainStatus::Ready);
+        // A required tool is absent → Missing (names only, no versions).
+        let tools = vec![ti("node", true)];
+        assert_eq!(
+            toolchain_status(Kind::Node, &tools),
+            ToolchainStatus::Missing(vec!["npm"])
+        );
+        // Stacks that need no external tool → None.
+        assert_eq!(
+            toolchain_status(Kind::Static, &vec![]),
+            ToolchainStatus::None
+        );
+        assert_eq!(
+            toolchain_status(Kind::Unknown, &vec![]),
+            ToolchainStatus::None
+        );
+        // A tool on PATH that failed --version (no version) still counts as missing.
+        let tools = vec![ti("node", false), ti("npm", true)];
+        assert_eq!(
+            toolchain_status(Kind::Node, &tools),
+            ToolchainStatus::Missing(vec!["node"])
+        );
+    }
+
+    #[test]
+    fn env_missing_aggregates_across_local_projects() {
+        let dir = tmp_proj(&[("package.json", "{}")]);
+        let mut n1 = proj_at(&dir);
+        n1.kind = Kind::Node;
+        let mut n2 = proj_at(&dir.clone());
+        n2.kind = Kind::Node;
+        let mut r1 = proj_at(&dir.clone());
+        r1.kind = Kind::Rust;
+        let mut s1 = proj_at(&dir.clone());
+        s1.kind = Kind::Static;
+        s1.path = None; // cloud project → must be ignored
+                        // node present, npm + cargo missing.
+        let tools = vec![ti("node", true), ti("npm", false), ti("cargo", false)];
+        let m = env_missing(&tools, &[n1, n2, r1, s1]);
+        assert_eq!(m, vec![("cargo".to_string(), 1), ("npm".to_string(), 2)]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     fn tmp_proj(files: &[(&str, &str)]) -> PathBuf {

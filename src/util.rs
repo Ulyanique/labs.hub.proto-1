@@ -308,6 +308,22 @@ pub struct ToolInfo {
     pub version: Option<String>,
 }
 
+/// Correct Russian plural form for `n`: 1 → `one`, 2-4 → `few`, else `many`
+/// (handles the 11-14 exception, e.g. 12 проектов, 21 проект).
+pub fn plural(n: usize, one: &'static str, few: &'static str, many: &'static str) -> &'static str {
+    let n10 = n % 10;
+    let n100 = n % 100;
+    if n100 >= 11 && n100 <= 14 {
+        many
+    } else if n10 == 1 {
+        one
+    } else if n10 >= 2 && n10 <= 4 {
+        few
+    } else {
+        many
+    }
+}
+
 /// First version-looking token of a `--version` line: "git version
 /// 2.43.0.windows.1" → "2.43.0.windows.1", "v20.11.0" → "20.11.0",
 /// "cargo 1.97.0 (abc 2026-01-01)" → "1.97.0".
@@ -721,6 +737,18 @@ mod tests {
         assert_eq!(short_version("10.2.3").as_deref(), Some("10.2.3"));
         assert_eq!(short_version("PowerShell 7.4.0").as_deref(), Some("7.4.0"));
         assert_eq!(short_version("no version here"), None);
+    }
+
+    #[test]
+    fn plural_forms() {
+        assert_eq!(plural(1, "проект", "проекта", "проектов"), "проект");
+        assert_eq!(plural(2, "проект", "проекта", "проектов"), "проекта");
+        assert_eq!(plural(4, "проект", "проекта", "проектов"), "проекта");
+        assert_eq!(plural(5, "проект", "проекта", "проектов"), "проектов");
+        assert_eq!(plural(11, "проект", "проекта", "проектов"), "проектов");
+        assert_eq!(plural(14, "проект", "проекта", "проектов"), "проектов");
+        assert_eq!(plural(21, "проект", "проекта", "проектов"), "проект");
+        assert_eq!(plural(0, "проект", "проекта", "проектов"), "проектов");
     }
 
     #[test]

@@ -382,6 +382,31 @@ impl App {
                         );
                     }
                 }
+                // What the environment is missing to run the installed projects.
+                if let Some(tools) = &self.diag {
+                    let missing = crate::project::env_missing(tools, &self.projects);
+                    if !missing.is_empty() {
+                        ui.add_space(6.0);
+                        ui.label(
+                            RichText::new("Не хватает для запуска проектов:")
+                                .size(11.5)
+                                .color(C_RED),
+                        );
+                        for (name, count) in missing {
+                            ui.label(
+                                RichText::new(format!(
+                                    "  • {} — не найден в PATH ({} {})",
+                                    name,
+                                    count,
+                                    crate::util::plural(count, "проект", "проекта", "проектов")
+                                ))
+                                .size(11.5)
+                                .color(C_RED),
+                            )
+                            .on_hover_text("Сколько локальных проектов без этого не запустятся");
+                        }
+                    }
+                }
                 // Collection health: copies whose GitHub repo is gone
                 // or whose git metadata looks empty/damaged.
                 let mut problems: Vec<(String, String, String)> = Vec::new();

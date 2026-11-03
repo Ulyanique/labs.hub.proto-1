@@ -839,6 +839,9 @@ impl eframe::App for App {
         );
         if !self.started {
             self.started = true;
+            // Probe the environment once in the background (health scan); the
+            // result feeds Settings → Диагностика and the gallery readiness.
+            self.ensure_diag_tools();
             // Paint the cloud gallery from the on-disk repo list
             // right away (and have «нет на GitHub» data offline);
             // the sync that follows revalidates it.
