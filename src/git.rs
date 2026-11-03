@@ -44,6 +44,10 @@ pub struct CommitInfo {
 
 pub struct SyncOutcome {
     pub branch: Option<String>,
+    /// The current branch is (or now is) linked to a GitHub upstream
+    /// (`@{u}`). False when the copy has no origin branch to sync to —
+    /// then it cannot be fast-forwarded or reset, regardless of dirtiness.
+    pub upstream: bool,
     /// Working tree has tracked changes AFTER the sync attempt.
     pub dirty: bool,
     /// HEAD moved (fast-forwarded or reset to a different commit).
@@ -467,6 +471,7 @@ impl Git {
         let _ = self.fetch(dir);
         SyncOutcome {
             branch,
+            upstream: self.has_upstream(dir),
             dirty: !self.is_clean(dir),
             updated: false,
             behind: self.behind_count(dir),
@@ -543,8 +548,12 @@ impl Git {
     /// mirror of GitHub — `reset --hard @{u}` whenever HEAD differs
     /// from the upstream or the tree has tracked changes. Local
     /// commits and tracked modifications are DISCARDED (reported via
-    /// `discarded`). Untracked files are left alone, and copies
-    /// without an upstream are never reset.
+    /// `discarded`), untracked files are left alone.
+    ///
+    /// Branch-variant copies are created without an upstream, so after the
+    /// fetch we re-link the tracking ref when `origin/<branch>` exists
+    /// (`ensure_upstream`). Only a copy whose branch is truly gone from the
+    /// remote is left without an upstream (reported via `upstream: false`).
     pub fn sync_repo_keep(
         &self,
         dir: &Path,
@@ -554,6 +563,9 @@ impl Git {
     ) -> SyncOutcome {
         let branch = self.current_branch(dir);
         let _ = self.fetch(dir);
+        // Re-establish a lost upstream (branch variants have none), so the
+        // reset below can target `@{u}` and the behind count is real.
+        let _ = self.ensure_upstream(dir);
         let head_before = self.head_sha(dir);
         let was_dirty = !self.is_clean(dir);
         // Remember what a reset would throw away: if a lockfile is
@@ -630,6 +642,7 @@ impl Git {
         };
         SyncOutcome {
             branch,
+            upstream: self.has_upstream(dir),
             dirty: !self.is_clean(dir),
             updated,
             behind: self.behind_count(dir),
@@ -639,6 +652,33 @@ impl Git {
             new_commits,
             new_count,
         }
+    }
+
+    /// Re-link a branch to `origin/<branch>` when it lost its upstream but the
+    /// remote branch still exists (branch-variant copies are created without
+    /// tracking). No-op when the branch already tracks an upstream or the
+    /// remote branch is absent (e.g. deleted on GitHub after a prune).
+    fn ensure_upstream(&self, dir: &Path) -> bool {
+        if self.has_upstream(dir) {
+            return true;
+        }
+        let Some(branch) = self.current_branch(dir) else {
+            return false;
+        };
+        let remote_ref = format!("origin/{branch}");
+        if self
+            .run(
+                Some(dir),
+                &["rev-parse", "--verify", "--quiet", &remote_ref],
+            )
+            .is_ok()
+        {
+            let _ = self.run(
+                Some(dir),
+                &["branch", "--set-upstream-to", &remote_ref, branch],
+            );
+        }
+        self.has_upstream(dir)
     }
 }
 
@@ -843,6 +883,50 @@ mod tests {
         let out2 = git.sync_repo_keep(&clone, true, Some(&patch_dir), "clone");
         assert!(!out2.discarded);
         assert!(out2.saved_patch.is_none());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn sync_repo_keep_relinks_variant_branch_upstream() {
+        // A branch-variant copy has no upstream tracking. Mirror-mode sync
+        // must re-link `@{u}` to origin/main and reset --hard, discarding the
+        // local (tracked) change — instead of bailing out with "dirty".
+        let base = std::env::temp_dir().join(format!("labshub-variant-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let origin = base.join("origin");
+        let clone = base.join("clone");
+        std::fs::create_dir_all(&origin).unwrap();
+        git_in(&origin, &["init", "-b", "main"]);
+        git_in(&origin, &["config", "user.email", "t@t.t"]);
+        git_in(&origin, &["config", "user.name", "t"]);
+        std::fs::write(origin.join("f.txt"), "v1").unwrap();
+        git_in(&origin, &["add", "."]);
+        git_in(&origin, &["commit", "-m", "v1"]);
+        git_in(
+            &base,
+            &["clone", origin.to_str().unwrap(), clone.to_str().unwrap()],
+        );
+        // Simulate a variant: drop the upstream, then dirty the working tree.
+        git_in(&clone, &["branch", "--unset-upstream", "main"]);
+        std::fs::write(clone.join("f.txt"), "local edit").unwrap();
+        // Confirm the upstream is really gone (this is the variant's state).
+        let up = std::process::Command::new("git")
+            .args(["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"])
+            .current_dir(&clone)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .output()
+            .expect("run git");
+        assert!(
+            !up.status.success(),
+            "upstream should be unset before the sync"
+        );
+        let git = Git::new("");
+        let out = git.sync_repo_keep(&clone, true, None, "variant");
+        assert!(out.upstream, "variant must be re-linked to origin/main");
+        assert!(out.discarded, "local tracked change must be discarded");
+        assert!(!out.dirty, "tree is clean after the reset");
+        assert_eq!(out.behind, 0);
+        assert_eq!(std::fs::read_to_string(clone.join("f.txt")).unwrap(), "v1");
         let _ = std::fs::remove_dir_all(&base);
     }
 
