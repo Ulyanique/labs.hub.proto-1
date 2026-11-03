@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::process::Command;
 
-fn base64(data: &[u8]) -> String {
+pub(crate) fn base64(data: &[u8]) -> String {
     const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::new();
     for chunk in data.chunks(3) {
@@ -78,7 +78,7 @@ pub struct NumStat {
     pub deleted: Option<usize>,
 }
 
-fn parse_numstat(out: &str) -> Vec<NumStat> {
+pub(crate) fn parse_numstat(out: &str) -> Vec<NumStat> {
     out.lines()
         .filter_map(|l| {
             let mut it = l.splitn(3, '\t');
@@ -114,7 +114,7 @@ const DEP_FILES: &[&str] = &[
     "go.sum",
 ];
 
-fn deps_touched(names: &[String]) -> bool {
+pub(crate) fn deps_touched(names: &[String]) -> bool {
     names.iter().any(|n| {
         let base = n.rsplit('/').next().unwrap_or(n);
         DEP_FILES.contains(&base)
@@ -123,7 +123,7 @@ fn deps_touched(names: &[String]) -> bool {
 
 /// File names from `git status --porcelain` output (tracked only is
 /// the caller's choice of flags). Renames keep the new name.
-fn parse_porcelain_names(out: &str) -> Vec<String> {
+pub(crate) fn parse_porcelain_names(out: &str) -> Vec<String> {
     out.lines()
         .filter_map(|l| {
             let rest = l.get(3..)?;
@@ -188,503 +188,18 @@ impl Git {
         dir.join(".git").exists()
     }
 
-    /// A linked worktree has a `.git` *file* instead of a directory.
     pub fn is_worktree(dir: &Path) -> bool {
         dir.join(".git").is_file()
     }
-
-    /// Clone a repository. With `partial`, blobs are fetched lazily
-    /// (--filter=blob:none): much faster for big repos, but touching
-    /// old history (rollback copies, diffs) then needs the network.
-    pub fn clone_repo(&self, url: &str, dest: &Path, partial: bool) -> Result<(), String> {
-        let dest_s = crate::util::git_path_string(dest);
-        if partial {
-            self.run(None, &["clone", "--filter=blob:none", url, &dest_s])
-                .map(|_| ())
-        } else {
-            self.run(None, &["clone", url, &dest_s]).map(|_| ())
-        }
-    }
-
-    /// Compact the object store (git gc) — reclaims space in
-    /// long-lived clones that accumulated loose objects.
-    pub fn gc(&self, dir: &Path) -> Result<(), String> {
-        self.run(Some(dir), &["gc", "--quiet"]).map(|_| ())
-    }
-
-    /// Unix time of the newest commit in this repo (freshness).
-    pub fn last_commit_ts(&self, dir: &Path) -> Option<i64> {
-        self.run(Some(dir), &["log", "-1", "--format=%ct"])
-            .ok()
-            .and_then(|s| s.trim().parse().ok())
-    }
-
-    pub fn current_branch(&self, dir: &Path) -> Option<String> {
-        self.run(Some(dir), &["rev-parse", "--abbrev-ref", "HEAD"])
-            .ok()
-            .filter(|s| !s.is_empty() && s != "HEAD")
-    }
-
-    pub fn remote_url(&self, dir: &Path) -> Option<String> {
-        self.run(Some(dir), &["config", "--get", "remote.origin.url"])
-            .ok()
-            .filter(|s| !s.is_empty())
-    }
-
-    pub fn set_remote(&self, dir: &Path, url: &str) -> Result<(), String> {
-        self.run(Some(dir), &["remote", "set-url", "origin", url])
-            .map(|_| ())
-    }
-
-    pub fn is_clean(&self, dir: &Path) -> bool {
-        // Untracked files (e.g. a node_modules that is not gitignored) do not
-        // block auto-updates; only modified tracked files do. `git pull`
-        // itself still refuses if a pull would overwrite an untracked file.
-        match self.run(
-            Some(dir),
-            &["status", "--porcelain", "--untracked-files=no"],
-        ) {
-            Ok(s) => s.is_empty(),
-            Err(_) => false,
-        }
-    }
-
-    pub fn fetch(&self, dir: &Path) -> Result<(), String> {
-        self.run(Some(dir), &["fetch", "--prune", "origin"])
-            .map(|_| ())
-    }
-
-    pub fn behind_count(&self, dir: &Path) -> usize {
-        self.run(Some(dir), &["rev-list", "--count", "HEAD..@{u}"])
-            .ok()
-            .and_then(|s| s.trim().parse().ok())
-            .unwrap_or(0)
-    }
-
-    pub fn pull_ff(&self, dir: &Path) -> Result<(), String> {
-        self.run(Some(dir), &["pull", "--ff-only"]).map(|_| ())
-    }
-
-    pub fn switch(&self, dir: &Path, branch: &str) -> Result<(), String> {
-        self.run(Some(dir), &["switch", branch]).map(|_| ())
-    }
-
-    /// All branches (local + remote), most recently committed first,
-    /// deduplicated, without the origin/ prefix.
-    pub fn branches(&self, dir: &Path) -> Vec<String> {
-        let out = self
-            .run(
-                Some(dir),
-                &[
-                    "branch",
-                    "-a",
-                    "--format=%(refname)",
-                    "--sort=-committerdate",
-                ],
-            )
-            .unwrap_or_default();
-        parse_branches(&out)
-    }
-
-    /// Newest `limit` commits reachable from HEAD (current copy's history).
-    /// Recent commits reachable from `rev` (a branch name). Histories
-    /// are per-branch: a branch that exists only on the remote still
-    /// works via its remote-tracking ref.
-    pub fn recent_commits(&self, dir: &Path, rev: &str, limit: usize) -> Vec<CommitInfo> {
-        let n = limit.to_string();
-        let fmt = "--format=%H%x09%h%x09%ct%x09%s%x09%D";
-        let out = self
-            .run(Some(dir), &["log", fmt, "-n", &n, "--end-of-options", rev])
-            .or_else(|_| {
-                let remote = format!("origin/{rev}");
-                self.run(
-                    Some(dir),
-                    &["log", fmt, "-n", &n, "--end-of-options", &remote],
-                )
-            })
-            .unwrap_or_default();
-        parse_commits(&out)
-    }
-
-    /// Local branches whose upstream was deleted on the remote
-    /// (after `fetch --prune` git reports them as "[gone]").
-    pub fn gone_branches(&self, dir: &Path) -> Vec<String> {
-        let out = self
-            .run(
-                Some(dir),
-                &["branch", "--format=%(refname:short)%09%(upstream:track)"],
-            )
-            .unwrap_or_default();
-        parse_gone_branches(&out)
-    }
-
-    /// True when the current branch's upstream ref is gone (the
-    /// branch was deleted on the remote and `fetch --prune` dropped
-    /// its remote-tracking ref). Such copies are cleanup candidates.
-    pub fn upstream_gone(&self, dir: &Path) -> bool {
-        let Some(branch) = self.current_branch(dir) else {
-            return false;
-        };
-        let refname = format!("refs/heads/{branch}");
-        self.run(
-            Some(dir),
-            &["for-each-ref", "--format=%(upstream:track)", &refname],
-        )
-        .map(|s| s.contains("[gone]"))
-        .unwrap_or(false)
-    }
-
-    pub fn worktree_add(&self, dir: &Path, dest: &Path, branch: &str) -> Result<(), String> {
-        let dest_s = crate::util::git_path_string(dest);
-        self.run(Some(dir), &["worktree", "add", &dest_s, branch])
-            .map(|_| ())
-    }
-
-    /// Detached worktree at an exact commit ("rollback" without touching
-    /// any branch or the source working tree).
-    pub fn worktree_add_detached(&self, dir: &Path, dest: &Path, sha: &str) -> Result<(), String> {
-        let dest_s = crate::util::git_path_string(dest);
-        self.run(Some(dir), &["worktree", "add", "--detach", &dest_s, sha])
-            .map(|_| ())
-    }
-
-    /// Exact-commit checkout inside `dir` (fallback inside fresh clones).
-    pub fn checkout_detached(&self, dir: &Path, sha: &str) -> Result<(), String> {
-        self.run(Some(dir), &["checkout", "--detach", sha])
-            .map(|_| ())
-    }
-
-    pub fn worktree_remove(&self, dir: &Path, dest: &Path) -> Result<(), String> {
-        let dest_s = crate::util::git_path_string(dest);
-        self.run(Some(dir), &["worktree", "remove", "--force", &dest_s])
-            .map(|_| ())
-    }
-
-    pub fn worktree_prune(&self, dir: &Path) {
-        let _ = self.run(Some(dir), &["worktree", "prune"]);
-    }
-
-    /// Resolve a revision to a full commit sha.
-    pub fn rev_parse(&self, dir: &Path, rev: &str) -> Option<String> {
-        self.run(Some(dir), &["rev-parse", rev])
-            .ok()
-            .filter(|s| !s.is_empty())
-    }
-
-    /// The root (first) commit of the repo's history — identical
-    /// for clones/forks of the same origin, handy to spot duplicate
-    /// repositories. The smallest hash wins when a history has
-    /// several roots (deterministic across copies).
-    pub fn root_commit(&self, dir: &Path) -> Option<String> {
-        let out = self
-            .run(Some(dir), &["rev-list", "--max-parents=0", "HEAD"])
-            .ok()?;
-        out.lines()
-            .map(|s| s.trim())
-            .filter(|s| !s.is_empty())
-            .min()
-            .map(|s| s.to_string())
-    }
-
-    /// Per-file added/deleted line counts between two revisions
-    /// (how copy B differs from copy A; both must be reachable from
-    /// this repo's object store — true for a clone and its
-    /// worktree variants).
-    pub fn diff_numstat(&self, dir: &Path, a: &str, b: &str) -> Result<Vec<NumStat>, String> {
-        let out = self.run(Some(dir), &["diff", "--numstat", a, b])?;
-        Ok(parse_numstat(&out))
-    }
-
-    /// Full unified diff of one file between two revisions.
-    pub fn diff_file(&self, dir: &Path, a: &str, b: &str, path: &str) -> Result<String, String> {
-        self.run(Some(dir), &["diff", "--no-color", a, b, "--", path])
-    }
-
-    fn head_sha(&self, dir: &Path) -> Option<String> {
-        self.run(Some(dir), &["rev-parse", "HEAD"])
-            .ok()
-            .filter(|s| !s.is_empty())
-    }
-
-    /// True when the current branch tracks an upstream. Detached
-    /// rollback copies ("name@<sha>") have none — they are frozen on
-    /// purpose and sync must never reset them.
-    fn has_upstream(&self, dir: &Path) -> bool {
-        self.run(
-            Some(dir),
-            &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"],
-        )
-        .map(|s| !s.is_empty())
-        .unwrap_or(false)
-    }
-
-    fn is_ancestor(&self, dir: &Path, anc: &str, desc: &str) -> bool {
-        self.run(Some(dir), &["merge-base", "--is-ancestor", anc, desc])
-            .is_ok()
-    }
-
-    /// Subjects of commits in `from..to`, newest first.
-    fn subjects_between(&self, dir: &Path, from: &str, to: &str, limit: usize) -> Vec<String> {
-        let range = format!("{from}..{to}");
-        self.run(
-            Some(dir),
-            &[
-                "log",
-                "--format=%s",
-                "-n",
-                &limit.to_string(),
-                "--end-of-options",
-                &range,
-            ],
-        )
-        .map(|o| {
-            o.lines()
-                .map(|s| s.trim().to_string())
-                .filter(|s| !s.is_empty())
-                .collect()
-        })
-        .unwrap_or_default()
-    }
-
-    fn count_between(&self, dir: &Path, from: &str, to: &str) -> usize {
-        let range = format!("{from}..{to}");
-        self.run(Some(dir), &["rev-list", "--count", &range])
-            .ok()
-            .and_then(|s| s.trim().parse().ok())
-            .unwrap_or(0)
-    }
-
-    /// Tracked files with uncommitted changes.
-    fn changed_files(&self, dir: &Path) -> Vec<String> {
-        self.run(
-            Some(dir),
-            &["status", "--porcelain", "--untracked-files=no"],
-        )
-        .map(|out| parse_porcelain_names(&out))
-        .unwrap_or_default()
-    }
-
-    /// Fetch + measure only (auto-update off): refreshes the ↓N
-    /// badge data without touching HEAD or the working tree.
-    pub fn fetch_state(&self, dir: &Path) -> SyncOutcome {
-        let branch = self.current_branch(dir);
-        let _ = self.fetch(dir);
-        SyncOutcome {
-            branch,
-            upstream: self.has_upstream(dir),
-            dirty: !self.is_clean(dir),
-            updated: false,
-            behind: self.behind_count(dir),
-            discarded: false,
-            saved_patch: None,
-            deps_changed: false,
-            new_commits: Vec::new(),
-            new_count: 0,
-        }
-    }
-
-    /// sync_repo without an insurance patch (tests, internal use).
-    #[allow(dead_code)]
-    pub fn sync_repo(&self, dir: &Path, force: bool) -> SyncOutcome {
-        self.sync_repo_keep(dir, force, None, "")
-    }
-
-    /// Human-recoverable snapshot of what a forced reset is about
-    /// to throw away: local commit subjects + uncommitted diff +
-    /// the diff of local commits vs upstream. Best-effort text;
-    /// the diff sections apply with git apply in the common cases.
-    fn discard_patch_text(
-        &self,
-        dir: &Path,
-        head_before: &Option<String>,
-        up_sha: &Option<String>,
-        branch: Option<&str>,
-    ) -> String {
-        let mut out = String::new();
-        out.push_str(&format!(
-            "# Labs Hub: сброшено зеркальной синхронизацией\n# Папка: {}\n# Ветка: {}\n# HEAD был: {}\n# Upstream: {}\n",
-            dir.display(),
-            branch.unwrap_or("—"),
-            head_before.as_deref().unwrap_or("—"),
-            up_sha.as_deref().unwrap_or("—"),
-        ));
-        if let Ok(log) = self.run(Some(dir), &["log", "--oneline", "@{u}..HEAD"]) {
-            if !log.trim().is_empty() {
-                out.push_str("\n# Локальные коммиты, которых нет в upstream:\n");
-                for line in log.lines() {
-                    out.push_str(&format!("# {line}\n"));
-                }
-            }
-        }
-        if let Ok(diff) = self.run(Some(dir), &["diff", "HEAD"]) {
-            if !diff.trim().is_empty() {
-                out.push_str("\n# Незакоммиченные изменения (git diff HEAD):\n");
-                out.push_str(&diff);
-                if !diff.ends_with('\n') {
-                    out.push('\n');
-                }
-            }
-        }
-        if head_before.is_some() && up_sha.is_some() {
-            if let Ok(diff) = self.run(Some(dir), &["diff", "@{u}...HEAD"]) {
-                if !diff.trim().is_empty() {
-                    out.push_str("\n# Разница локальных коммитов (git diff @{{u}}...HEAD):\n");
-                    out.push_str(&diff);
-                    if !diff.ends_with('\n') {
-                        out.push('\n');
-                    }
-                }
-            }
-        }
-        out
-    }
-
-    /// fetch + bring this copy up to date with its upstream.
-    ///
-    /// Cautious mode (force=false): fast-forward only, and only when
-    /// the tree is clean — local changes are never touched.
-    ///
-    /// Mirror mode (force=true): the copy is a disposable viewer
-    /// mirror of GitHub — `reset --hard @{u}` whenever HEAD differs
-    /// from the upstream or the tree has tracked changes. Local
-    /// commits and tracked modifications are DISCARDED (reported via
-    /// `discarded`), untracked files are left alone.
-    ///
-    /// Branch-variant copies are created without an upstream, so after the
-    /// fetch we re-link the tracking ref when `origin/<branch>` exists
-    /// (`ensure_upstream`). Only a copy whose branch is truly gone from the
-    /// remote is left without an upstream (reported via `upstream: false`).
-    pub fn sync_repo_keep(
-        &self,
-        dir: &Path,
-        force: bool,
-        patch_dir: Option<&Path>,
-        label: &str,
-    ) -> SyncOutcome {
-        let branch = self.current_branch(dir);
-        let _ = self.fetch(dir);
-        // Re-establish a lost upstream (branch variants have none), so the
-        // reset below can target `@{u}` and the behind count is real.
-        let _ = self.ensure_upstream(dir);
-        let head_before = self.head_sha(dir);
-        let was_dirty = !self.is_clean(dir);
-        // Remember what a reset would throw away: if a lockfile is
-        // among the discarded files, dependencies go stale too.
-        let dirty_names = if was_dirty {
-            self.changed_files(dir)
-        } else {
-            Vec::new()
-        };
-        let mut updated = false;
-        let mut discarded = false;
-        let mut saved_patch: Option<String> = None;
-        if force {
-            if self.has_upstream(dir) {
-                let up_sha = self
-                    .run(Some(dir), &["rev-parse", "@{u}"])
-                    .ok()
-                    .filter(|s| !s.is_empty());
-                // Local commits would be lost iff HEAD is not a pure
-                // ancestor of the upstream (diverged or ahead-only).
-                let diverged = match (&head_before, &up_sha) {
-                    (Some(h), Some(u)) => h != u && !self.is_ancestor(dir, h, "@{u}"),
-                    _ => false,
-                };
-                if was_dirty || head_before != up_sha {
-                    // Insurance: capture what the reset would throw
-                    // away BEFORE throwing it away.
-                    let patch_text = if (was_dirty || diverged) && patch_dir.is_some() {
-                        Some(self.discard_patch_text(dir, &head_before, &up_sha, branch.as_deref()))
-                    } else {
-                        None
-                    };
-                    if self.run(Some(dir), &["reset", "--hard", "@{u}"]).is_ok() {
-                        updated = head_before != up_sha;
-                        discarded = was_dirty || diverged;
-                        if discarded {
-                            if let (Some(pd), Some(text)) = (patch_dir, patch_text) {
-                                saved_patch = save_discard_patch(pd, label, &head_before, &text);
-                            }
-                        }
-                    }
-                }
-            }
-        } else if !was_dirty && self.behind_count(dir) > 0 {
-            updated = self.pull_ff(dir).is_ok();
-        }
-        // Did this sync move a dependency manifest/lockfile? Diff
-        // the commit range that moved (FF or reset) and count the
-        // discarded working-tree files too.
-        let head_after = self.head_sha(dir);
-        let (new_commits, new_count) = if updated {
-            match (&head_before, &head_after) {
-                (Some(a), Some(b)) if a != b => (
-                    self.subjects_between(dir, a, b, 15),
-                    self.count_between(dir, a, b),
-                ),
-                _ => (Vec::new(), 0),
-            }
-        } else {
-            (Vec::new(), 0)
-        };
-        let deps_changed = if updated || discarded {
-            let mut names = dirty_names;
-            if let (Some(a), Some(b)) = (&head_before, &head_after) {
-                if a != b {
-                    if let Ok(out) = self.run(Some(dir), &["diff", "--name-only", a, b]) {
-                        names.extend(out.lines().map(|s| s.trim().to_string()));
-                    }
-                }
-            }
-            deps_touched(&names)
-        } else {
-            false
-        };
-        SyncOutcome {
-            branch,
-            upstream: self.has_upstream(dir),
-            dirty: !self.is_clean(dir),
-            updated,
-            behind: self.behind_count(dir),
-            discarded,
-            saved_patch,
-            deps_changed,
-            new_commits,
-            new_count,
-        }
-    }
-
-    /// Re-link a branch to `origin/<branch>` when it lost its upstream but the
-    /// remote branch still exists (branch-variant copies are created without
-    /// tracking). No-op when the branch already tracks an upstream or the
-    /// remote branch is absent (e.g. deleted on GitHub after a prune).
-    fn ensure_upstream(&self, dir: &Path) -> bool {
-        if self.has_upstream(dir) {
-            return true;
-        }
-        let Some(branch) = self.current_branch(dir) else {
-            return false;
-        };
-        let remote_ref = format!("origin/{branch}");
-        if self
-            .run(
-                Some(dir),
-                &["rev-parse", "--verify", "--quiet", &remote_ref],
-            )
-            .is_ok()
-        {
-            let _ = self.run(
-                Some(dir),
-                &["branch", "--set-upstream-to", &remote_ref, &branch],
-            );
-        }
-        self.has_upstream(dir)
-    }
 }
+
+pub(crate) mod history;
+pub(crate) mod sync;
+pub(crate) mod worktree;
 
 /// Write an insurance patch into the discarded-patches dir;
 /// returns the file name on success.
-fn save_discard_patch(
+pub(crate) fn save_discard_patch(
     dir: &Path,
     label: &str,
     head_before: &Option<String>,
@@ -711,7 +226,7 @@ fn save_discard_patch(
 /// lines are tolerated for robustness.
 /// Parse `git log --format=%H%x09%h%x09%ct%x09%s%x09%D` lines.
 /// Split into at most 5 fields so decorations stay in the last one.
-fn parse_commits(out: &str) -> Vec<CommitInfo> {
+pub(crate) fn parse_commits(out: &str) -> Vec<CommitInfo> {
     let mut v = Vec::new();
     for line in out.lines() {
         let mut parts = line.splitn(5, '\t');
@@ -740,7 +255,7 @@ fn parse_commits(out: &str) -> Vec<CommitInfo> {
 }
 
 /// Lines of `name<TAB>track` where track contains "[gone]".
-fn parse_gone_branches(out: &str) -> Vec<String> {
+pub(crate) fn parse_gone_branches(out: &str) -> Vec<String> {
     out.lines()
         .filter_map(|line| {
             let (name, track) = line.split_once('\t')?;
@@ -753,7 +268,7 @@ fn parse_gone_branches(out: &str) -> Vec<String> {
         .collect()
 }
 
-fn parse_branches(out: &str) -> Vec<String> {
+pub(crate) fn parse_branches(out: &str) -> Vec<String> {
     let mut v: Vec<String> = Vec::new();
     for line in out.lines() {
         let s = line.trim();
