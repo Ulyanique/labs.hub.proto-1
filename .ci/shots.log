@@ -1,5 +1,5 @@
-== Labs Hub Linux shots 2026-11-03 19:43:00 ==
-commit: e44d8da710400edd6cdadcd166cbb4eb02852129
+== Labs Hub Linux shots 2026-11-05 18:33:56 ==
+commit: 89ca0354530c878b0b25d6e971c4d684005beb6c
 rustc 1.99.1 (58cf8f9c3 2026-10-13)
 cargo 1.99.1 (5f94df478 2026-08-27)
 -- build --
@@ -37,8 +37,8 @@ Caused by:
     Package glib-2.0 was not found in the pkg-config search path.
     Perhaps you should add the directory containing `glib-2.0.pc'
     to the PKG_CONFIG_PATH environment variable
-    Package 'glib-2.0', required by 'virtual:world', not found
-    Package 'glib-2.0', required by 'virtual:world', not found
+    Package 'glib-2.0' not found
+    Package 'glib-2.0' not found
 
   The system library `glib-2.0` required by crate `glib-sys` was not found.
   The file `glib-2.0.pc` needs to be installed and the PKG_CONFIG_PATH environment variable must contain its parent directory.
@@ -52,5 +52,5 @@ build exit: 101
 tools/ci-linux.sh: line 32: ./target/debug/LabsHub: No such file or directory
 app exit: 127
 total 8
-drwxr-xr-x 2 runner runner 4096 Nov  3 19:43 .
-drwxr-xr-x 4 runner runner 4096 Nov  3 19:43 ..
+drwxr-xr-x 2 runner runner 4096 Nov  5 18:33 .
+drwxr-xr-x 4 runner runner 4096 Nov  5 18:34 ..
