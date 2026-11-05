@@ -1,24 +1,24 @@
-== Labs Hub Windows CI 2026-11-03 19:43:13 ==
-commit: e44d8da710400edd6cdadcd166cbb4eb02852129
+== Labs Hub Windows CI 2026-11-05 18:32:46 ==
+commit: 89ca0354530c878b0b25d6e971c4d684005beb6c
 rustc: rustc 1.99.1 (58cf8f9c3 2026-10-13)
 cargo: cargo 1.99.1 (5f94df478 2026-08-27)
 
 -- check --
     Updating crates.io index
    Compiling labs-hub v0.1.0 (D:\a\labs.hub.proto-1\labs.hub.proto-1)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 35.18s
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 32.94s
 
 check exit: 0
 
 -- clippy --
    Compiling labs-hub v0.1.0 (D:\a\labs.hub.proto-1\labs.hub.proto-1)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 6.00s
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 5.84s
 
 clippy exit: 0
 
 -- test --
    Compiling labs-hub v0.1.0 (D:\a\labs.hub.proto-1\labs.hub.proto-1)
-    Finished `test` profile [unoptimized + debuginfo] target(s) in 9.19s
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 9.03s
      Running unittests src\main.rs (target\debug\deps\LabsHub-29049ae5c5307b89.exe)
 
 running 138 tests
@@ -161,14 +161,14 @@ test util::tests::short_version_picks_version_token ... ok
 test util::tests::slug_sanitizes_branch_names ... ok
 test util::tests::detect_tools_finds_git ... ok
 
-test result: ok. 138 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 16.51s
+test result: ok. 138 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 16.08s
 
 
 test exit: 0
 
 -- build --
    Compiling labs-hub v0.1.0 (D:\a\labs.hub.proto-1\labs.hub.proto-1)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 14.01s
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 17.22s
 
 build exit: 0
 
