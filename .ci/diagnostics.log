@@ -1,0 +1,479 @@
+# Labs Hub diagnostics — self-update ok
+version: 0.1.0
+os: windows (x86_64)
+git toplevel: C:/Users/Ulyanique/Documents/GitHub/labs.hub.proto-1
+git branch: arena/e0e54ea7-labs-hub-proto-1
+git head: cbe640d
+
+--- hub log (tail 400) ---
+    Finished `release` profile [optimized] target(s) in 3m 38s
+--- end ---
+
+[1793662444] [startup] Labs Hub 0.1.0 (windows x86_64) launched
+[1793665342] 
+[self-update] self-update ok — C:\Users\Ulyanique\Documents\GitHub\labs.hub.proto-1\target-update\release\LabsHub.exe
+--- build warnings/errors ---
+warning: function `fetch_latest_commit` is never used
+   --> src\github.rs:362:8
+warning: `labs-hub` (bin "LabsHub") generated 1 warning
+
+--- output (tail 300) ---
+[labshub] Самообновление: ищу исходники…
+[labshub] Исходники: C:\Users\Ulyanique\Documents\GitHub\labs.hub.proto-1
+[labshub] Собираю (cargo build --release)…
+   Compiling labs-hub v0.1.0 (C:\Users\Ulyanique\Documents\GitHub\labs.hub.proto-1)
+warning: function `fetch_latest_commit` is never used
+   --> src\github.rs:362:8
+    |
+362 | pub fn fetch_latest_commit(
+    |        ^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `labs-hub` (bin "LabsHub") generated 1 warning
+    Finished `release` profile [optimized] target(s) in 3m 04s
+--- end ---
+
+[1793665347] [startup] Labs Hub 0.1.0 (windows x86_64) launched
+[1793665833] 
+[self-update] self-update ok — C:\Users\Ulyanique\Documents\GitHub\labs.hub.proto-1\target-update\release\LabsHub.exe
+--- build warnings/errors ---
+
+--- output (tail 300) ---
+[labshub] Самообновление: ищу исходники…
+[labshub] Исходники: C:\Users\Ulyanique\Documents\GitHub\labs.hub.proto-1
+[labshub] Собираю (cargo build --release)…
+   Compiling labs-hub v0.1.0 (C:\Users\Ulyanique\Documents\GitHub\labs.hub.proto-1)
+    Finished `release` profile [optimized] target(s) in 2m 54s
+--- end ---
+
+[1793665839] [startup] Labs Hub 0.1.0 (windows x86_64) launched
+[1793691285] 
+[self-update] self-update ok — C:\Users\Ulyanique\Documents\GitHub\labs.hub.proto-1\target-update\release\LabsHub.exe
+--- build warnings/errors ---
+
+--- output (tail 300) ---
+[labshub] Самообновление: ищу исходники…
+[labshub] Исходники: C:\Users\Ulyanique\Documents\GitHub\labs.hub.proto-1
+[labshub] Собираю (cargo build --release)…
+   Compiling labs-hub v0.1.0 (C:\Users\Ulyanique\Documents\GitHub\labs.hub.proto-1)
+    Finished `release` profile [optimized] target(s) in 3m 48s
+--- end ---
+
+[1793691292] [startup] Labs Hub 0.1.0 (windows x86_64) launched
+[1793691800] 
+[self-update] self-update ok — C:\Users\Ulyanique\Documents\GitHub\labs.hub.proto-1\target-update\release\LabsHub.exe
+--- build warnings/errors ---
+
+--- output (tail 300) ---
+[labshub] Самообновление: ищу исходники…
+[labshub] Исходники: C:\Users\Ulyanique\Documents\GitHub\labs.hub.proto-1
+[labshub] Собираю (cargo build --release)…
+   Compiling labs-hub v0.1.0 (C:\Users\Ulyanique\Documents\GitHub\labs.hub.proto-1)
+    Finished `release` profile [optimized] target(s) in 3m 15s
+--- end ---
+
+[1793691806] [startup] Labs Hub 0.1.0 (windows x86_64) launched
+[1793692597] 
+[self-update] self-update ok — C:\Users\Ulyanique\Documents\GitHub\labs.hub.proto-1\target-update\release\LabsHub.exe
+--- build warnings/errors ---
+
+--- output (tail 300) ---
+[labshub] Самообновление: ищу исходники…
+[labshub] Исходники: C:\Users\Ulyanique\Documents\GitHub\labs.hub.proto-1
+[labshub] Собираю (cargo build --release)…
+   Compiling labs-hub v0.1.0 (C:\Users\Ulyanique\Documents\GitHub\labs.hub.proto-1)
+    Finished `release` profile [optimized] target(s) in 2m 57s
+--- end ---
+
+[1793692603] [startup] Labs Hub 0.1.0 (windows x86_64) launched
+[1793693095] 
+[self-update] self-update ok — C:\Users\Ulyanique\Documents\GitHub\labs.hub.proto-1\target-update\release\LabsHub.exe
+--- build warnings/errors ---
+
+--- output (tail 300) ---
+[labshub] Самообновление: ищу исходники…
+[labshub] Исходники: C:\Users\Ulyanique\Documents\GitHub\labs.hub.proto-1
+[labshub] Собираю (cargo build --release)…
+   Compiling labs-hub v0.1.0 (C:\Users\Ulyanique\Documents\GitHub\labs.hub.proto-1)
+    Finished `release` profile [optimized] target(s) in 2m 59s
+--- end ---
+
+[1793693100] [startup] Labs Hub 0.1.0 (windows x86_64) launched
+[1793693892] 
+[self-update] self-update ok — C:\Users\Ulyanique\Documents\GitHub\labs.hub.proto-1\target-update\release\LabsHub.exe
+--- build warnings/errors ---
+
+--- output (tail 300) ---
+[labshub] Самообновление: ищу исходники…
+[labshub] Исходники: C:\Users\Ulyanique\Documents\GitHub\labs.hub.proto-1
+[labshub] Собираю (cargo build --release)…
+   Compiling labs-hub v0.1.0 (C:\Users\Ulyanique\Documents\GitHub\labs.hub.proto-1)
+    Finished `release` profile [optimized] target(s) in 2m 58s
+--- end ---
+
+[1793693898] [startup] Labs Hub 0.1.0 (windows x86_64) launched
+[1793728530] [startup] Labs Hub 0.1.0 (windows x86_64) launched
+[1793731070] 
+[self-update] self-update FAILED — Команда завершилась с кодом 101
+--- build warnings/errors ---
+error[E0308]: mismatched types
+   --> src\git.rs:678:63
+error: could not compile `labs-hub` (bin "LabsHub") due to 1 previous error
+
+--- output (tail 300) ---
+[labshub] Самообновление: ищу исходники…
+[labshub] Исходники: C:\Users\Ulyanique\Documents\GitHub\labs.hub.proto-1
+[labshub] Собираю (cargo build --release)…
+   Compiling labs-hub v0.1.0 (C:\Users\Ulyanique\Documents\GitHub\labs.hub.proto-1)
+error[E0308]: mismatched types
+   --> src\git.rs:678:63
+    |
+678 |                 &["branch", "--set-upstream-to", &remote_ref, branch],
+    |                                                               ^^^^^^ expected `&str`, found `String`
+    |
+help: consider borrowing here
+    |
+678 |                 &["branch", "--set-upstream-to", &remote_ref, &branch],
+    |                                                               +
+
+For more information about this error, try `rustc --explain E0308`.
+error: could not compile `labs-hub` (bin "LabsHub") due to 1 previous error
+--- end ---
+
+[1793731550] 
+[self-update] self-update ok — C:\Users\Ulyanique\Documents\GitHub\labs.hub.proto-1\target-update\release\LabsHub.exe
+--- build warnings/errors ---
+error[E0308]: mismatched types
+   --> src\git.rs:678:63
+error: could not compile `labs-hub` (bin "LabsHub") due to 1 previous error
+
+--- output (tail 300) ---
+[labshub] Самообновление: ищу исходники…
+[labshub] Исходники: C:\Users\Ulyanique\Documents\GitHub\labs.hub.proto-1
+[labshub] Собираю (cargo build --release)…
+   Compiling labs-hub v0.1.0 (C:\Users\Ulyanique\Documents\GitHub\labs.hub.proto-1)
+error[E0308]: mismatched types
+   --> src\git.rs:678:63
+    |
+678 |                 &["branch", "--set-upstream-to", &remote_ref, branch],
+    |                                                               ^^^^^^ expected `&str`, found `String`
+    |
+help: consider borrowing here
+    |
+678 |                 &["branch", "--set-upstream-to", &remote_ref, &branch],
+    |                                                               +
+
+For more information about this error, try `rustc --explain E0308`.
+error: could not compile `labs-hub` (bin "LabsHub") due to 1 previous error
+[labshub] Самообновление: ищу исходники…
+[labshub] Исходники: C:\Users\Ulyanique\Documents\GitHub\labs.hub.proto-1
+[labshub] Собираю (cargo build --release)…
+   Compiling labs-hub v0.1.0 (C:\Users\Ulyanique\Documents\GitHub\labs.hub.proto-1)
+    Finished `release` profile [optimized] target(s) in 3m 45s
+--- end ---
+
+[1793731569] [startup] Labs Hub 0.1.0 (windows x86_64) launched
+[1793732314] [startup] Labs Hub 0.1.0 (windows x86_64) launched
+[1793733923] 
+[self-update] self-update FAILED — Команда завершилась с кодом 101
+--- build warnings/errors ---
+error[E0433]: cannot find type `Kind` in this scope
+   --> src\project\plans.rs:146:13
+error[E0433]: cannot find type `Kind` in this scope
+   --> src\project\plans.rs:153:13
+error[E0433]: cannot find type `Kind` in this scope
+   --> src\project\plans.rs:154:13
+error[E0433]: cannot find type `Kind` in this scope
+   --> src\project\plans.rs:155:13
+error[E0433]: cannot find type `Kind` in this scope
+   --> src\project\plans.rs:159:13
+error[E0433]: cannot find type `Kind` in this scope
+   --> src\project\plans.rs:160:13
+error[E0433]: cannot find type `Kind` in this scope
+   --> src\project\plans.rs:161:13
+error[E0433]: cannot find type `Kind` in this scope
+   --> src\project\plans.rs:162:13
+error[E0433]: cannot find type `Kind` in this scope
+   --> src\project\plans.rs:163:13
+error[E0433]: cannot find type `Kind` in this scope
+   --> src\project\plans.rs:169:13
+error[E0433]: cannot find type `Kind` in this scope
+   --> src\project\plans.rs:170:13
+error[E0433]: cannot find type `Kind` in this scope
+   --> src\project\plans.rs:171:13
+warning: unused import: `Config`
+ --> src\project\mod.rs:1:35
+warning: unused import: `exe_exists`
+ --> src\project\mod.rs:4:19
+warning: unused import: `HubFile`
+ --> src\project\plans.rs:1:13
+warning: unused import: `Plans`
+   --> src\project\mod.rs:784:52
+warning: `labs-hub` (bin "LabsHub") generated 4 warnings
+error: could not compile `labs-hub` (bin "LabsHub") due to 12 previous errors; 4 warnings emitted
+
+--- output (tail 300) ---
+[labshub] Самообновление: ищу исходники…
+[labshub] Исходники: C:\Users\Ulyanique\Documents\GitHub\labs.hub.proto-1
+[labshub] Собираю (cargo build --release)…
+   Compiling labs-hub v0.1.0 (C:\Users\Ulyanique\Documents\GitHub\labs.hub.proto-1)
+error[E0433]: cannot find type `Kind` in this scope
+   --> src\project\plans.rs:146:13
+    |
+146 |             Kind::Node => node_plans(root, cfg, shared, port).or_else(|e| {
+    |             ^^^^ use of undeclared type `Kind`
+    |
+help: consider importing this enum
+    |
+  1 + use crate::project::Kind;
+    |
+
+error[E0433]: cannot find type `Kind` in this scope
+   --> src\project\plans.rs:153:13
+    |
+153 |             Kind::Deno => deno_plans(root)?,
+    |             ^^^^ use of undeclared type `Kind`
+    |
+help: consider importing this enum
+    |
+  1 + use crate::project::Kind;
+    |
+
+error[E0433]: cannot find type `Kind` in this scope
+   --> src\project\plans.rs:154:13
+    |
+154 |             Kind::Bun => bun_plans(root, cfg, shared, port)?,
+    |             ^^^^ use of undeclared type `Kind`
+    |
+help: consider importing this enum
+    |
+  1 + use crate::project::Kind;
+    |
+
+error[E0433]: cannot find type `Kind` in this scope
+   --> src\project\plans.rs:155:13
+    |
+155 |             Kind::Static => match super::static_root(root, &p.hub) {
+    |             ^^^^ use of undeclared type `Kind`
+    |
+help: consider importing this enum
+    |
+  1 + use crate::project::Kind;
+    |
+
+error[E0433]: cannot find type `Kind` in this scope
+   --> src\project\plans.rs:159:13
+    |
+159 |             Kind::Python => python_plans(root, shared, port)?,
+    |             ^^^^ use of undeclared type `Kind`
+    |
+help: consider importing this enum
+    |
+  1 + use crate::project::Kind;
+    |
+
+error[E0433]: cannot find type `Kind` in this scope
+   --> src\project\plans.rs:160:13
+    |
+160 |             Kind::Php => php_plans(root, port),
+    |             ^^^^ use of undeclared type `Kind`
+    |
+help: consider importing this enum
+    |
+  1 + use crate::project::Kind;
+    |
+
+error[E0433]: cannot find type `Kind` in this scope
+   --> src\project\plans.rs:161:13
+    |
+161 |             Kind::Ruby => ruby_plans(root, port)?,
+    |             ^^^^ use of undeclared type `Kind`
+    |
+help: consider importing this enum
+    |
+  1 + use crate::project::Kind;
+    |
+
+error[E0433]: cannot find type `Kind` in this scope
+   --> src\project\plans.rs:162:13
+    |
+162 |             Kind::Rust => rust_plans(root, cfg, shared)?,
+    |             ^^^^ use of undeclared type `Kind`
+    |
+help: consider importing this enum
+    |
+  1 + use crate::project::Kind;
+    |
+
+error[E0433]: cannot find type `Kind` in this scope
+   --> src\project\plans.rs:163:13
+    |
+163 |             Kind::Go => Plans {
+    |             ^^^^ use of undeclared type `Kind`
+    |
+help: consider importing this enum
+    |
+  1 + use crate::project::Kind;
+    |
+
+error[E0433]: cannot find type `Kind` in this scope
+   --> src\project\plans.rs:169:13
+    |
+169 |             Kind::DotNet => dotnet_plans(root, port)?,
+    |             ^^^^ use of undeclared type `Kind`
+    |
+help: consider importing this enum
+    |
+  1 + use crate::project::Kind;
+    |
+
+error[E0433]: cannot find type `Kind` in this scope
+   --> src\project\plans.rs:170:13
+    |
+170 |             Kind::Custom => return Err("В hub.json нет команды \"run\"".to_string()),
+    |             ^^^^ use of undeclared type `Kind`
+    |
+help: consider importing this enum
+    |
+  1 + use crate::project::Kind;
+    |
+
+error[E0433]: cannot find type `Kind` in this scope
+   --> src\project\plans.rs:171:13
+    |
+171 |             Kind::Unknown => {
+    |             ^^^^ use of undeclared type `Kind`
+    |
+help: consider importing this enum
+    |
+  1 + use crate::project::Kind;
+    |
+
+warning: unused import: `Config`
+ --> src\project\mod.rs:1:35
+  |
+1 | use crate::config::{previews_dir, Config};
+  |                                   ^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `exe_exists`
+ --> src\project\mod.rs:4:19
+  |
+4 | use crate::util::{exe_exists, slug};
+  |                   ^^^^^^^^^^
+
+warning: unused import: `HubFile`
+ --> src\project\plans.rs:1:13
+  |
+1 | use super::{HubFile, Project};
+  |             ^^^^^^^
+
+warning: unused import: `Plans`
+   --> src\project\mod.rs:784:52
+    |
+784 | pub use plans::{build_plans, CmdSpec, InstallAuto, Plans, ServerPlan};
+    |                                                    ^^^^^
+
+For more information about this error, try `rustc --explain E0433`.
+warning: `labs-hub` (bin "LabsHub") generated 4 warnings
+error: could not compile `labs-hub` (bin "LabsHub") due to 12 previous errors; 4 warnings emitted
+--- end ---
+
+[1793735315] 
+[self-update] self-update ok — C:\Users\Ulyanique\Documents\GitHub\labs.hub.proto-1\target-update\release\LabsHub.exe
+--- build warnings/errors ---
+
+--- output (tail 300) ---
+[labshub] Самообновление: ищу исходники…
+[labshub] Исходники: C:\Users\Ulyanique\Documents\GitHub\labs.hub.proto-1
+[labshub] Собираю (cargo build --release)…
+   Compiling labs-hub v0.1.0 (C:\Users\Ulyanique\Documents\GitHub\labs.hub.proto-1)
+    Finished `release` profile [optimized] target(s) in 3m 31s
+--- end ---
+
+[1793735333] [startup] Labs Hub 0.1.0 (windows x86_64) launched
+[1793904076] 
+[self-update] self-update ok — C:\Users\Ulyanique\Documents\GitHub\labs.hub.proto-1\target-update\release\LabsHub.exe
+--- build warnings/errors ---
+
+--- output (tail 300) ---
+[labshub] Самообновление: ищу исходники…
+[labshub] Исходники: C:\Users\Ulyanique\Documents\GitHub\labs.hub.proto-1
+[labshub] Собираю (cargo build --release)…
+   Compiling labs-hub v0.1.0 (C:\Users\Ulyanique\Documents\GitHub\labs.hub.proto-1)
+    Finished `release` profile [optimized] target(s) in 4m 12s
+--- end ---
+
+
+--- journal (tail 120) ---
+[1793641610] UpdateApplied [] коммит 5aee7bf
+[1793642015] UpdateApplied [] коммит 4e3c54a
+[1793642592] UpdateApplied [] коммит 519e25e
+[1793642893] UpdateApplied [] коммит 2e8ce57
+[1793643193] UpdateApplied [] коммит 444f396
+[1793645042] UpdateApplied [] коммит 46e3764
+[1793645278] UpdateApplied [] коммит c0268f6
+[1793653564] UpdateApplied [] коммит 60d39f7
+[1793653621] UpdateApplied [] коммит 60d39f7
+[1793654655] UpdateApplied [] коммит 5e7d8d9
+[1793654955] UpdateApplied [] коммит afc651f
+[1793655528] UpdateApplied [] коммит 18a1f5f
+[1793656965] UpdateApplied [] коммит 6b3e3ff
+[1793657494] UpdateApplied [] коммит f831f54
+[1793661916] UpdateApplied [] коммит 70fbb11
+[1793662216] UpdateApplied [] коммит 4f966ab
+[1793665154] UpdateApplied [] коммит 30766f3
+[1793665656] UpdateApplied [] коммит 8489811
+[1793691053] UpdateApplied [] коммит ad1f2d8
+[1793691601] UpdateApplied [] коммит d418354
+[1793692416] UpdateApplied [] коммит c9863a8
+[1793692913] UpdateApplied [] коммит 297cf23
+[1793693710] UpdateApplied [] коммит 5091aff
+[1793728558] Cloned [supersorter.lab.proto-1] 
+[1793728623] Cloned [supersorter.lab.proto-1] 
+[1793728631] RunStarted [supersorter.lab.proto-1@arena-adf6a144-supersorter-lab-proto-1] 
+[1793728932] RunExited [supersorter.lab.proto-1@arena-adf6a144-supersorter-lab-proto-1] 
+[1793729692] RunStarted [supersorter.lab.proto-1@arena-adf6a144-supersorter-lab-proto-1] 
+[1793729697] RunStarted [supersorter.lab.proto-1@arena-adf6a144-supersorter-lab-proto-1] 
+[1793731021] UpdateApplied [] коммит cc3eb91
+[1793731321] UpdateApplied [] коммит d699bbc
+[1793732340] Cloned [supersorter.lab.proto-1] 
+[1793732347] RunStarted [supersorter.lab.proto-1@arena-adf6a144-supersorter-lab-proto-1] 
+[1793732352] RunFailed [supersorter.lab.proto-1@arena-adf6a144-supersorter-lab-proto-1] код Some(101) после 5 с
+[1793732524] Updated [supersorter.lab.proto-1@arena-adf6a144-supersorter-lab-proto-1] +1 коммитов
+[1793732526] RunStarted [supersorter.lab.proto-1@arena-adf6a144-supersorter-lab-proto-1] 
+[1793732892] RunExited [supersorter.lab.proto-1@arena-adf6a144-supersorter-lab-proto-1] 
+[1793733879] UpdateApplied [] коммит 2bb65b6
+[1793735077] UpdateApplied [] коммит 85101e8
+[1793780239] Cloned [supersorter.lab.proto-1] 
+[1793780249] RunStarted [supersorter.lab.proto-1@arena-adf6a144-supersorter-lab-proto-1] 
+[1793780554] Updated [supersorter.lab.proto-1@arena-adf6a144-supersorter-lab-proto-1] +1 коммитов
+[1793781343] RunExited [supersorter.lab.proto-1@arena-adf6a144-supersorter-lab-proto-1] 
+[1793781349] RunStarted [supersorter.lab.proto-1@arena-adf6a144-supersorter-lab-proto-1] 
+[1793781516] RunExited [supersorter.lab.proto-1@arena-adf6a144-supersorter-lab-proto-1] 
+[1793781754] Updated [supersorter.lab.proto-1@arena-adf6a144-supersorter-lab-proto-1] +1 коммитов
+[1793783124] RunStarted [supersorter.lab.proto-1@arena-adf6a144-supersorter-lab-proto-1] 
+[1793783468] RunExited [supersorter.lab.proto-1@arena-adf6a144-supersorter-lab-proto-1] 
+[1793783474] Updated [supersorter.lab.proto-1@arena-adf6a144-supersorter-lab-proto-1] +1 коммитов
+[1793783475] RunStarted [supersorter.lab.proto-1@arena-adf6a144-supersorter-lab-proto-1] 
+[1793783603] RunExited [supersorter.lab.proto-1@arena-adf6a144-supersorter-lab-proto-1] 
+[1793783827] Updated [supersorter.lab.proto-1@arena-adf6a144-supersorter-lab-proto-1] +1 коммитов
+[1793783827] RunStarted [supersorter.lab.proto-1@arena-adf6a144-supersorter-lab-proto-1] 
+[1793783912] RunExited [supersorter.lab.proto-1@arena-adf6a144-supersorter-lab-proto-1] 
+[1793784457] Updated [supersorter.lab.proto-1@arena-adf6a144-supersorter-lab-proto-1] +1 коммитов
+[1793785020] RunStarted [supersorter.lab.proto-1@arena-adf6a144-supersorter-lab-proto-1] 
+[1793785060] RunExited [supersorter.lab.proto-1@arena-adf6a144-supersorter-lab-proto-1] 
+[1793787458] Updated [supersorter.lab.proto-1@arena-adf6a144-supersorter-lab-proto-1] +1 коммитов
+[1793788957] Updated [supersorter.lab.proto-1@arena-adf6a144-supersorter-lab-proto-1] +1 коммитов
+[1793791465] Cloned [kinetic.lab.proto-1] 
+[1793791479] InstallFailed [kinetic.lab.proto-1] 
+[1793791492] Installed [kinetic.lab.proto-1] 
+[1793791492] RunStarted [kinetic.lab.proto-1] 
+[1793901354] RunStarted [neuro.lab.proto-1@arena-d5e8584b-neuro-lab-proto-1] 
+[1793901369] RunExited [neuro.lab.proto-1@arena-d5e8584b-neuro-lab-proto-1] 
+[1793901397] Cloned [neuro.lab.proto-1] 
+[1793901400] RunStarted [neuro.lab.proto-1@arena-d5e8584b-neuro-lab-proto-1] 
+[1793901598] RunExited [neuro.lab.proto-1@arena-d5e8584b-neuro-lab-proto-1] 
+[1793903820] UpdateApplied [] коммит cbe640d
