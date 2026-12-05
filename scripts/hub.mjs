@@ -9,7 +9,15 @@ import { fileURLToPath } from 'node:url';
 import yaml from 'js-yaml';
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
-import { ghAvailable, auditLab, buildPlan, healthSummary, executePlan } from './orchestrator.mjs';
+import {
+  ghAvailable,
+  auditLab,
+  buildPlan,
+  healthSummary,
+  executePlan,
+  scanOrganization,
+  classifyUnregistered,
+} from './orchestrator.mjs';
 import { buildSyncPlan, normalizeSnapshot, validateSnapshot, exitCodeFor } from './sync-plan.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -1143,7 +1151,16 @@ function runAudit() {
   const audit = (graph.labs || []).map((lab) =>
     auditLab({ ...lab, usesPatterns: lab.usesPatterns || [] }, { mirrorManifest })
   );
-  const actions = buildPlan({ audit, validateResult: { warnings }, labs: graph.labs, graph });
+  // Скан организации: без него план слеп к тому, чего нет в реестре.
+  const knownRepos = (graph.labs || []).map((l) => l.repo).filter(Boolean);
+  let org = null;
+  try {
+    org = scanOrganization('Ulyanique', knownRepos);
+  } catch {
+    org = null; // скан не должен валить аудит
+  }
+
+  const actions = buildPlan({ audit, validateResult: { warnings }, labs: graph.labs, graph, org });
   const health = healthSummary({ audit, actions });
   return { online: true, quota: std, audit, actions, health, graph, warnings, errors };
 }
@@ -1298,6 +1315,89 @@ function cmdSync(args) {
   process.exitCode = exitCodeFor(plan);
 }
 
+/**
+ * org — гигиена реестра: что существует в организации и чего реестр не видит.
+ * Реестр отвечает «что мы знаем»; эта команда — «чего мы не знаем».
+ */
+function cmdOrg() {
+  const { labs } = validate();
+  const owner = 'Ulyanique';
+  const known = labs.map((l) => l.doc?.metadata?.links?.repo || '').filter(Boolean);
+
+  const scan = scanOrganization(owner, known);
+  const families = classifyUnregistered(scan.unregistered);
+
+  console.log(`\n${C.bold('Организация')} ${owner} · репозиториев ${scan.total}`);
+  console.log(`  собственных ${scan.own.length} · форков ${scan.forks.length}`);
+  console.log(`  в реестре ${scan.own.length - scan.unregistered.length} · вне реестра ${C.yellow(String(scan.unregistered.length))}`);
+
+  if (scan.orphans.length) {
+    console.log(`\n${C.red('Реестр ссылается на несуществующее:')}`);
+    for (const o of scan.orphans) console.log(`  ${C.red('ERR')} ${o}`);
+  }
+
+  if (families.length) {
+    console.log(`\n${C.bold('Вне реестра')}`);
+    for (const f of families) {
+      if (f.kind === 'family') {
+        const protos = f.protos.map((p) => `proto-${p.proto}`).join(' → ');
+        const live = f.protos[f.protos.length - 1];
+        console.log(`  ${f.name.padEnd(26)} ${protos}   ${C.dim(`свежий ${live.pushedAt}, ${live.size} КБ`)}`);
+      } else {
+        console.log(`  ${f.name.padEnd(26)} ${C.dim('отдельный репозиторий')}`);
+      }
+    }
+    console.log(C.dim('\n  proto-N — предки: та же линия, ранняя версия. Не мусор, но и не то,'))
+    console.log(C.dim('  за чем хаб обещает наблюдать. Решение о регистрации — за владельцем.'));
+  }
+
+  // Форки — не лаборатории, но и не мусор: это взятые для изучения чужие
+  // проекты (REPOSITORIES-USED предписывает именно так). Хаб не наблюдает
+  // за ними, но обязан знать, что они есть.
+  if (scan.forks.length) {
+    const byOwner = new Map();
+    for (const f of scan.forks) {
+      const own = (f.parent || '?').split('/')[0];
+      if (!byOwner.has(own)) byOwner.set(own, []);
+      byOwner.get(own).push(f);
+    }
+    const top = [...byOwner.entries()].sort((a, b) => b[1].length - a[1].length);
+    console.log(`\n${C.bold('Форки')} ${scan.forks.length} · это референсы, не лаборатории`);
+    for (const [own, list] of top) {
+      const names = list.map((f) => f.name).slice(0, 4).join(', ');
+      const more = list.length > 4 ? `… +${list.length - 4}` : '';
+      console.log(`  ${C.dim(own.padEnd(16))} ${list.length}  ${C.dim(`${names}${more}`)}`);
+    }
+    console.log(C.dim('  по REPOSITORIES-USED форк — изучение, а не принятие профиля'));
+  }
+
+  for (const f of scan.findings) {
+    const tag = f.level === 'error' ? C.red('ERR') : f.level === 'warn' ? C.yellow('WARN') : C.dim('INFO');
+    console.log(`\n  ${tag} ${f.text}`);
+  }
+
+  const outPath = path.join(DIRS.catalog, 'org.json');
+  fs.writeFileSync(
+    outPath,
+    JSON.stringify(
+      {
+        schema: 'labs.org-scan/1',
+        scannedAt: new Date().toISOString(),
+        owner,
+        total: scan.total,
+        own: scan.own,
+        forks: scan.forks,
+        unregistered: scan.unregistered,
+        families,
+        orphans: scan.orphans,
+      },
+      null,
+      2
+    ) + '\n'
+  );
+  console.log(C.dim(`\n  снимок: catalog/org.json`));
+}
+
 function cmdHealth() {
   const r = runAudit();
   if (!r.online) {
@@ -1361,6 +1461,9 @@ switch (cmd) {
   case 'health':
     cmdHealth();
     break;
+  case 'org':
+    cmdOrg();
+    break;
   case 'sync':
     cmdSync(rest);
     break;
@@ -1369,7 +1472,7 @@ switch (cmd) {
     break;
   default:
     console.log(
-      'Команды: validate | doctor | build [--check] | contrast | audit | plan [--write] | health | sync --remote <snapshot> | run [--apply] | new lab <id> | new pattern <P-0000> <title> | serve'
+      'Команды: validate | doctor | build [--check] | contrast | audit | plan [--write] | health | org | sync --remote <snapshot> | run [--apply] | new lab <id> | new pattern <P-0000> <title> | serve'
     );
     process.exitCode = cmd ? 1 : 0;
 }

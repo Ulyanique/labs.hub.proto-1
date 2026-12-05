@@ -444,3 +444,45 @@ test('ICON-01: оркестратор проверяет эмодзи в чуж�
   assert.match(src, /REPLACE_EMOJI: \{/, 'нет действия для плана');
   assert.match(src, /facts\.icons/, 'нет счётчиков иконок');
 });
+
+// --- гигиена реестра: хаб видит организацию, а не только свои записи --------
+
+test('org: снимок организации согласован по числам', () => {
+  const p = path.join(ROOT, 'catalog', 'org.json');
+  if (!fs.existsSync(p)) return; // снимок требует сети — не обязателен в офлайне
+  const o = JSON.parse(fs.readFileSync(p, 'utf8'));
+
+  assert.equal(o.schema, 'labs.org-scan/1');
+  assert.equal(o.total, o.own.length + o.forks.length, 'все репозитории учтены');
+  assert.equal(o.own.length - o.unregistered.length, 6, 'в реестре шесть лабораторий');
+
+  // Форк без источника неотличим от своего проекта — а это ключевое различие.
+  for (const f of o.forks) {
+    assert.ok(f.fork === true, `${f.name}: помечен форком, но без родителя`);
+    assert.ok(f.parent, `${f.name}: форк без parent — источник неизвестен`);
+  }
+  for (const r of o.own) assert.notEqual(r.fork, true, `${r.name}: собственный репозиторий помечен форком`);
+});
+
+test('org: proto-N распознаются как предки одной линии', () => {
+  const p = path.join(ROOT, 'catalog', 'org.json');
+  if (!fs.existsSync(p)) return;
+  const o = JSON.parse(fs.readFileSync(p, 'utf8'));
+  const parts = o.families.find((f) => f.name === 'parts.lab');
+  assert.ok(parts, 'parts.lab должен быть среди предков');
+  assert.equal(parts.kind, 'family');
+  const protos = parts.protos.map((x) => x.proto);
+  assert.deepEqual(protos, [...protos].sort((a, b) => a - b), 'прототипы должны быть по возрастанию');
+});
+
+test('org: код команды присутствует и в CLI, и в оркестраторе', () => {
+  const hub = fs.readFileSync(path.join(ROOT, 'scripts', 'hub.mjs'), 'utf8');
+  const orch = fs.readFileSync(path.join(ROOT, 'scripts', 'orchestrator.mjs'), 'utf8');
+  assert.match(hub, /case 'org':/, 'команда org не подключена');
+  assert.match(hub, /cmdOrg/, 'нет реализации команды');
+  assert.match(orch, /export function scanOrganization/, 'нет сканирования организации');
+  assert.match(orch, /REPO_UNREGISTERED/, 'нет находки о неучтённых репозиториях');
+  assert.match(orch, /REGISTRY_ORPHAN/, 'нет находки о ссылке на несуществующее');
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+  assert.equal(pkg.scripts.org, 'node scripts/hub.mjs org');
+});

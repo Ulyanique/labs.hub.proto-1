@@ -357,7 +357,7 @@ export function auditLab(lab, { mirrorManifest } = {}) {
  * Собирает приоритизированный план действий из аудита и проверок реестра.
  * Приоритет: P0 — блокирует экосистему, P1 — дрейф, P2 — гигиена.
  */
-export function buildPlan({ audit, validateResult, labs, graph }) {
+export function buildPlan({ audit, validateResult, labs, graph, org = null }) {
   const actions = [];
   const push = (a) => actions.push({ ...a, id: `A-${String(actions.length + 1).padStart(3, '0')}` });
 
@@ -517,6 +517,37 @@ export function buildPlan({ audit, validateResult, labs, graph }) {
     }
   }
 
+  // Полнота реестра. Это не косметика: пока 16 репозиториев вне реестра,
+  // хаб наблюдает за частью системы, а заявляет — про всю.
+  const orgScan = org || null;
+  if (orgScan?.unregistered?.length) {
+    const families = classifyUnregistered(orgScan.unregistered);
+    const preview = families
+      .slice(0, 5)
+      .map((f) => (f.kind === 'family' ? `${f.name} (${f.protos.length})` : f.name))
+      .join(', ');
+    push({
+      priority: 'P1',
+      target: orgScan.owner,
+      code: 'REGISTER_MISSING_REPOS',
+      title: `внести в реестр ${orgScan.unregistered.length} репозиториев или явно исключить`,
+      why: `в организации ${orgScan.total}: собственных ${orgScan.own.length}, форков ${orgScan.forks.length}; реестр знает 6. Вне реестра: ${preview}${families.length > 5 ? '…' : ''}`,
+      kind: 'registry',
+      effort: 'M',
+    });
+  }
+  if (orgScan?.orphans?.length) {
+    push({
+      priority: 'P0',
+      target: orgScan.owner,
+      code: 'FIX_REGISTRY_ORPHAN',
+      title: 'реестр ссылается на несуществующие репозитории',
+      why: orgScan.orphans.join(', '),
+      kind: 'registry',
+      effort: 'S',
+    });
+  }
+
   // Проблемы самого реестра.
   for (const w of validateResult?.warnings || []) {
     if (w.includes('просрочено')) {
@@ -585,6 +616,116 @@ export function buildPlan({ audit, validateResult, labs, graph }) {
 }
 
 /** Сводка состояния экосистемы в одной строке на измерение. */
+
+/**
+ * Гигиена реестра: всё ли, что реально существует в организации, учтено.
+ *
+ * Реестр отвечает на вопрос «что мы знаем». Он молчит о том, чего мы не знаем:
+ * в организации 44 репозитория, а в реестре было 6. Поэтому хаб смотрит
+ * на организацию сам, а не только на список, который ему дали.
+ *
+ * Классификация идёт по фактам, а не по названию:
+ *  - снимок организации (все репозитории с fork/parent/датами/размером);
+ *  - собственные репозитории без форка;
+ *  - форки — это внешние проекты, взятые для изучения, а не лаборатории (REPOSITORIES-USED).
+ */
+export function scanOrganization(owner, knownRepos = [], snapshot = null) {
+  const data = snapshot || ghJson(['api', `users/${owner}/repos?per_page=100&sort=updated`]);
+  // Нужен parent.full_name: форк без источника — это «наш» проект или чужой,
+  // взятый для изучения? Разница определяет, лаборатория это или референс.
+  const result = {
+    owner,
+    total: 0,
+    own: [],
+    forks: [],
+    // Сравниваем коротким именем: в реестре хранится URL, а в API — name.
+    registered: new Set(knownRepos.map((r) => String(r).split('/').pop().toLowerCase())),
+    unregistered: [],
+    orphans: [],
+    findings: [],
+  };
+  if (!data.ok || !Array.isArray(data.data)) {
+    result.findings.push({ level: 'warn', code: 'ORG_UNREACHABLE', text: `не прочитан список репозиториев ${owner}` });
+    return result;
+  }
+
+  for (const r of data.data) {
+    if (!r?.name) continue;
+    const row = {
+      name: r.name,
+      full: r.full_name,
+      fork: !!r.fork,
+      parent: r.parent?.full_name || r.source?.full_name || null,
+      pushedAt: (r.pushed_at || '').slice(0, 10),
+      size: r.size || 0,
+      archived: !!r.archived,
+      description: r.description || '',
+    };
+    result.total += 1;
+    if (row.fork) {
+      // Список репозиториев не отдаёт parent — только точечный запрос.
+      // Без источника форк неотличим от собственного проекта, а это ровно
+      // то различие, ради которого команда org и существует.
+      if (!row.parent) {
+        const one = ghJson(['api', `repos/${row.full}`]);
+        if (one.ok) row.parent = one.data?.parent?.full_name || one.data?.source?.full_name || null;
+      }
+      result.forks.push(row);
+      continue;
+    }
+    result.own.push(row);
+    if (!result.registered.has(r.name.toLowerCase())) result.unregistered.push(row);
+  }
+
+  // Реестр ссылается на репозиторий, которого нет, — это хуже пропуска:
+  // хаб обещает наблюдать за тем, чего не существует.
+  const byName = new Set(data.data.map((r) => r.name.toLowerCase()));
+  for (const repo of knownRepos) {
+    const name = String(repo).split('/').pop().toLowerCase();
+    if (!byName.has(name)) result.orphans.push(repo);
+  }
+
+  if (result.unregistered.length) {
+    result.findings.push({
+      level: 'warn',
+      code: 'REPO_UNREGISTERED',
+      text: `${result.unregistered.length} собственных репозиториев вне реестра: ${result.unregistered
+        .slice(0, 4)
+        .map((r) => r.name)
+        .join(', ')}${result.unregistered.length > 4 ? '…' : ''} — хаб их не видит`,
+    });
+  }
+  if (result.orphans.length) {
+    result.findings.push({
+      level: 'error',
+      code: 'REGISTRY_ORPHAN',
+      text: `реестр ссылается на отсутствующие репозитории: ${result.orphans.join(', ')}`,
+    });
+  }
+  return result;
+}
+
+/**
+ * Похоже ли репозиторий на прототип-предок: тот же корневой сегмент имени,
+ * более ранний proto-N. Это не мусор — это история, но реестр её не описывает.
+ */
+export function classifyUnregistered(unregistered = []) {
+  const families = new Map();
+  for (const r of unregistered) {
+    // parts.lab.proto-1 → parts.lab
+    const m = r.name.match(/^(.+?)\.proto-(\d+)$/i);
+    if (!m) {
+      families.set(r.name, { name: r.name, kind: 'standalone', protos: [] });
+      continue;
+    }
+    const family = m[1];
+    if (!families.has(family)) families.set(family, { name: family, kind: 'family', protos: [] });
+    families.get(family).protos.push({ repo: r.name, proto: Number(m[2]), pushedAt: r.pushedAt, size: r.size });
+  }
+  for (const f of families.values()) f.protos.sort((a, b) => a.proto - b.proto);
+  return [...families.values()];
+}
+
 export function healthSummary({ audit, actions }) {
   const reachable = audit.filter((a) => a.reachable).length;
   const withMirror = audit.filter((a) => a.hasSharedMirror).length;
@@ -636,6 +777,15 @@ export const ACTION_RUNNERS = {
       const list = (a.scope || [a.target]).join(', ');
       return `для ${list}: заменить эмодзи на lucide — размеры 16/20/24, stroke 2, цвет из --lab-*, aria-hidden или aria-label`;
     },
+    apply: null,
+  },
+  REGISTER_MISSING_REPOS: {
+    dry: (a) =>
+      `для ${a.target}: по каждому репозиторию решить — лаборатория, предок (не регистрируется) или форк (референс, REPOSITORIES-USED). Регистрирует владелец: имя семьи не говорит, консолидирована ли лаборатория.`,
+    apply: null,
+  },
+  FIX_REGISTRY_ORPHAN: {
+    dry: (a) => `исправить ссылки реестра: ${a.why}`,
     apply: null,
   },
   MERGE_WORK_BRANCH: {

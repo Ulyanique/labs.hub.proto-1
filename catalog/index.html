@@ -72,7 +72,7 @@
 
   <main class="work">
     <section class="section">
-  <div class="section-head"><span class="label"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="16" y="16" width="6" height="6" rx="1" /> <rect x="2" y="16" width="6" height="6" rx="1" /> <rect x="9" y="2" width="6" height="6" rx="1" /> <path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3" /> <path d="M12 12V8" /></svg>оркестратор</span><span class="spacer"></span><span class="count">план от 2026-12-05 13:42</span></div>
+  <div class="section-head"><span class="label"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="16" y="16" width="6" height="6" rx="1" /> <rect x="2" y="16" width="6" height="6" rx="1" /> <rect x="9" y="2" width="6" height="6" rx="1" /> <path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3" /> <path d="M12 12V8" /></svg>оркестратор</span><span class="spacer"></span><span class="count">план от 2026-12-05 13:51</span></div>
   <div class="body">
     <table class="meters"><tbody><tr><td>доступность</td><td><span class="meter m-100"><i class="ok"></i></span></td><td class="num">6/6</td></tr><tr><td>стандарт</td><td><span class="meter m-17"><i class="warn"></i></span></td><td class="num">1/6</td></tr><tr><td>тесты</td><td><span class="meter m-100"><i class="ok"></i></span></td><td class="num">6/6</td></tr><tr><td>CI</td><td><span class="meter m-67"><i class="warn"></i></span></td><td class="num">4/6</td></tr></tbody></table>
     <table class="spaced">
@@ -98,36 +98,42 @@
 </tr><tr>
   <td><span class="chip warn"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /> <path d="M12 9v4" /> <path d="M12 17h.01" /></svg>P1</span></td>
   <td><code>A-004</code></td>
+  <td>внести в реестр 16 репозиториев или явно исключить</td>
+  <td><span class="hint">в организации 44: собственных 22, форков 22; реестр знает 6. Вне реестра: labs.hub (1), organ.lab (1), fx.lab (1), mat.lab (1), parts.lab (3)…</span></td>
+  <td>Ulyanique</td>
+</tr><tr>
+  <td><span class="chip warn"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /> <path d="M12 9v4" /> <path d="M12 17h.01" /></svg>P1</span></td>
+  <td><code>A-005</code></td>
   <td>убрать Math.random() — заявлен P-0004, но код недетерминирован</td>
   <td><span class="hint">Math.random() — 59 вызовов в 5 файлах при заявленном P-0004: заявка не подтверждается</span></td>
   <td>archon</td>
 </tr><tr>
   <td><span class="chip warn"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /> <path d="M12 9v4" /> <path d="M12 17h.01" /></svg>P1</span></td>
-  <td><code>A-005</code></td>
+  <td><code>A-006</code></td>
   <td>заявлен P-0004 без генератора с сидом</td>
   <td><span class="hint">детерминизм нельзя задекларировать — он либо в коде, либо его нет</span></td>
   <td>archon</td>
 </tr><tr>
   <td><span class="chip warn"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /> <path d="M12 9v4" /> <path d="M12 17h.01" /></svg>P1</span></td>
-  <td><code>A-006</code></td>
+  <td><code>A-007</code></td>
   <td>скопировать standards/ в лаборатории (PR-14)</td>
   <td><span class="hint">стандарт заявляет одинаковую папку во всех репозиториях — сейчас это неправда</span></td>
   <td>5 лабораторий</td>
 </tr><tr>
   <td><span class="chip "><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /> <path d="M12 16v-4" /> <path d="M12 8h.01" /></svg>P2</span></td>
-  <td><code>A-007</code></td>
+  <td><code>A-008</code></td>
   <td>добавить скрипт test — тесты нечем запускать</td>
   <td><span class="hint">нет .github — проверки не автоматизированы</span></td>
   <td>2 лабораторий</td>
 </tr><tr>
   <td><span class="chip "><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /> <path d="M12 16v-4" /> <path d="M12 8h.01" /></svg>P2</span></td>
-  <td><code>A-008</code></td>
+  <td><code>A-009</code></td>
   <td>предложить seeded-генератор (P-0004)</td>
   <td><span class="hint">Math.random() — 2 вызовов в 2 файлах: воспроизводимость недостижима (P-0004 не заявлен)</span></td>
   <td>2 лабораторий</td>
 </tr><tr>
   <td><span class="chip "><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /> <path d="M12 16v-4" /> <path d="M12 8h.01" /></svg>P2</span></td>
-  <td><code>A-009</code></td>
+  <td><code>A-010</code></td>
   <td>заменить эмодзи на иконки lucide (ICON-01)</td>
   <td><span class="hint">2 эмодзи в UI-файлах — иконки заменяются на lucide (ICON-01)</span></td>
   <td>fx</td>

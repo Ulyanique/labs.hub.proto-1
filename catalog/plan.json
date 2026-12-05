@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-05T13:42:54.889Z",
+  "generatedAt": "2026-12-05T13:51:03.930Z",
   "source": "GitHub API",
   "health": {
     "labs": 6,
@@ -22,7 +22,7 @@
     },
     "actions": {
       "P0": 0,
-      "P1": 6,
+      "P1": 7,
       "P2": 3
     }
   },
@@ -97,13 +97,29 @@
     },
     {
       "priority": "P1",
+      "target": "Ulyanique",
+      "code": "REGISTER_MISSING_REPOS",
+      "title": "внести в реестр 16 репозиториев или явно исключить",
+      "why": "в организации 44: собственных 22, форков 22; реестр знает 6. Вне реестра: labs.hub (1), organ.lab (1), fx.lab (1), mat.lab (1), parts.lab (3)…",
+      "kind": "registry",
+      "effort": "M",
+      "id": "A-004",
+      "targets": [
+        "Ulyanique"
+      ],
+      "scope": [
+        "Ulyanique"
+      ]
+    },
+    {
+      "priority": "P1",
       "target": "archon",
       "code": "REMOVE_MATH_RANDOM",
       "title": "убрать Math.random() — заявлен P-0004, но код недетерминирован",
       "why": "Math.random() — 59 вызовов в 5 файлах при заявленном P-0004: заявка не подтверждается",
       "kind": "code",
       "effort": "L",
-      "id": "A-004",
+      "id": "A-005",
       "targets": [
         "archon"
       ],
@@ -119,7 +135,7 @@
       "why": "детерминизм нельзя задекларировать — он либо в коде, либо его нет",
       "kind": "code",
       "effort": "M",
-      "id": "A-005",
+      "id": "A-006",
       "targets": [
         "archon"
       ],
@@ -135,7 +151,7 @@
       "why": "стандарт заявляет одинаковую папку во всех репозиториях — сейчас это неправда",
       "kind": "sync",
       "effort": "M",
-      "id": "A-006",
+      "id": "A-007",
       "targets": [
         "archon",
         "cinematic",
@@ -159,7 +175,7 @@
       "why": "нет .github — проверки не автоматизированы",
       "kind": "code",
       "effort": "M",
-      "id": "A-007",
+      "id": "A-008",
       "targets": [
         "archon",
         "cinematic"
@@ -177,7 +193,7 @@
       "why": "Math.random() — 2 вызовов в 2 файлах: воспроизводимость недостижима (P-0004 не заявлен)",
       "kind": "strategy",
       "effort": "M",
-      "id": "A-008",
+      "id": "A-009",
       "targets": [
         "mat",
         "organ"
@@ -195,7 +211,7 @@
       "why": "2 эмодзи в UI-файлах — иконки заменяются на lucide (ICON-01)",
       "kind": "code",
       "effort": "S",
-      "id": "A-009",
+      "id": "A-010",
       "targets": [
         "fx"
       ],
@@ -356,7 +372,7 @@
         {
           "level": "warn",
           "code": "WORK_NOT_MERGED",
-          "text": "работа на arena/47708829-organ-lab-proto-2 (138 файлов), main — 27: достижения не влиты и не видны потребителям"
+          "text": "работа на arena/47708829-organ-lab-proto-2 (143 файлов), main — 27: достижения не влиты и не видны потребителям"
         },
         {
           "level": "warn",

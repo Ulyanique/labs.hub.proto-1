@@ -21,7 +21,8 @@
     "health": "node scripts/hub.mjs health",
     "run": "node scripts/hub.mjs run",
     "all": "npm run validate && npm run contrast && npm test",
-    "sync": "node scripts/hub.mjs sync"
+    "sync": "node scripts/hub.mjs sync",
+    "org": "node scripts/hub.mjs org"
   },
   "devDependencies": {
     "@fontsource/inter": "^5.3.0",
