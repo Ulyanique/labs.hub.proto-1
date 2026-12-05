@@ -1,0 +1,40 @@
+{
+  "checkedAt": "2026-12-05T13:24:08.205Z",
+  "standard": "LABS",
+  "manifestVersion": "0.5.1",
+  "total": 33,
+  "verified": 28,
+  "drifted": [
+    {
+      "file": "shared/BROWSER-TESTING.md",
+      "manifestSha": "775e7908dd418f13",
+      "actualSha": "502d461cd513ea0f",
+      "note": "файл в Drive новее, чем манифест: содержимое изменялось без пересчёта хэшей"
+    },
+    {
+      "file": "shared/EXCHANGE.md",
+      "manifestSha": "a54fac5e51545627",
+      "actualSha": "4a889bf6ef71a53a",
+      "note": "файл в Drive новее, чем манифест: содержимое изменялось без пересчёта хэшей"
+    },
+    {
+      "file": "shared/IDEAS.md",
+      "manifestSha": "6295371748192817",
+      "actualSha": "3e691cff663704eb",
+      "note": "файл в Drive новее, чем манифест: содержимое изменялось без пересчёта хэшей"
+    },
+    {
+      "file": "shared/PARTICIPANTS.md",
+      "manifestSha": "5cdf27f79311a9b4",
+      "actualSha": "8a59a4dcd5a05e9b",
+      "note": "файл в Drive новее, чем манифест: содержимое изменялось без пересчёта хэшей"
+    },
+    {
+      "file": "shared/PRACTICES.md",
+      "manifestSha": "188f3cdceb714df8",
+      "actualSha": "ec5c47e82895ec9f",
+      "note": "файл в Drive новее, чем манифест: содержимое изменялось без пересчёта хэшей"
+    }
+  ],
+  "interpretation": "Это расхождение данных в самом стандарте, не ошибка копирования. Манифест нужно пересчитать в Drive (tools/build.mjs), иначе проверка целостности всегда будет красной."
+}

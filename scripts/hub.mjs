@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // LABS Hub CLI — validate / doctor / build / check / new / serve
 // Зависимости: js-yaml, ajv, ajv-formats. Node >= 20.
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
@@ -256,12 +257,27 @@ export function validate() {
       manifest = null;
     }
     if (manifest) {
-      const missing = Object.keys(manifest.files || {}).filter((f) => !fs.existsSync(path.join(mirror, f)));
-      const extra = [];
+      const files = Object.keys(manifest.files || {});
+      const missing = files.filter((f) => !fs.existsSync(path.join(mirror, f)));
+      const drifted = [];
+      for (const f of files) {
+        const full = path.join(mirror, f);
+        if (!fs.existsSync(full)) continue;
+        const h = crypto.createHash('sha256').update(fs.readFileSync(full)).digest('hex');
+        if (manifest.files[f] && h !== manifest.files[f]) drifted.push(f);
+      }
       if (missing.length) {
         warnings.push(`standards/: отсутствуют ${missing.length} файлов из manifest.json — копия неполная (см. docs/sync.md)`);
       }
-      info.push(`standards/: стандарт ${manifest.standard} v${manifest.version}, ${Object.keys(manifest.files || {}).length} файлов в манифесте`);
+      if (drifted.length) {
+        warnings.push(
+          `standards/: ${drifted.length} файл(ов) изменены относительно Drive — манифест устарел или копия правилась (${drifted.slice(0, 3).join(', ')}${drifted.length > 3 ? '…' : ''})`
+        );
+      }
+      const verified = files.length - missing.length - drifted.length;
+      info.push(
+        `standards/: стандарт ${manifest.standard} v${manifest.version} · ${verified}/${files.length} файлов совпадают с манифестом побайтово`
+      );
     }
   }
 
@@ -668,6 +684,38 @@ export function renderCatalog(graph, options = {}) {
 </tr>`
         )
         .join('');
+      // --- целостность копии стандарта: 28/33 побайтово, 5 расходятся ---
+      let integrityBlock = '';
+      const integrityPath = path.join(DIRS.catalog, 'standards-integrity.json');
+      if (fs.existsSync(integrityPath)) {
+        try {
+          const integ = readJson(integrityPath);
+          const drift = (integ.drifted || [])
+            .map(
+              (d) => `<tr>
+  <td><code>${esc(d.file)}</code></td>
+  <td><code class="hint">${esc(String(d.manifestSha).slice(0, 8))}</code></td>
+  <td><code class="hint">${esc(String(d.actualSha).slice(0, 8))}</code></td>
+</tr>`
+            )
+            .join('');
+          integrityBlock = `<div class="section-head"><span class="label">целостность стандарта</span><span class="spacer"></span><span class="count">${esc(integ.verified)}/${esc(integ.total)} побайтово</span></div>
+    <div class="body">
+      ${
+        drift
+          ? `<p class="hint">Манифест ${esc(integ.standard)} v${esc(integ.manifestVersion)} описывает другие байты, чем лежат в Drive: файлы правились без пересчёта хэшей. Копия верна — устарел манифест.</p>
+      <table class="spaced">
+        <thead><tr><th>файл</th><th>sha в манифесте</th><th>sha фактически</th></tr></thead>
+        <tbody>${drift}</tbody>
+      </table>`
+          : `<p class="hint">Все файлы стандарта совпадают с манифестом побайтово.</p>`
+      }
+    </div>`;
+        } catch {
+          integrityBlock = '';
+        }
+      }
+
       orchestratorPanel = `<section class="section">
   <div class="section-head"><span class="label">оркестратор</span><span class="spacer"></span><span class="count">план от ${esc((plan.generatedAt || '').slice(0, 16).replace('T', ' '))}</span></div>
   <div class="body">
@@ -677,6 +725,7 @@ export function renderCatalog(graph, options = {}) {
       <tbody>${actionRows}</tbody>
     </table>
   </div>
+  ${integrityBlock}
 </section>`;
     } catch {
       orchestratorPanel = '';

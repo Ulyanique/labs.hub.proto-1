@@ -221,10 +221,16 @@ export function auditLab(lab, { mirrorManifest } = {}) {
 
   if (facts.det) {
     if (facts.det.mathRandomCalls > 0) {
+      // Уровень зависит от того, заявлен ли P-0004. Стандарт LABS 0.5.1 Math.random
+      // не запрещает — это требование нашего паттерна, поэтому:
+      // заявлен детерминизм → обвинение ложное (error); не заявлен → совет (info).
+      const claimsDeterminism = (lab.usesPatterns || []).includes('P-0004');
       facts.findings.push({
-        level: 'error',
-        code: 'NONDETERMINISTIC_CODE',
-        text: `Math.random() — ${facts.det.mathRandomCalls} вызовов в ${facts.det.mathRandomFiles} файлах: прямое нарушение P-0004`,
+        level: claimsDeterminism ? 'error' : 'info',
+        code: claimsDeterminism ? 'NONDETERMINISTIC_CODE' : 'MATH_RANDOM_ADVISORY',
+        text: claimsDeterminism
+          ? `Math.random() — ${facts.det.mathRandomCalls} вызовов в ${facts.det.mathRandomFiles} файлах при заявленном P-0004: заявка не подтверждается`
+          : `Math.random() — ${facts.det.mathRandomCalls} вызовов в ${facts.det.mathRandomFiles} файлах: воспроизводимость недостижима (P-0004 не заявлен)`,
       });
     }
     if (facts.det.mulberry32 > 0) {
@@ -368,10 +374,21 @@ export function buildPlan({ audit, validateResult, labs, graph }) {
           priority: 'P1',
           target: f.id,
           code: 'REMOVE_MATH_RANDOM',
-          title: 'убрать Math.random(), перейти на общий генератор',
+          title: 'убрать Math.random() — заявлен P-0004, но код недетерминирован',
           why: finding.text,
           kind: 'code',
           effort: 'L',
+        });
+      }
+      if (finding.code === 'MATH_RANDOM_ADVISORY') {
+        push({
+          priority: 'P2',
+          target: f.id,
+          code: 'OFFER_RNG',
+          title: 'предложить seeded-генератор (P-0004)',
+          why: finding.text,
+          kind: 'strategy',
+          effort: 'M',
         });
       }
       if (finding.code === 'NO_CI' || finding.code === 'NO_TESTS' || finding.code === 'NO_TEST_SCRIPT') {
@@ -499,6 +516,13 @@ export const ACTION_RUNNERS = {
     dry: (a) => {
       const list = (a.scope || [a.target]).join(', ');
       return `для ${list}: подключить standards/tokens/tokens.css, заменить разовые цвета на --lab-*, проверить npm run contrast`;
+    },
+    apply: null,
+  },
+  OFFER_RNG: {
+    dry: (a) => {
+      const list = (a.scope || [a.target]).join(', ');
+      return `для ${list}: предложить labs-rng и сид в адресе; заявку P-0004 не форсировать — это выбор владельца`;
     },
     apply: null,
   },

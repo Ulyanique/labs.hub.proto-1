@@ -208,3 +208,22 @@ test('панель оркестратора попадает в каталог �
   assert.ok(plan.actions.length > 0, 'план пуст');
   for (const a of plan.actions) assert.ok(a.why, `${a.id}: действие без обоснования`);
 });
+
+test('панель целостности стандарта показывает расхождения с манифестом', () => {
+  const integPath = path.join(ROOT, 'catalog', 'standards-integrity.json');
+  if (!fs.existsSync(integPath)) return; // панель необязательна до первой сверки
+  const integ = JSON.parse(fs.readFileSync(integPath, 'utf8'));
+
+  assert.equal(integ.total, 33, 'манифест LABS v0.5.1 описывает 33 файла');
+  assert.equal(integ.verified + integ.drifted.length, integ.total, 'все файлы учтены');
+
+  // Каждое расхождение должно иметь оба хэша, иначе панель бесполезна.
+  for (const d of integ.drifted) {
+    assert.ok(d.file && d.manifestSha && d.actualSha, `у ${d.file} нет пары хэшей`);
+    assert.notEqual(d.manifestSha, d.actualSha);
+  }
+
+  const html = fs.readFileSync(path.join(ROOT, 'catalog', 'index.html'), 'utf8');
+  assert.match(html, /целостность стандарта/, 'панель должна быть в каталоге');
+  assert.ok(html.includes(`${integ.verified}/${integ.total}`), 'счётчик совпадений должен быть виден');
+});
