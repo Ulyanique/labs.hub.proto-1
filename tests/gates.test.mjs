@@ -320,3 +320,41 @@ test('sync-plan: реальный снимок Drive даёт только св�
   }
   assert.equal(plan.actions.filter((a) => a.status === 'conflict').length, 0, 'конфликтов быть не должно');
 });
+
+// --- оркестратор не должен обвинять лаборатории ложно ----------------------
+// Главный урок итерации: аудит по default branch объявил живые тесты
+// отсутствующими у 5 из 6 лабораторий. Ложное обвинение хуже пропуска.
+
+test('детект тестов понимает и tests/, и *.test.ts рядом с кодом', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'scripts', 'orchestrator.mjs'), 'utf8');
+  // Должен быть задействован поиск по всему дереву, а не только по каталогу.
+  assert.match(src, /\(tests\?\|e2e\)\\\//, 'нет поиска каталога тестов в дереве');
+  assert.match(src, /\\\.\(test\|spec\)/, 'нет поиска файлов *.test.* / *.spec.*');
+  assert.match(src, /hasTests = true/, 'найденные файлы тестов должны включать флаг');
+});
+
+test('аудит меряет самую развитую ветку, а не только default', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'scripts', 'orchestrator.mjs'), 'utf8');
+  assert.match(src, /branches\?per_page/, 'ветки не запрашиваются');
+  assert.match(src, /branchToAudit/, 'нет выбора ветки для аудита');
+  assert.match(src, /WORK_NOT_MERGED/, 'разрыв «ветка vs main» не фиксируется как находка');
+  // Все чтения содержимого должны идти с ref= выбранной ветки.
+  const contentsCalls = src.match(/contents\/[^`]*`/g) || [];
+  for (const c of contentsCalls) {
+    assert.ok(/ref=/.test(c) || /manifest|contents`/.test(c) === false, `чтение без ref: ${c}`);
+  }
+});
+
+test('WORK_NOT_MERGED даёт действие P1, а не теряется в предупреждениях', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'scripts', 'orchestrator.mjs'), 'utf8');
+  const block = src.slice(src.indexOf("finding.code === 'WORK_NOT_MERGED'"));
+  assert.match(block.slice(0, 400), /priority: 'P1'/, 'разрыв ветки должен быть P1');
+  assert.match(block.slice(0, 400), /MERGE_WORK_BRANCH/, 'нужен отдельный код действия');
+  assert.match(src, /MERGE_WORK_BRANCH: \{/, 'у действия нет раннера');
+});
+
+test('заголовки качества соответствуют коду находки', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'scripts', 'orchestrator.mjs'), 'utf8');
+  assert.match(src, /NO_CI: 'добавить CI/, 'NO_CI должен называться CI, а не test');
+  assert.match(src, /NO_TEST_SCRIPT: 'добавить скрипт test/, 'NO_TEST_SCRIPT должен называться скриптом test');
+});

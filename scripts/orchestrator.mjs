@@ -63,6 +63,13 @@ export function parseRepoUrl(url = '') {
  * Аудит одной лаборатории по фактам из GitHub.
  * Ничего не меняет: только читает.
  */
+/** Число blob'ов в дереве ветки; null, если ветку не удалось прочитать. */
+function treeFileCount(ref, branch) {
+  const t = ghJson(['api', `repos/${ref.owner}/${ref.repo}/git/trees/${branch}?recursive=1`]);
+  if (!t.ok || !Array.isArray(t.data?.tree)) return null;
+  return t.data.tree.filter((n) => n.type === 'blob').length;
+}
+
 export function auditLab(lab, { mirrorManifest } = {}) {
   const ref = parseRepoUrl(lab.repo);
   const facts = {
@@ -96,24 +103,68 @@ export function auditLab(lab, { mirrorManifest } = {}) {
     return facts;
   }
   facts.reachable = true;
-  facts.defaultBranch = meta.data.default_branch;
   facts.license = meta.data.license?.spdx_id ?? null;
   facts.lastCommit = meta.data.pushed_at;
 
-  const root = ghJson(['api', `repos/${ref.owner}/${ref.repo}/contents`]);
+  // --- на какой ветке вообще живёт работа -------------------------------
+  // Лаборатории (как и хаб) работают на `arena/*`, а `main` нередко остаётся
+  // заглушкой «Init». Аудит только по default branch объявляет живые тесты
+  // отсутствующими — это ложное обвинение, худший вид дрейфа. Поэтому
+  // сравниваем деревья и меряем самую развитую ветку, отдельно отмечая разрыв.
+  facts.defaultBranch = meta.data.default_branch;
+  let branchToAudit = facts.defaultBranch;
+  const branches = ghJson(['api', `repos/${ref.owner}/${ref.repo}/branches?per_page=100`]);
+  if (branches.ok && Array.isArray(branches.data)) {
+    const list = branches.data.filter((b) => b && b.name);
+    const base = list.find((b) => b.name === facts.defaultBranch);
+    const baseCount = base ? (treeFileCount(ref, base.name) ?? 0) : 0;
+
+    // Самой развитой считаем ветку с наибольшим числом файлов в дереве;
+    // при равенстве приоритет у уже выбранной, чтобы результат был стабилен.
+    let best = { name: facts.defaultBranch, count: baseCount };
+    for (const b of list) {
+      if (b.name === facts.defaultBranch) continue;
+      const c = treeFileCount(ref, b.name);
+      if (c !== null && c > best.count) best = { name: b.name, count: c };
+    }
+
+    facts.branches = list.map((b) => b.name);
+    facts.branchFileCounts = { [facts.defaultBranch]: baseCount };
+    if (best.name !== facts.defaultBranch) {
+      facts.auditedBranch = best.name;
+      facts.branchFileCounts[best.name] = best.count;
+      branchToAudit = best.name;
+      const gap = best.count - baseCount;
+      // Разрыв — это состояние экосистемы, а не ошибка кода. Уровень warn:
+      // ветка не влита, значит достижения лаборатории невидимы снаружи.
+      if (gap > 0) {
+        facts.findings.push({
+          level: 'warn',
+          code: 'WORK_NOT_MERGED',
+          text: `работа на ${best.name} (${best.count} файлов), ${facts.defaultBranch} — ${baseCount}: достижения не влиты и не видны потребителям`,
+        });
+      }
+    }
+  }
+
+  const root = ghJson(['api', `repos/${ref.owner}/${ref.repo}/contents?ref=${branchToAudit}`]);
   if (root.ok && Array.isArray(root.data)) {
     const names = new Set(root.data.map((x) => x.name));
     const dirs = new Set(root.data.filter((x) => x.type === 'dir').map((x) => x.name));
     facts.hasSharedMirror = dirs.has('shared') || dirs.has('standards');
     facts.hasLabManifest = names.has('lab.yaml') || names.has('lab.json');
     facts.hasCi = dirs.has('.github');
-    facts.hasTests = dirs.has('tests') || dirs.has('test') || dirs.has('e2e');
+    // Тесты лежат по-разному: папкой (tests/), рядом с кодом (src/**/*.test.ts)
+    // или вовсе отсутствуют. Проверять только наличие каталога — значит
+    // объявить archon «без тестов», хотя у него 30+ файлов *.test.ts.
+    facts.hasTestDir = dirs.has('tests') || dirs.has('test') || dirs.has('e2e');
+    facts.hasTests = facts.hasTestDir;
 
     // Дословная копия стандарта: ищем в shared/ и standards/ файлы из манифеста.
     if (facts.hasSharedMirror && mirrorManifest?.files) {
       const probe = ['shared/manifest.json', 'standards/manifest.json'];
       for (const path of probe) {
-        const m = ghJson(['api', `repos/${ref.owner}/${ref.repo}/contents/${path}`]);
+        const m = ghJson(['api', `repos/${ref.owner}/${ref.repo}/contents/${path}?ref=${branchToAudit}`]);
         if (m.ok) {
           try {
             const content = JSON.parse(Buffer.from(m.data.content, 'base64').toString('utf8'));
@@ -128,7 +179,7 @@ export function auditLab(lab, { mirrorManifest } = {}) {
     }
   }
 
-  const pkg = ghJson(['api', `repos/${ref.owner}/${ref.repo}/contents/package.json`]);
+  const pkg = ghJson(['api', `repos/${ref.owner}/${ref.repo}/contents/package.json?ref=${branchToAudit}`]);
   if (pkg.ok) {
     try {
       const p = JSON.parse(Buffer.from(pkg.data.content, 'base64').toString('utf8'));
@@ -151,17 +202,19 @@ export function auditLab(lab, { mirrorManifest } = {}) {
   // --- глубокий аудит кода: заявленный паттерн против факта (P-0004) ---
   // Ищем текстом по дереву: Math.random — запрещён, детерминированный генератор — обязателен.
   if (!facts.codeAudit) {
-    const tree = ghJson(['api', `repos/${ref.owner}/${ref.repo}/git/trees/${facts.defaultBranch}?recursive=1`]);
+    const tree = ghJson(['api', `repos/${ref.owner}/${ref.repo}/git/trees/${branchToAudit}?recursive=1`]);
     if (tree.ok && Array.isArray(tree.data.tree)) {
-      const code = tree.data.tree.filter(
-        (n) => n.type === 'blob' && /\.(ts|tsx|js|jsx|mjs)$/.test(n.path) && !n.path.includes('node_modules')
-      );
+      const allBlobs = tree.data.tree.filter((n) => n.type === 'blob');
+      const specCount = allBlobs.filter((n) => /(^|\/)(tests?|e2e)\/|\.(test|spec)\.[a-z]+$/.test(n.path)).length;
+      facts.testFiles = specCount;
+      if (specCount > 0) facts.hasTests = true;
+      const code = allBlobs.filter((n) => /\.(ts|tsx|js|jsx|mjs)$/.test(n.path) && !n.path.includes('node_modules'));
       facts.codeFiles = code.length;
       facts.det = { mulberry32: 0, mathRandomFiles: 0, mathRandomCalls: 0 };
       facts.ui = { uiFiles: 0, labTokenFiles: 0, hardcodedHex: 0, scanned: 0 };
       // Ограничиваем число запросов: смотрим до 40 файлов, приоритет — исходники.
       for (const f of code.slice(0, 40)) {
-        const blob = ghJson(['api', `repos/${ref.owner}/${ref.repo}/contents/${f.path}`]);
+        const blob = ghJson(['api', `repos/${ref.owner}/${ref.repo}/contents/${f.path}?ref=${branchToAudit}`]);
         if (!blob.ok) continue;
         let text = '';
         try {
@@ -202,7 +255,12 @@ export function auditLab(lab, { mirrorManifest } = {}) {
     });
   }
   if (!facts.hasTests) {
-    facts.findings.push({ level: 'warn', code: 'NO_TESTS', text: 'нет каталога тестов' });
+    // Каталог без скрипта — тоже проблема, но другая: тесты не запускаются.
+    facts.findings.push({
+      level: 'warn',
+      code: 'NO_TESTS',
+      text: facts.scripts?.includes('test') ? 'скрипт test есть, но файлов тестов не найдено' : 'тестов нет: ни каталога, ни *.test.*',
+    });
   }
   if (!facts.scripts.includes('test')) {
     facts.findings.push({ level: 'warn', code: 'NO_TEST_SCRIPT', text: 'в package.json нет скрипта test' });
@@ -391,12 +449,30 @@ export function buildPlan({ audit, validateResult, labs, graph }) {
           effort: 'M',
         });
       }
+      if (finding.code === 'WORK_NOT_MERGED') {
+        // Не «ещё одно улучшение», а причина, по которой аудит вообще врал:
+        // вся работа лаборатории лежит в ветке и не видна никому снаружи.
+        push({
+          priority: 'P1',
+          target: lab.id,
+          code: 'MERGE_WORK_BRANCH',
+          title: 'вливать рабочую ветку в main',
+          why: finding.text,
+          kind: 'process',
+          effort: 'S',
+        });
+      }
       if (finding.code === 'NO_CI' || finding.code === 'NO_TESTS' || finding.code === 'NO_TEST_SCRIPT') {
+        const titles = {
+          NO_CI: 'добавить CI: проверки не запускаются автоматически',
+          NO_TESTS: 'добавить тесты',
+          NO_TEST_SCRIPT: 'добавить скрипт test — тесты нечем запускать',
+        };
         push({
           priority: 'P2',
           target: lab.id,
           code: 'ADD_QUALITY_GATE',
-          title: `включить проверки качества (${finding.code})`,
+          title: titles[finding.code] || `включить проверки качества (${finding.code})`,
           why: finding.text,
           kind: 'code',
           effort: 'M',
@@ -516,6 +592,13 @@ export const ACTION_RUNNERS = {
     dry: (a) => {
       const list = (a.scope || [a.target]).join(', ');
       return `для ${list}: подключить standards/tokens/tokens.css, заменить разовые цвета на --lab-*, проверить npm run contrast`;
+    },
+    apply: null,
+  },
+  MERGE_WORK_BRANCH: {
+    dry: (a) => {
+      const list = (a.scope || [a.target]).join(', ');
+      return `для ${list}: влить arena-ветку в main после зелёных проверок; в чужом репозитории — только с подтверждения владельца (H-7)`;
     },
     apply: null,
   },

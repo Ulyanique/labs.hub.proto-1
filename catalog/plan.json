@@ -1,27 +1,28 @@
 {
-  "generatedAt": "2026-12-05T13:21:02.921Z",
+  "generatedAt": "2026-12-05T13:36:17.581Z",
   "source": "GitHub API",
   "health": {
     "labs": 6,
     "reachable": 6,
-    "withStandardsMirror": 0,
-    "withTests": 1,
-    "withCi": 0,
+    "withStandardsMirror": 1,
+    "withTests": 6,
+    "withCi": 4,
     "findingsByCode": {
-      "NO_STANDARDS_MIRROR": 6,
-      "NO_TESTS": 5,
-      "NO_TEST_SCRIPT": 6,
-      "NO_CI": 6,
-      "NONDETERMINISTIC_CODE": 4,
+      "WORK_NOT_MERGED": 5,
+      "NO_STANDARDS_MIRROR": 5,
+      "NO_TEST_SCRIPT": 2,
+      "NO_CI": 2,
+      "NONDETERMINISTIC_CODE": 1,
       "NO_LAB_TOKENS": 6,
-      "HARDCODED_COLORS": 3,
-      "RNG_PRESENT": 2,
+      "HARDCODED_COLORS": 2,
+      "RNG_PRESENT": 3,
+      "MATH_RANDOM_ADVISORY": 2,
       "AGENT_CLAIM_UNBACKED": 2
     },
     "actions": {
       "P0": 0,
-      "P1": 5,
-      "P2": 1
+      "P1": 6,
+      "P2": 2
     }
   },
   "actions": [
@@ -53,52 +54,54 @@
     },
     {
       "priority": "P1",
+      "target": "5 лабораторий",
+      "code": "MERGE_WORK_BRANCH",
+      "title": "вливать рабочую ветку в main",
+      "why": "работа на arena/c441a49d-archon-game-proto-3 (185 файлов), main — 115: достижения не влиты и не видны потребителям",
+      "kind": "process",
+      "effort": "S",
+      "id": "A-002",
+      "targets": [
+        "archon",
+        "fx",
+        "mat",
+        "organ",
+        "parts"
+      ],
+      "scope": [
+        "archon",
+        "fx",
+        "mat",
+        "organ",
+        "parts"
+      ]
+    },
+    {
+      "priority": "P1",
       "target": "2 лабораторий",
       "code": "PATTERN_NO_CODE",
       "title": "дать P-0004 код или понизить статус",
       "why": "принятый паттерн без реализации — обещание, которое нельзя проверить",
       "kind": "pattern",
       "effort": "M",
-      "id": "A-002",
-      "targets": [
-        "P-0004",
-        "P-0005"
-      ],
-      "scope": [
-        "P-0004",
-        "P-0005"
-      ]
-    },
-    {
-      "priority": "P1",
-      "target": "4 лабораторий",
-      "code": "REMOVE_MATH_RANDOM",
-      "title": "убрать Math.random(), перейти на общий генератор",
-      "why": "Math.random() — 80 вызовов в 9 файлах: прямое нарушение P-0004",
-      "kind": "code",
-      "effort": "L",
       "id": "A-003",
       "targets": [
-        "archon",
-        "fx",
-        "mat",
-        "organ"
+        "P-0004",
+        "P-0005"
       ],
       "scope": [
-        "archon",
-        "fx",
-        "mat",
-        "organ"
+        "P-0004",
+        "P-0005"
       ]
     },
     {
       "priority": "P1",
       "target": "archon",
-      "code": "RNG_UNBACKED",
-      "title": "заявлен P-0004 без генератора с сидом",
-      "why": "детерминизм нельзя задекларировать — он либо в коде, либо его нет",
+      "code": "REMOVE_MATH_RANDOM",
+      "title": "убрать Math.random() — заявлен P-0004, но код недетерминирован",
+      "why": "Math.random() — 59 вызовов в 5 файлах при заявленном P-0004: заявка не подтверждается",
       "kind": "code",
-      "effort": "M",
+      "effort": "L",
       "id": "A-004",
       "targets": [
         "archon"
@@ -109,37 +112,27 @@
     },
     {
       "priority": "P1",
-      "target": "6 лабораторий",
+      "target": "archon",
+      "code": "RNG_UNBACKED",
+      "title": "заявлен P-0004 без генератора с сидом",
+      "why": "детерминизм нельзя задекларировать — он либо в коде, либо его нет",
+      "kind": "code",
+      "effort": "M",
+      "id": "A-005",
+      "targets": [
+        "archon"
+      ],
+      "scope": [
+        "archon"
+      ]
+    },
+    {
+      "priority": "P1",
+      "target": "5 лабораторий",
       "code": "SYNC_STANDARDS",
       "title": "скопировать standards/ в лаборатории (PR-14)",
       "why": "стандарт заявляет одинаковую папку во всех репозиториях — сейчас это неправда",
       "kind": "sync",
-      "effort": "M",
-      "id": "A-005",
-      "targets": [
-        "archon",
-        "cinematic",
-        "fx",
-        "mat",
-        "organ",
-        "parts"
-      ],
-      "scope": [
-        "archon",
-        "cinematic",
-        "fx",
-        "mat",
-        "organ",
-        "parts"
-      ]
-    },
-    {
-      "priority": "P2",
-      "target": "6 лабораторий",
-      "code": "ADD_QUALITY_GATE",
-      "title": "включить проверки качества (NO_TESTS)",
-      "why": "нет .github — проверки не автоматизированы",
-      "kind": "code",
       "effort": "M",
       "id": "A-006",
       "targets": [
@@ -147,16 +140,50 @@
         "cinematic",
         "fx",
         "mat",
-        "organ",
-        "parts"
+        "organ"
       ],
       "scope": [
         "archon",
         "cinematic",
         "fx",
         "mat",
-        "organ",
-        "parts"
+        "organ"
+      ]
+    },
+    {
+      "priority": "P2",
+      "target": "2 лабораторий",
+      "code": "ADD_QUALITY_GATE",
+      "title": "добавить скрипт test — тесты нечем запускать",
+      "why": "нет .github — проверки не автоматизированы",
+      "kind": "code",
+      "effort": "M",
+      "id": "A-007",
+      "targets": [
+        "archon",
+        "cinematic"
+      ],
+      "scope": [
+        "archon",
+        "cinematic"
+      ]
+    },
+    {
+      "priority": "P2",
+      "target": "2 лабораторий",
+      "code": "OFFER_RNG",
+      "title": "предложить seeded-генератор (P-0004)",
+      "why": "Math.random() — 2 вызовов в 2 файлах: воспроизводимость недостижима (P-0004 не заявлен)",
+      "kind": "strategy",
+      "effort": "M",
+      "id": "A-008",
+      "targets": [
+        "mat",
+        "organ"
+      ],
+      "scope": [
+        "mat",
+        "organ"
       ]
     }
   ],
@@ -168,13 +195,13 @@
       "findings": [
         {
           "level": "warn",
-          "code": "NO_STANDARDS_MIRROR",
-          "text": "нет дословной копии стандарта (shared/ или standards/) — PR-14 не выполнен"
+          "code": "WORK_NOT_MERGED",
+          "text": "работа на arena/c441a49d-archon-game-proto-3 (185 файлов), main — 115: достижения не влиты и не видны потребителям"
         },
         {
           "level": "warn",
-          "code": "NO_TESTS",
-          "text": "нет каталога тестов"
+          "code": "NO_STANDARDS_MIRROR",
+          "text": "нет дословной копии стандарта (shared/ или standards/) — PR-14 не выполнен"
         },
         {
           "level": "warn",
@@ -189,7 +216,7 @@
         {
           "level": "error",
           "code": "NONDETERMINISTIC_CODE",
-          "text": "Math.random() — 80 вызовов в 9 файлах: прямое нарушение P-0004"
+          "text": "Math.random() — 59 вызовов в 5 файлах при заявленном P-0004: заявка не подтверждается"
         },
         {
           "level": "warn",
@@ -237,38 +264,23 @@
       "findings": [
         {
           "level": "warn",
+          "code": "WORK_NOT_MERGED",
+          "text": "работа на arena/03312514-fx-lab-proto-2 (60 файлов), main — 36: достижения не влиты и не видны потребителям"
+        },
+        {
+          "level": "warn",
           "code": "NO_STANDARDS_MIRROR",
           "text": "нет дословной копии стандарта (shared/ или standards/) — PR-14 не выполнен"
         },
         {
-          "level": "warn",
-          "code": "NO_TESTS",
-          "text": "нет каталога тестов"
-        },
-        {
-          "level": "warn",
-          "code": "NO_TEST_SCRIPT",
-          "text": "в package.json нет скрипта test"
-        },
-        {
-          "level": "warn",
-          "code": "NO_CI",
-          "text": "нет .github — проверки не автоматизированы"
-        },
-        {
-          "level": "error",
-          "code": "NONDETERMINISTIC_CODE",
-          "text": "Math.random() — 2 вызовов в 2 файлах: прямое нарушение P-0004"
-        },
-        {
           "level": "info",
           "code": "RNG_PRESENT",
-          "text": "детерминированный генератор найден в 2 файл(ах)"
+          "text": "детерминированный генератор найден в 1 файл(ах)"
         },
         {
           "level": "warn",
           "code": "NO_LAB_TOKENS",
-          "text": "UI есть (8 файл(ов)), но токены LABS не используются — единый язык нарушен (UI-01)"
+          "text": "UI есть (7 файл(ов)), но токены LABS не используются — единый язык нарушен (UI-01)"
         },
         {
           "level": "warn",
@@ -284,38 +296,28 @@
       "findings": [
         {
           "level": "warn",
+          "code": "WORK_NOT_MERGED",
+          "text": "работа на arena/0a4cc008-mat-lab-proto-2 (381 файлов), main — 36: достижения не влиты и не видны потребителям"
+        },
+        {
+          "level": "warn",
           "code": "NO_STANDARDS_MIRROR",
           "text": "нет дословной копии стандарта (shared/ или standards/) — PR-14 не выполнен"
         },
         {
-          "level": "warn",
-          "code": "NO_TESTS",
-          "text": "нет каталога тестов"
-        },
-        {
-          "level": "warn",
-          "code": "NO_TEST_SCRIPT",
-          "text": "в package.json нет скрипта test"
-        },
-        {
-          "level": "warn",
-          "code": "NO_CI",
-          "text": "нет .github — проверки не автоматизированы"
-        },
-        {
-          "level": "error",
-          "code": "NONDETERMINISTIC_CODE",
-          "text": "Math.random() — 4 вызовов в 3 файлах: прямое нарушение P-0004"
+          "level": "info",
+          "code": "MATH_RANDOM_ADVISORY",
+          "text": "Math.random() — 2 вызовов в 2 файлах: воспроизводимость недостижима (P-0004 не заявлен)"
         },
         {
           "level": "info",
           "code": "RNG_PRESENT",
-          "text": "детерминированный генератор найден в 1 файл(ах)"
+          "text": "детерминированный генератор найден в 2 файл(ах)"
         },
         {
           "level": "warn",
           "code": "NO_LAB_TOKENS",
-          "text": "UI есть (6 файл(ов)), но токены LABS не используются — единый язык нарушен (UI-01)"
+          "text": "UI есть (4 файл(ов)), но токены LABS не используются — единый язык нарушен (UI-01)"
         },
         {
           "level": "warn",
@@ -331,38 +333,28 @@
       "findings": [
         {
           "level": "warn",
+          "code": "WORK_NOT_MERGED",
+          "text": "работа на arena/47708829-organ-lab-proto-2 (134 файлов), main — 27: достижения не влиты и не видны потребителям"
+        },
+        {
+          "level": "warn",
           "code": "NO_STANDARDS_MIRROR",
           "text": "нет дословной копии стандарта (shared/ или standards/) — PR-14 не выполнен"
         },
         {
-          "level": "warn",
-          "code": "NO_TESTS",
-          "text": "нет каталога тестов"
+          "level": "info",
+          "code": "MATH_RANDOM_ADVISORY",
+          "text": "Math.random() — 1 вызовов в 1 файлах: воспроизводимость недостижима (P-0004 не заявлен)"
         },
         {
-          "level": "warn",
-          "code": "NO_TEST_SCRIPT",
-          "text": "в package.json нет скрипта test"
-        },
-        {
-          "level": "warn",
-          "code": "NO_CI",
-          "text": "нет .github — проверки не автоматизированы"
-        },
-        {
-          "level": "error",
-          "code": "NONDETERMINISTIC_CODE",
-          "text": "Math.random() — 14 вызовов в 5 файлах: прямое нарушение P-0004"
+          "level": "info",
+          "code": "RNG_PRESENT",
+          "text": "детерминированный генератор найден в 1 файл(ах)"
         },
         {
           "level": "warn",
           "code": "NO_LAB_TOKENS",
-          "text": "UI есть (5 файл(ов)), но токены LABS не используются — единый язык нарушен (UI-01)"
-        },
-        {
-          "level": "warn",
-          "code": "HARDCODED_COLORS",
-          "text": "разовые цвета в 4 UI-файлах — нарушение UI-01"
+          "text": "UI есть (1 файл(ов)), но токены LABS не используются — единый язык нарушен (UI-01)"
         }
       ]
     },
@@ -373,28 +365,13 @@
       "findings": [
         {
           "level": "warn",
-          "code": "NO_STANDARDS_MIRROR",
-          "text": "нет дословной копии стандарта (shared/ или standards/) — PR-14 не выполнен"
-        },
-        {
-          "level": "warn",
-          "code": "NO_TESTS",
-          "text": "нет каталога тестов"
-        },
-        {
-          "level": "warn",
-          "code": "NO_TEST_SCRIPT",
-          "text": "в package.json нет скрипта test"
-        },
-        {
-          "level": "warn",
-          "code": "NO_CI",
-          "text": "нет .github — проверки не автоматизированы"
+          "code": "WORK_NOT_MERGED",
+          "text": "работа на arena/7dce8045-parts-lab-proto-4 (263 файлов), main — 70: достижения не влиты и не видны потребителям"
         },
         {
           "level": "warn",
           "code": "NO_LAB_TOKENS",
-          "text": "UI есть (4 файл(ов)), но токены LABS не используются — единый язык нарушен (UI-01)"
+          "text": "UI есть (1 файл(ов)), но токены LABS не используются — единый язык нарушен (UI-01)"
         },
         {
           "level": "warn",
