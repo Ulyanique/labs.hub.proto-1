@@ -630,3 +630,18 @@ test('reuse: каталог показывает переиспользован�
   assert.match(html, /переиспользование пакетов/, 'метрики нет в панели');
   assert.match(html, /0\/\d+/, 'нет честного нуля');
 });
+
+test('libraries: ответ зафиксирован и опирается на критерий LABS', () => {
+  const doc = fs.readFileSync(path.join(ROOT, 'docs', 'libraries.md'), 'utf8');
+  // Ответ обязан ссылаться на собственный критерий стандарта, а не на вкус.
+  assert.match(doc, /≥2 проектами|≥2 проекта/, 'нет критерия двух потребителей');
+  assert.match(doc, /LABS-015/, 'нет ссылки на запись IDEAS');
+  assert.match(doc, /открытое решение/, 'не назван разрыв версионирования копий');
+  // Ответ не должен быть ни «да, всё», ни «нет, ничего».
+  assert.match(doc, /но не «для всего»|не «для всего»/, 'нет границы применимости');
+});
+
+test('libraries: пакет без версии помечается', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'scripts', 'orchestrator.mjs'), 'utf8');
+  assert.match(src, /PACKAGE_UNVERSIONED/, 'нет проверки версии копии');
+});

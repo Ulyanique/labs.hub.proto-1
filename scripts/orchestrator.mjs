@@ -414,6 +414,20 @@ export function auditLab(lab, { mirrorManifest } = {}) {
     });
   }
 
+  // Пакет без версии нельзя ни улучшать, ни сверять: копии разойдутся незаметно.
+  // FOUNDATION.md называет версионирование копий открытым решением — а без него
+  // «постоянно улучшать» означает «постоянно ломать чужое».
+  if (facts.packages.installed.length) {
+    const unversioned = facts.packages.installed.filter((p) => !facts.packageVersions?.[p]);
+    if (unversioned.length) {
+      facts.findings.push({
+        level: 'info',
+        code: 'PACKAGE_UNVERSIONED',
+        text: `пакеты подключены без явной версии: ${unversioned.join(', ')} — копию нельзя сверить с оригиналом`,
+      });
+    }
+  }
+
   // Состав: отложенная лаборатория не обязана соответствовать стандарту.
   // Её дефекты остаются в отчёте как сведения — чтобы не потерять знание,
   // но не считаются провалом экосистемы.
