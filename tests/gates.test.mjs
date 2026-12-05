@@ -209,21 +209,114 @@ test('панель оркестратора попадает в каталог �
   for (const a of plan.actions) assert.ok(a.why, `${a.id}: действие без обоснования`);
 });
 
-test('панель целостности стандарта показывает расхождения с манифестом', () => {
+test('целостность стандарта: копия верна Drive, расхождения — только в манифесте', () => {
   const integPath = path.join(ROOT, 'catalog', 'standards-integrity.json');
-  if (!fs.existsSync(integPath)) return; // панель необязательна до первой сверки
+  assert.ok(fs.existsSync(integPath), 'нет отчёта о целостности standards/');
+
   const integ = JSON.parse(fs.readFileSync(integPath, 'utf8'));
-
+  assert.equal(integ.schema, 'labs.standards-integrity/1');
   assert.equal(integ.total, 33, 'манифест LABS v0.5.1 описывает 33 файла');
-  assert.equal(integ.verified + integ.drifted.length, integ.total, 'все файлы учтены');
+  assert.equal(integ.rows.length, integ.total, 'каждый файл должен иметь строку сверки');
 
-  // Каждое расхождение должно иметь оба хэша, иначе панель бесполезна.
-  for (const d of integ.drifted) {
-    assert.ok(d.file && d.manifestSha && d.actualSha, `у ${d.file} нет пары хэшей`);
-    assert.notEqual(d.manifestSha, d.actualSha);
+  // Главное утверждение: файлы на диске совпадают с Drive. Это то, что хаб обещает.
+  assert.equal(
+    integ.byteIdenticalToDrive,
+    integ.total,
+    `копия не совпадает с Drive: ${integ.total - integ.byteIdenticalToDrive} файлов`
+  );
+
+  // Расхождения с манифестом допустимы, но обязаны быть объяснены и локализованы.
+  const stale = integ.staleManifestFiles;
+  assert.equal(
+    integ.matchingManifest + stale.length,
+    integ.total,
+    'каждый файл либо совпадает с манифестом, либо числится устаревшим'
+  );
+  assert.ok(stale.length <= 5, `неожиданно много устаревших записей: ${stale.length}`);
+
+  for (const f of stale) {
+    const row = integ.rows.find((r) => r.file === f);
+    assert.ok(row, `устаревший файл ${f} без строки сверки`);
+    assert.ok(row.matchesDrive, `${f}: числится устаревшим, но не совпадает с Drive — это уже не манифест`);
+    assert.notEqual(row.manifestSha, row.localSha, `${f}: помечен устаревшим, но хэши равны`);
   }
 
   const html = fs.readFileSync(path.join(ROOT, 'catalog', 'index.html'), 'utf8');
   assert.match(html, /целостность стандарта/, 'панель должна быть в каталоге');
-  assert.ok(html.includes(`${integ.verified}/${integ.total}`), 'счётчик совпадений должен быть виден');
+  assert.ok(html.includes(`${integ.byteIdenticalToDrive}/${integ.total}`), 'счётчик сверки с Drive должен быть виден');
+});
+
+// --- labs.sync-tool/1: второй независимый потребитель контракта -------------
+// Стандарт (shared/SYNC-TOOL.md) просит проверить сценарий у второго
+// потребителя прежде чем выделять общий пакет. Эти тесты фиксируют поведение.
+
+const snapPath = path.join(ROOT, 'out', 'labs', 'drive-snapshot.json');
+const hasSnap = fs.existsSync(snapPath);
+
+test('sync-plan: снимок Drive отвергает traversal и повтор в одной папке', async () => {
+  const { validateSnapshot } = await import('../scripts/sync-plan.mjs');
+  const bad = validateSnapshot({
+    schema: 'labs.drive-snapshot/1',
+    complete: true,
+    files: [
+      { id: 'a', name: '../etc/passwd', parents: ['P'] },
+      { id: 'a', name: 'ok.md', parents: ['P'] },
+      { id: 'b', name: 'ok.md', parents: ['P'] },
+    ],
+  });
+  assert.ok(bad.errors.some((e) => /traversal/.test(e)), 'traversal должен отвергаться');
+  assert.ok(bad.errors.some((e) => /повтор/.test(e)), 'повтор id/имени в одной папке должен отвергаться');
+});
+
+test('sync-plan: одноимённые файлы в разных папках — не ошибка', async () => {
+  const { validateSnapshot } = await import('../scripts/sync-plan.mjs');
+  const res = validateSnapshot({
+    schema: 'labs.drive-snapshot/1',
+    complete: true,
+    files: [
+      { id: 'a', name: 'README.md', parents: ['LABS'] },
+      { id: 'b', name: 'README.md', parents: ['STANDARDS'] },
+    ],
+  });
+  assert.deepEqual(res.errors, [], 'два README в разных папках разрешены');
+});
+
+test('sync-plan: неполный листинг даёт caveat, а не ложное «файла нет»', async () => {
+  const { buildSyncPlan } = await import('../scripts/sync-plan.mjs');
+  const plan = buildSyncPlan({
+    root: path.join(ROOT, 'standards'),
+    manifest: { files: { 'README.md': null } },
+    snapshot: { schema: 'labs.drive-snapshot/1', complete: false, files: [] },
+  });
+  assert.ok(plan.caveat, 'должна быть оговорка о неполном листинге');
+  assert.equal(plan.decision, 'review', 'неполный листинг не бывает clean');
+});
+
+test('sync-plan: exit code 2 при review, 1 при ошибке ввода', async () => {
+  const { exitCodeFor } = await import('../scripts/sync-plan.mjs');
+  assert.equal(exitCodeFor({ decision: 'clean' }), 0);
+  assert.equal(exitCodeFor({ decision: 'review' }), 2);
+  assert.equal(exitCodeFor({ decision: 'invalid' }), 1);
+});
+
+test('sync-plan: реальный снимок Drive даёт только сверяемые статусы', { skip: !hasSnap && 'нет снимка Drive' }, async () => {
+  const { buildSyncPlan, exitCodeFor } = await import('../scripts/sync-plan.mjs');
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'standards', 'manifest.json'), 'utf8'));
+  const snapshot = JSON.parse(fs.readFileSync(snapPath, 'utf8'));
+
+  const plan = buildSyncPlan({ root: path.join(ROOT, 'standards'), manifest, snapshot });
+
+  assert.equal(plan.decision, 'review', 'в стандарте есть расхождения — ждём review, не clean');
+  assert.equal(exitCodeFor(plan), 2, 'review обязан возвращать 2, а не 0');
+  assert.deepEqual(plan.errors, [], 'снимок собран корректно');
+
+  // Ни один файл не должен остаться неразобранным по имени.
+  const reviewable = plan.actions.filter((a) => a.status === 'metadata-review' || a.status === 'invalid-base');
+  assert.deepEqual(reviewable, [], 'нет неоднозначных имён и битой базы');
+
+  // Расхождения обязаны быть именно отставанием манифеста, а не порчей копии.
+  for (const a of plan.actions.filter((x) => x.status === 'download-review')) {
+    assert.match(a.reason, /не с предком/, `${a.file}: неожиданная причина ${a.reason}`);
+  }
+  assert.equal(plan.actions.filter((a) => a.status === 'conflict').length, 0, 'конфликтов быть не должно');
 });

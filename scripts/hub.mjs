@@ -10,9 +10,12 @@ import yaml from 'js-yaml';
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import { ghAvailable, auditLab, buildPlan, healthSummary, executePlan } from './orchestrator.mjs';
+import { buildSyncPlan, normalizeSnapshot, validateSnapshot, exitCodeFor } from './sync-plan.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIRS = {
+  root: ROOT,
+  standards: path.join(ROOT, 'standards'),
   labs: path.join(ROOT, 'registry', 'labs'),
   patterns: path.join(ROOT, 'patterns'),
   contracts: path.join(ROOT, 'contracts'),
@@ -269,14 +272,33 @@ export function validate() {
       if (missing.length) {
         warnings.push(`standards/: отсутствуют ${missing.length} файлов из manifest.json — копия неполная (см. docs/sync.md)`);
       }
-      if (drifted.length) {
-        warnings.push(
-          `standards/: ${drifted.length} файл(ов) изменены относительно Drive — манифест устарел или копия правилась (${drifted.slice(0, 3).join(', ')}${drifted.length > 3 ? '…' : ''})`
-        );
+      // Сверка с фактическим Drive (если сделана) отделяет «копия неверна» от
+      // «манифест устарел» — это разные диагнозы и разные адресаты.
+      let driveChecked = null;
+      const integPath = path.join(DIRS.catalog, 'standards-integrity.json');
+      if (fs.existsSync(integPath)) {
+        try {
+          const integ = readJson(integPath);
+          if (integ.schema === 'labs.standards-integrity/1') driveChecked = integ;
+        } catch {
+          driveChecked = null;
+        }
       }
       const verified = files.length - missing.length - drifted.length;
+      if (drifted.length) {
+        if (driveChecked && driveChecked.byteIdenticalToDrive === files.length) {
+          warnings.push(
+            `standards/: копия верна Drive (${driveChecked.byteIdenticalToDrive}/${files.length} по MD5), но ${drifted.length} записей манифеста устарели — пересчитать manifest.json в Drive (${drifted.slice(0, 3).join(', ')}${drifted.length > 3 ? '…' : ''})`
+          );
+        } else {
+          warnings.push(
+            `standards/: ${drifted.length} файл(ов) расходятся с манифестом — копия правилась или манифест устарел (${drifted.slice(0, 3).join(', ')}${drifted.length > 3 ? '…' : ''})`
+          );
+        }
+      }
       info.push(
-        `standards/: стандарт ${manifest.standard} v${manifest.version} · ${verified}/${files.length} файлов совпадают с манифестом побайтово`
+        `standards/: стандарт ${manifest.standard} v${manifest.version} · ${verified}/${files.length} совпадают с манифестом` +
+          (driveChecked ? ` · ${driveChecked.byteIdenticalToDrive}/${files.length} сверены с Drive по MD5` : '')
       );
     }
   }
@@ -684,31 +706,34 @@ export function renderCatalog(graph, options = {}) {
 </tr>`
         )
         .join('');
-      // --- целостность копии стандарта: 28/33 побайтово, 5 расходятся ---
+      // --- целостность копии стандарта: сверка с фактическим Drive по MD5 ---
       let integrityBlock = '';
       const integrityPath = path.join(DIRS.catalog, 'standards-integrity.json');
       if (fs.existsSync(integrityPath)) {
         try {
           const integ = readJson(integrityPath);
-          const drift = (integ.drifted || [])
+          const stale = new Set(integ.staleManifestFiles || []);
+          const drift = integ.rows
+            .filter((r) => stale.has(r.file))
             .map(
-              (d) => `<tr>
-  <td><code>${esc(d.file)}</code></td>
-  <td><code class="hint">${esc(String(d.manifestSha).slice(0, 8))}</code></td>
-  <td><code class="hint">${esc(String(d.actualSha).slice(0, 8))}</code></td>
+              (r) => `<tr>
+  <td><code>${esc(r.file)}</code></td>
+  <td><code class="hint">${esc(String(r.manifestSha).slice(0, 8))}</code></td>
+  <td><code class="hint">${esc(r.localSha.slice(0, 8))}</code></td>
+  <td><span class="chip ok">верно</span></td>
 </tr>`
             )
             .join('');
-          integrityBlock = `<div class="section-head"><span class="label">целостность стандарта</span><span class="spacer"></span><span class="count">${esc(integ.verified)}/${esc(integ.total)} побайтово</span></div>
+          integrityBlock = `<div class="section-head"><span class="label">целостность стандарта</span><span class="spacer"></span><span class="count">${esc(integ.byteIdenticalToDrive)}/${esc(integ.total)} сверено с Drive</span></div>
     <div class="body">
       ${
         drift
-          ? `<p class="hint">Манифест ${esc(integ.standard)} v${esc(integ.manifestVersion)} описывает другие байты, чем лежат в Drive: файлы правились без пересчёта хэшей. Копия верна — устарел манифест.</p>
+          ? `<p class="hint">Все ${esc(integ.total)} файлов стандарта совпадают с Drive по MD5. Но манифест v${esc(integ.manifestVersion)} описывает <b>другие</b> байты для ${esc(integ.staleManifestFiles.length)} файлов — их правили, не пересчитав хэши. Копия верна, устарел манифест.</p>
       <table class="spaced">
-        <thead><tr><th>файл</th><th>sha в манифесте</th><th>sha фактически</th></tr></thead>
+        <thead><tr><th>файл</th><th>sha в манифесте</th><th>sha фактически</th><th>drive</th></tr></thead>
         <tbody>${drift}</tbody>
       </table>`
-          : `<p class="hint">Все файлы стандарта совпадают с манифестом побайтово.</p>`
+          : `<p class="hint">Все файлы стандарта совпадают и с Drive, и с манифестом.</p>`
       }
     </div>`;
         } catch {
@@ -1118,6 +1143,62 @@ function cmdRun({ apply = false } = {}) {
   }
 }
 
+/**
+ * sync — read-only план сверки standards/ со снимком Drive.
+ * Контракт labs.sync-tool/1: ничего не пишет, только печатает план и код.
+ */
+function cmdSync(args) {
+  const remoteIdx = args.indexOf('--remote');
+  const remotePath = remoteIdx >= 0 ? args[remoteIdx + 1] : null;
+  if (!remotePath) {
+    console.error('Использование: npm run sync -- --remote out/labs/drive-snapshot.json');
+    process.exitCode = 1;
+    return;
+  }
+
+  const resolved = path.resolve(DIRS.root, remotePath);
+  let raw;
+  try {
+    raw = readJson(resolved);
+  } catch (e) {
+    console.error(`не прочитан снимок ${remotePath}: ${e.message}`);
+    process.exitCode = 1;
+    return;
+  }
+
+  const manifest = readJson(path.join(DIRS.standards, 'manifest.json'));
+  const snapshot = raw.schema === 'labs.drive-snapshot/1' ? raw : normalizeSnapshot(raw);
+  const plan = buildSyncPlan({ root: DIRS.standards, manifest, snapshot });
+
+  const outPath = path.join(DIRS.root, 'out', 'labs', 'sync-plan.json');
+  fs.mkdirSync(path.dirname(outPath), { recursive: true });
+  fs.writeFileSync(outPath, JSON.stringify(plan, null, 2) + '\n');
+
+  console.log(`\n${C.bold('Сверка стандарта')} · снимок от ${plan.snapshot.observedAt || '?'}`);
+  console.log(
+    `  файлов ${plan.totals.files} · без изменений ${C.green(String(plan.totals.unchanged))} · требуют review ${C.yellow(String(plan.totals.review))}`
+  );
+
+  const show = plan.actions.filter((a) => a.status !== 'unchanged');
+  if (show.length) {
+    console.log('');
+    for (const a of show) {
+      const mark = a.status === 'conflict' ? C.red('CONF') : C.yellow('REVIEW');
+      console.log(`  ${mark} ${a.file.padEnd(28)} ${a.status}${a.reason ? ` — ${a.reason}` : ''}`);
+    }
+  }
+
+  if (plan.errors.length) {
+    for (const e of plan.errors) console.log(`  ${C.red('ERR')} ${e}`);
+  }
+  if (plan.caveat) console.log(`  ${C.yellow('!')} ${plan.caveat}`);
+
+  console.log(`\n  план: out/labs/sync-plan.json · decision: ${plan.decision}`);
+  console.log(`  ${C.dim('план — не разрешение на запись: нужен ручной review и проверка байтов после обмена')}`);
+
+  process.exitCode = exitCodeFor(plan);
+}
+
 function cmdHealth() {
   const r = runAudit();
   if (!r.online) {
@@ -1181,10 +1262,15 @@ switch (cmd) {
   case 'health':
     cmdHealth();
     break;
+  case 'sync':
+    cmdSync(rest);
+    break;
   case 'run':
     cmdRun({ apply: rest.includes('--apply') });
     break;
   default:
-    console.log('Команды: validate | doctor | build [--check] | contrast | audit | plan [--write] | health | run [--apply] | new lab <id> | new pattern <P-0000> <title> | serve');
+    console.log(
+      'Команды: validate | doctor | build [--check] | contrast | audit | plan [--write] | health | sync --remote <snapshot> | run [--apply] | new lab <id> | new pattern <P-0000> <title> | serve'
+    );
     process.exitCode = cmd ? 1 : 0;
 }
