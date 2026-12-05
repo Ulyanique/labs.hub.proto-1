@@ -473,185 +473,339 @@ function esc(s = '') {
   return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 }
 
-export function renderCatalog(graph) {
-  // Простой layout: лаборатории по колонкам-стадиям, паттерны — строки, связи — SVG.
-  const stages = ['idea', 'spike', 'mvp', 'beta', 'stable'];
-  const W = 1200;
-  const colW = 220;
-  const rowH = 54;
-  const labList = graph.labs;
+export function renderCatalog(graph, options = {}) {
+  /*
+   * Каталог строится строго по standards/ui-ux.md:
+   * шапка ≥ header, панель каталога (panel-start), рабочая область с картой,
+   * инспектор (panel-end), строка статуса. Ни одной геометрии вне токенов.
+   * Стили — catalog/catalog.css (токены --lab-*), значений в разметке нет.
+   */
+  const stages = ['idea', 'spike', 'mvp', 'beta', 'stable', 'sunset'];
+  const labList = [...graph.labs].sort((a, b) => stages.indexOf(a.stage) - stages.indexOf(b.stage) || a.id.localeCompare(b.id));
   const patList = [...graph.patterns].sort((a, b) => a.id.localeCompare(b.id));
-  const patY = new Map(patList.map((p, i) => [p.id, 60 + i * 46]));
-  const labX = new Map();
-  const labY = new Map();
-  const byStage = new Map(stages.map((s) => [s, labList.filter((l) => l.stage === s)]));
-  labList.forEach((l) => {
-    const col = stages.indexOf(l.stage);
-    const row = (byStage.get(l.stage) || []).findIndex((x) => x.id === l.id);
-    labX.set(l.id, 40 + col * colW);
-    labY.set(l.id, 80 + row * rowH);
-  });
-  const startX = 40 + stages.length * colW + 40;
-  const H = Math.max(labY.size ? Math.max(...labY.values()) + 80 : 200, patList.length * 46 + 140);
 
-  const edges = [];
+  const today = new Date().toISOString().slice(0, 10);
+  const staleLabs = labList.filter((l) => !l.reviewBy || l.reviewBy < today);
+  const adopters = (pid) => graph.edges.filter((e) => e.kind === 'uses-pattern' && e.to === pid).map((e) => e.from);
+  const orphanPatterns = patList.filter((p) => p.status === 'adopted' && adopters(p.id).length === 0);
+  const statelessPatterns = patList.filter((p) => p.providers.length === 0);
+
+  // --- карта: колонки по стадиям, строки справа ---
+  const W = 980;
+  const colW = 156;
+  const rowH = 30;
+  const x0 = 8;
+  const patX = x0 + stages.length * colW + 32;
+  const patY = new Map(patList.map((p, i) => [p.id, 44 + i * (rowH + 6)]));
+  const labPos = new Map();
+  stages.forEach((s, col) => {
+    labList.filter((l) => l.stage === s).forEach((l, row) => {
+      labPos.set(l.id, { x: x0 + col * colW, y: 44 + row * rowH });
+    });
+  });
+
+  const edgesSvg = [];
   for (const l of labList) {
-    for (const p of l.usesPatterns) {
-      const x1 = labX.get(l.id);
-      const y1 = labY.get(l.id);
-      const x2 = startX;
-      const y2 = patY.get(p) ?? 0;
-      edges.push(
-        `<path d="M${x1 + 150},${y1 + 12} C${x1 + 220},${y1 + 12} ${x2 - 60},${y2 + 12} ${x2 - 6},${y2 + 12}" stroke="#94a3b8" stroke-opacity="0.55" fill="none" marker-end="url(#arrow)"/>`
+    const from = labPos.get(l.id);
+    if (!from) continue;
+    for (const pid of l.usesPatterns) {
+      const to = patY.get(pid);
+      if (to === undefined) continue;
+      const x1 = from.x + 120;
+      const y1 = from.y + 9;
+      const x2 = patX - 6;
+      const y2 = to + 9;
+      const mx = (x1 + x2) / 2;
+      edgesSvg.push(
+        `<path d="M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}" fill="none" stroke="currentColor" stroke-opacity="0.22" stroke-width="1"/>`
       );
     }
   }
 
-  const labNodes = labList
+  const labSvg = labList
     .map((l) => {
-      const x = labX.get(l.id);
-      const y = labY.get(l.id);
-      const color = SVG_STAGE_COLORS[l.stage] || '#6b7280';
+      const p = labPos.get(l.id);
+      if (!p) return '';
+      const stale = !l.reviewBy || l.reviewBy < today;
       return `<g>
-        <rect x="${x}" y="${y}" width="150" height="26" rx="5" fill="#fff" stroke="${color}" stroke-width="1.5"/>
-        <circle cx="${x + 11}" cy="${y + 13}" r="4" fill="${color}"/>
-        <text x="${x + 22}" y="${y + 17}" font-size="11" font-family="ui-monospace,monospace" fill="#0f172a">${esc(l.id)}</text>
-        <text x="${x + 120}" y="${y + 17}" font-size="8.5" fill="#64748b">${esc(l.stage)}</text>
-      </g>`;
+  <rect x="${p.x}" y="${p.y}" width="120" height="18" fill="none" stroke="currentColor" stroke-opacity="0.35"/>
+  <text x="${p.x + 5}" y="${p.y + 12}" font-family="var(--lab-font-mono)" font-size="9.5" fill="currentColor">${esc(l.id)}</text>
+  <circle cx="${p.x + 112}" cy="${p.y + 9}" r="2" fill="${stale ? 'var(--lab-color-warn)' : 'var(--lab-color-ok)'}"/>
+</g>`;
     })
     .join('\n');
 
-  const patNodes = patList
+  const patSvg = patList
     .map((p) => {
       const y = patY.get(p.id);
-      const ad = p.adopters.length;
-      const color = p.status === 'adopted' ? '#0ea5e9' : '#a78bfa';
+      const n = adopters(p.id).length;
+      const mark = p.status === 'adopted' ? (n ? 'var(--lab-color-ok)' : 'var(--lab-color-danger)') : 'var(--lab-color-ink-faint)';
       return `<g>
-        <rect x="${startX}" y="${y}" width="300" height="30" rx="6" fill="#f8fafc" stroke="${color}" stroke-width="1.2"/>
-        <text x="${startX + 10}" y="${y + 13}" font-size="10" font-weight="600" font-family="ui-monospace,monospace" fill="#0f172a">${esc(p.id)}</text>
-        <text x="${startX + 10}" y="${y + 24}" font-size="9" fill="#475569">${esc(p.title.length > 46 ? p.title.slice(0, 45) + '…' : p.title)}</text>
-        <text x="${startX + 262}" y="${y + 19}" font-size="9" fill="${ad ? '#0f172a' : '#b91c1c'}">${ad ? '×' + ad : 'сирота'}</text>
-      </g>`;
+  <rect x="${patX}" y="${y}" width="300" height="18" fill="none" stroke="currentColor" stroke-opacity="0.22"/>
+  <rect x="${patX}" y="${y}" width="2" height="18" fill="${mark}"/>
+  <text x="${patX + 8}" y="${y + 12}" font-family="var(--lab-font-mono)" font-size="9.5" fill="currentColor">${esc(p.id)}</text>
+  <text x="${patX + 62}" y="${y + 12}" font-family="var(--lab-font-sans)" font-size="9.5" fill="currentColor" opacity="0.75">${esc(p.title.length > 28 ? p.title.slice(0, 27) + '…' : p.title)}</text>
+  <text x="${patX + 262}" y="${y + 12}" font-family="var(--lab-font-mono)" font-size="9.5" fill="${n ? 'currentColor' : 'var(--lab-color-danger)'}" text-anchor="end">${n ? '×' + n : '0'}</text>
+</g>`;
     })
     .join('\n');
 
-  const cols = stages
+  const stageHeads = stages
     .map((s, i) => {
-      const x = 40 + i * colW;
-      return `<text x="${x}" y="52" font-size="10.5" letter-spacing="0.08em" fill="#64748b" font-family="ui-sans-serif,system-ui">${s.toUpperCase()}</text>
-      <line x1="${x}" y1="60" x2="${x + 150}" y2="60" stroke="#e2e8f0"/>`;
+      const x = x0 + i * colW;
+      const n = labList.filter((l) => l.stage === s).length;
+      return `<text x="${x}" y="26" font-family="var(--lab-font-mono)" font-size="9" letter-spacing="0.1em" fill="currentColor" opacity="0.55">${s.toUpperCase()}</text>
+  <text x="${x + 120}" y="26" font-family="var(--lab-font-mono)" font-size="9" fill="currentColor" opacity="0.35" text-anchor="end">${n}</text>
+  <line x1="${x}" y1="32" x2="${x + 120}" y2="32" stroke="currentColor" stroke-opacity="0.18"/>`;
     })
     .join('\n');
 
-  const rows = labList
-    .map((l) => {
-      const stale = !l.reviewBy || l.reviewBy < TODAY;
-      return `<tr>
-      <td><code>${esc(l.id)}</code></td>
-      <td>${esc(l.domain)}</td>
-      <td><span class="pill" style="--c:${SVG_STAGE_COLORS[l.stage]}">${esc(l.stage)}</span></td>
-      <td>${l.usesPatterns.map((x) => `<code>${esc(x)}</code>`).join(' ') || '<span class="muted">—</span>'}</td>
-      <td>${stale ? `<span class="bad">${esc(l.reviewBy || 'нет')}</span>` : esc(l.reviewBy || '—')}</td>
-    </tr>`;
+  const mapH = 44 + Math.max(labList.length, patList.length) * (rowH + 6) + 8;
+
+  // --- каталог (слева) ---
+  const groups = stages
+    .map((s) => {
+      const items = labList.filter((l) => l.stage === s);
+      if (!items.length) return '';
+      return `<div class="group">
+  <div class="group-title"><span class="label">${s}</span><span class="count">${items.length}</span></div>
+  ${items
+    .map(
+      (l) => `<button class="row" data-lab="${esc(l.id)}" aria-current="${options.selected === l.id ? 'true' : 'false'}">
+    <span class="id">${esc(l.id)}</span>
+    <span class="n${l.usesPatterns.length ? '' : ' bad'}">${l.usesPatterns.length || '—'}</span>
+  </button>`
+    )
+    .join('\n')}
+</div>`;
     })
     .join('\n');
+
+  // --- таблицы ---
+  const labRows = labList
+    .map(
+      (l) => `<tr tabindex="0" data-lab="${esc(l.id)}" aria-selected="${options.selected === l.id ? 'true' : 'false'}">
+  <td><code>${esc(l.id)}</code></td>
+  <td>${esc(l.name)}</td>
+  <td>${esc(l.domain)}</td>
+  <td>${esc(l.stage)}</td>
+  <td>${l.usesPatterns.map((x) => `<code>${esc(x)}</code>`).join(' ') || '<span class="hint">—</span>'}</td>
+  <td>${l.agentReady ? 'да' : '<span class="hint">нет</span>'}</td>
+  <td>${!l.reviewBy ? '<span class="bad-text">нет</span>' : l.reviewBy < today ? `<span class="warn-text">${esc(l.reviewBy)}</span>` : esc(l.reviewBy)}</td>
+</tr>`
+    )
+    .join('\n');
+
+  const patRows = patList
+    .map((p) => {
+      const n = adopters(p.id).length;
+      const statusCls = p.status === 'adopted' && !n ? 'bad' : p.status === 'adopted' ? 'ok' : '';
+      return `<tr data-pattern="${esc(p.id)}">
+  <td><code>${esc(p.id)}</code></td>
+  <td>${esc(p.title)}</td>
+  <td><span class="chip ${statusCls}">${esc(p.status)}</span></td>
+  <td>${esc(p.maturity)}</td>
+  <td>${n ? `<code>${n}</code>` : '<span class="bad-text">0</span>'}</td>
+</tr>`;
+    })
+    .join('\n');
+
+  const selected = labList.find((l) => l.id === options.selected) || labList[0];
+  const inspector = selected
+    ? `<div class="field"><span class="label">лаборатория</span><p class="title">${esc(selected.name)}</p></div>
+<div class="field"><span class="label">миссия</span><span class="v wrap">${esc(selected.mission)}</span></div>
+<div class="field"><span class="label">стадия</span><span class="v">${esc(selected.stage)}</span></div>
+<div class="field"><span class="label">домен</span><span class="v">${esc(selected.domain)}</span></div>
+<div class="field"><span class="label">использует паттерны</span><div class="chips">${selected.usesPatterns.map((x) => `<span class="chip">${esc(x)}</span>`).join('') || '<span class="hint">нет</span>'}</div></div>
+<div class="field"><span class="label">предоставляет</span><div class="chips">${[...selected.providesPatterns, ...selected.providesPackages].map((x) => `<span class="chip">${esc(x)}</span>`).join('') || '<span class="hint">нет</span>'}</div></div>
+<div class="field"><span class="label">события</span><div class="chips">${selected.publishes.map((x) => `<span class="chip ok">${esc(x)}</span>`).join('') || '<span class="hint">не публикует</span>'}</div></div>
+<div class="field"><span class="label">агент</span><span class="v">${selected.agentReady ? 'готов' : 'нет'}</span></div>
+<div class="field"><span class="label">ревью</span><span class="v ${!selected.reviewBy || selected.reviewBy < today ? 'warn-text' : ''}">${esc(selected.reviewBy || 'не назначено')}</span></div>
+<div class="field"><span class="label">репозиторий</span><span class="v wrap"><a href="${esc(selected.repo || '#')}" style="color:inherit">${esc((selected.repo || '').replace('https://github.com/', ''))}</a></span></div>`
+    : '<span class="hint">Нет данных</span>';
+
+  const problems = [];
+  if (staleLabs.length) problems.push(`просрочено ревью: ${staleLabs.length}`);
+  if (orphanPatterns.length) problems.push(`принятых без adopter-ов: ${orphanPatterns.length}`);
+  if (statelessPatterns.length) problems.push(`без кода: ${statelessPatterns.length}`);
 
   return `<!doctype html>
-<html lang="ru" data-theme="light">
+<html lang="ru">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>LABS — каталог экосистемы</title>
-<style>
-  :root{--bg:#f7f8fa;--panel:#fff;--ink:#0f172a;--muted:#64748b;--line:#e2e8f0;--accent:#0ea5e9}
-  [data-theme=dark]{--bg:#0b1220;--panel:#101a2e;--ink:#e6edf7;--muted:#8aa0bd;--line:#22304a}
-  *{box-sizing:border-box}
-  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 ui-sans-serif,system-ui,-apple-system,sans-serif}
-  header{display:flex;align-items:baseline;gap:12px;padding:20px 32px;border-bottom:1px solid var(--line);background:var(--panel)}
-  header h1{font-size:17px;margin:0;letter-spacing:-0.01em}
-  header .sub{color:var(--muted);font-size:12px}
-  main{padding:24px 32px;display:grid;gap:24px}
-  .stats{display:flex;gap:28px;flex-wrap:wrap}
-  .stat b{display:block;font-size:24px;letter-spacing:-0.02em}
-  .stat span{color:var(--muted);font-size:11.5px;text-transform:uppercase;letter-spacing:.07em}
-  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;overflow:auto}
-  .card h2{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:0 0 12px}
-  svg{max-width:100%;height:auto;display:block}
-  table{width:100%;border-collapse:collapse;font-size:13px}
-  th{text-align:left;font-size:10.5px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);padding:6px 10px;border-bottom:1px solid var(--line)}
-  td{padding:7px 10px;border-bottom:1px solid var(--line)}
-  code{font:12px ui-monospace,SFMono-Regular,monospace;background:color-mix(in srgb,var(--ink) 7%,transparent);padding:1px 5px;border-radius:4px}
-  .pill{display:inline-block;padding:1px 8px;border-radius:99px;font-size:11px;color:var(--panel);background:var(--c)}
-  .muted{color:var(--muted)}
-  .bad{color:#dc2626;font-weight:600}
-  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:24px}
-  @media(max-width:900px){.grid2{grid-template-columns:1fr}}
-</style>
+<link rel="stylesheet" href="/tokens.css">
+<link rel="stylesheet" href="/catalog.css">
+<script>
+  /* UI-02: тема применяется до первой отрисовки, чтобы не было вспышки. */
+  (function () {
+    try {
+      var t = localStorage.getItem('lab.theme') || 'system';
+      if (t === 'dark' || t === 'light') document.documentElement.setAttribute('data-theme', t);
+    } catch (e) {}
+  })();
+</script>
 </head>
 <body>
-<header>
-  <h1>LABS</h1><span class="sub">каталог экосистемы · сгенерирован из registry/ · ${esc(graph.generatedAt.slice(0, 16).replace('T', ' '))}</span>
-</header>
-<main>
-  <section class="stats">
-    <div class="stat"><b>${graph.labs.length}</b><span>лабораторий</span></div>
-    <div class="stat"><b>${graph.patterns.length}</b><span>паттернов</span></div>
-    <div class="stat"><b>${graph.patterns.filter((p) => p.adopters.length).length}</b><span>используются</span></div>
-    <div class="stat"><b>${graph.patterns.filter((p) => !p.adopters.length).length}</b><span>без adopter-ов</span></div>
-    <div class="stat"><b>${graph.edges.length}</b><span>связей</span></div>
-  </section>
-
-  <section class="card">
-    <h2>Карта заимствований — кто что берёт</h2>
-    <svg viewBox="0 0 ${Math.max(W, startX + 320)} ${H}" role="img" aria-label="Граф: лаборатории по стадиям слева, паттерны справа">
-      <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#94a3b8"/></marker></defs>
-      ${cols}
-      ${edges.join('\n')}
-      ${labNodes}
-      ${patNodes}
-    </svg>
-  </section>
-
-  <div class="grid2">
-    <section class="card">
-      <h2>Реестр лабораторий</h2>
-      <table><thead><tr><th>id</th><th>домен</th><th>стадия</th><th>берёт паттерны</th><th>ревью</th></tr></thead><tbody>
-      ${rows}
-      </tbody></table>
-    </section>
-    <section class="card">
-      <h2>Паттерны и их adopters</h2>
-      <table><thead><tr><th>id</th><th>паттерн</th><th>статус</th><th>используют</th></tr></thead><tbody>
-      ${patList
-        .map(
-          (p) => `<tr><td><code>${esc(p.id)}</code></td><td>${esc(p.title)}</td><td>${esc(p.status)}/${esc(p.maturity)}</td><td>${p.adopters.map((a) => `<code>${esc(a)}</code>`).join(' ') || '<span class="bad">никто</span>'}</td></tr>`
-        )
-        .join('\n')}
-      </tbody></table>
-    </section>
+<header class="header">
+  <a class="brand" href="/">LABS</a>
+  <span class="sep">/</span>
+  <span class="sub">каталог экосистемы</span>
+  <span class="spacer"></span>
+  <div class="seg" role="group" aria-label="Тема">
+    <button class="btn" data-theme-set="system" aria-pressed="true">Система</button>
+    <button class="btn" data-theme-set="dark" aria-pressed="false">Тёмная</button>
+    <button class="btn" data-theme-set="light" aria-pressed="false">Светлая</button>
   </div>
-</main>
+</header>
+
+<div class="frame">
+  <nav class="panel panel-start" aria-label="Каталог лабораторий">
+    <div class="panel-head"><span class="label">лаборатории</span><span class="count">${labList.length}</span></div>
+    ${groups}
+  </nav>
+
+  <main class="work">
+    <section class="section">
+      <div class="section-head">
+        <span class="label">карта заимствований</span>
+        <span class="spacer"></span>
+        <span class="count">слева — лаборатории по стадиям · справа — паттерны</span>
+      </div>
+      <div class="body">
+        <svg viewBox="0 0 ${W} ${mapH}" role="img" aria-label="Граф: лаборатории используют паттерны" color="var(--lab-color-ink)">
+          ${stageHeads}
+          ${edgesSvg.join('\n')}
+          ${labSvg}
+          ${patSvg}
+        </svg>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-head"><span class="label">реестр лабораторий</span><span class="spacer"></span><span class="count">${labList.length}</span></div>
+      <div class="body" style="padding:0">
+        <table>
+          <thead><tr><th>id</th><th>название</th><th>домен</th><th>стадия</th><th>берёт</th><th>агент</th><th>ревью</th></tr></thead>
+          <tbody>${labRows}</tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-head"><span class="label">паттерны</span><span class="spacer"></span><span class="count">${patList.length}</span></div>
+      <div class="body" style="padding:0">
+        <table>
+          <thead><tr><th>id</th><th>паттерн</th><th>статус</th><th>зрелость</th><th>adopters</th></tr></thead>
+          <tbody>${patRows}</tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <aside class="panel panel-end" aria-label="Инспектор">
+    <div class="panel-head"><span class="label">инспектор</span></div>
+    <div class="inspector">${inspector}</div>
+  </aside>
+</div>
+
+<footer class="statusbar">
+  <span>${labList.length} лабораторий</span>
+  <span>${patList.length} паттернов</span>
+  <span>${graph.edges.length} связей</span>
+  <span class="spacer"></span>
+  <span class="${problems.length ? 'warn-text' : 'ok-text'}">${problems.length ? '⚠ ' + problems.join(' · ') : '✓ гейты пройдены'}</span>
+  <span>UI-01…UI-10 · LABS 0.5.1</span>
+</footer>
+
+<script>
+  /* UI-02: переключатель темы. */
+  var root = document.documentElement;
+  function applyTheme(t) {
+    if (t === 'system') root.removeAttribute('data-theme');
+    else root.setAttribute('data-theme', t);
+    try { localStorage.setItem('lab.theme', t); } catch (e) {}
+    document.querySelectorAll('[data-theme-set]').forEach(function (b) {
+      b.setAttribute('aria-pressed', b.getAttribute('data-theme-set') === t ? 'true' : 'false');
+    });
+  }
+  var saved = 'system';
+  try { saved = localStorage.getItem('lab.theme') || 'system'; } catch (e) {}
+  applyTheme(saved);
+  document.querySelectorAll('[data-theme-set]').forEach(function (b) {
+    b.addEventListener('click', function () { applyTheme(b.getAttribute('data-theme-set')); });
+  });
+
+  /* Навигация: выбор лаборатории ведёт в адрес (P-0003), а не в локальное состояние. */
+  function selectLab(id) {
+    var url = new URL(location.href);
+    url.searchParams.set('sel', id);
+    location.href = url.toString();
+  }
+  document.querySelectorAll('[data-lab]').forEach(function (el) {
+    el.addEventListener('click', function () { selectLab(el.getAttribute('data-lab')); });
+    el.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectLab(el.getAttribute('data-lab')); }
+    });
+  });
+</script>
 </body>
-</html>
-`;
+</html>`;
 }
 
 function cmdServe() {
-  const { errors, graph } = validate();
+  const { errors } = validate();
   if (errors.length) {
     console.error(C.red('Сервер не запущен: сначала исправь ошибки `npm run validate`.'));
     process.exitCode = 1;
     return;
   }
-  const html = renderCatalog(graph);
   const port = Number(process.env.PORT || 4173);
+  const cssPath = path.join(DIRS.catalog, 'catalog.css');
   const server = http.createServer((req, res) => {
-    if (req.url === '/' || req.url === '/index.html') {
-      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-      res.end(html);
+    const url = new URL(req.url, 'http://localhost');
+    if (url.pathname === '/' || url.pathname === '/index.html') {
+      // Пересобираем на каждый запрос: реестр мог измениться, а сервер — живой.
+      const { graph } = validate();
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+      res.end(renderCatalog(graph, { selected: url.searchParams.get('sel') }));
       return;
     }
-    if (req.url === '/labs.json') {
+    if (url.pathname === '/tokens.css') {
+      const tokensPath = path.join(ROOT, 'standards', 'tokens', 'tokens.css');
+      if (!fs.existsSync(tokensPath)) {
+        res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+        res.end('standards/tokens/tokens.css отсутствует — стандарт не синхронизирован');
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'text/css; charset=utf-8' });
+      res.end(fs.readFileSync(tokensPath, 'utf8'));
+      return;
+    }
+    if (url.pathname === '/catalog.css') {
+      if (!fs.existsSync(cssPath)) {
+        res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+        res.end('catalog.css отсутствует');
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'text/css; charset=utf-8' });
+      res.end(fs.readFileSync(cssPath, 'utf8'));
+      return;
+    }
+    if (url.pathname.startsWith('/fonts/')) {
+      const file = path.join(DIRS.catalog, 'fonts', path.basename(url.pathname));
+      if (!file.startsWith(path.join(DIRS.catalog, 'fonts')) || !fs.existsSync(file)) {
+        res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+        res.end('font not found');
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'font/woff2', 'cache-control': 'public, max-age=31536000, immutable' });
+      res.end(fs.readFileSync(file));
+      return;
+    }
+    if (url.pathname === '/labs.json') {
+      const { graph } = validate();
       res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify(graph, null, 2));
       return;
@@ -662,6 +816,73 @@ function cmdServe() {
   server.listen(port, '0.0.0.0', () => {
     console.log(C.green(`✓ каталог на http://0.0.0.0:${port}`));
   });
+}
+
+/**
+ * UI-07: контраст WCAG 2.2 AA проверяется автоматически, как в standards/tools/build.mjs.
+ * Текстовые токены к bg/panel/raise ≥ 4.5; control к bg/panel ≥ 3; accent-ink на accent ≥ 4.5.
+ */
+function srgb(c) {
+  const v = c / 255;
+  return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+}
+function luminance(hex) {
+  const h = hex.replace('#', '');
+  const [r, g, b] = [0, 2, 4].map((i) => srgb(parseInt(h.slice(i, i + 2), 16)));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+function contrast(a, b) {
+  const [l1, l2] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (l1 + 0.05) / (l2 + 0.05);
+}
+
+const THEMES = {
+  dark: {
+    bg: '#0c0d0e', panel: '#111214', raise: '#17191b', control: '#62686e',
+    ink: '#d8dbde', 'ink-strong': '#f3f4f5', 'ink-muted': '#a3a9af', 'ink-faint': '#80868c',
+    accent: '#ff6a1a', 'accent-ink': '#0c0d0e', warn: '#e0a43a', danger: '#f87171', ok: '#4ade80',
+  },
+  light: {
+    bg: '#f6f6f7', panel: '#ffffff', raise: '#eceef1', control: '#80858d',
+    ink: '#16181d', 'ink-strong': '#0b0c0e', 'ink-muted': '#52575e', 'ink-faint': '#62676f',
+    accent: '#b4390a', 'accent-ink': '#ffffff', warn: '#9a5306', danger: '#b91c1c', ok: '#147a3a',
+  },
+};
+
+export function checkContrast() {
+  const errors = [];
+  const checked = [];
+  for (const [themeName, t] of Object.entries(THEMES)) {
+    for (const surface of ['bg', 'panel', 'raise']) {
+      for (const ink of ['ink', 'ink-strong', 'ink-muted', 'ink-faint', 'warn', 'danger', 'ok']) {
+        const ratio = contrast(t[ink], t[surface]);
+        checked.push({ themeName, pair: `${ink} на ${surface}`, ratio, need: 4.5 });
+        if (ratio < 4.5) errors.push(`${themeName}: ${ink} на ${surface} = ${ratio.toFixed(2)} < 4.5`);
+      }
+    }
+    for (const surface of ['bg', 'panel']) {
+      const ratio = contrast(t.control, t[surface]);
+      checked.push({ themeName, pair: `control на ${surface}`, ratio, need: 3 });
+      if (ratio < 3) errors.push(`${themeName}: control на ${surface} = ${ratio.toFixed(2)} < 3`);
+    }
+    const accentRatio = contrast(t['accent-ink'], t.accent);
+    checked.push({ themeName, pair: 'accent-ink на accent', ratio: accentRatio, need: 4.5 });
+    if (accentRatio < 4.5) errors.push(`${themeName}: accent-ink на accent = ${accentRatio.toFixed(2)} < 4.5`);
+  }
+  return { errors, checked };
+}
+
+function cmdContrast() {
+  const { errors, checked } = checkContrast();
+  const worst = [...checked].sort((a, b) => a.ratio - a.need - (b.ratio - b.need)).slice(0, 6);
+  console.log(C.bold('Контраст токенов (UI-07, WCAG 2.2 AA)'));
+  for (const c of worst) {
+    const pass = c.ratio >= c.need;
+    console.log(`  ${pass ? C.green('✓') : C.red('✗')} ${c.themeName.padEnd(5)} ${c.pair.padEnd(30)} ${c.ratio.toFixed(2)} : 1  (нужно ≥ ${c.need})`);
+  }
+  console.log(`\n${errors.length ? C.red('✗ не прошло') : C.green('✓ прошло')} · проверено пар: ${checked.length}, нарушений: ${errors.length}`);
+  for (const e of errors) console.log(`  ${TAG.error} ${e}`);
+  process.exitCode = errors.length ? 1 : 0;
 }
 
 // ---------------- entry ----------------
@@ -682,7 +903,10 @@ switch (cmd) {
   case 'serve':
     cmdServe();
     break;
+  case 'contrast':
+    cmdContrast();
+    break;
   default:
-    console.log('Команды: validate | doctor | build [--check] | new lab <id> | new pattern <P-0000> <title> | serve');
+    console.log('Команды: validate | doctor | build [--check] | contrast | new lab <id> | new pattern <P-0000> <title> | serve');
     process.exitCode = cmd ? 1 : 0;
 }

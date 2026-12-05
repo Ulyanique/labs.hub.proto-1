@@ -1,0 +1,433 @@
+/*
+ * Каталог LABS Hub — строгий инженерный минимализм (standards/ui-ux.md).
+ *
+ * Правила, которым подчиняется этот файл:
+ *  UI-01 цвет, кегли, размеры, скругления — только через --lab-*; отступы кратны 4px.
+ *  UI-02 две темы, переключатель системная/тёмная/светлая, localStorage lab.theme,
+ *        data-theme на <html> до первой отрисовки.
+ *  UI-03 цвета по роли (bg/panel/line/ink/accent), ошибка — цвет И текст.
+ *  UI-04 Inter для текста, JetBrains Mono для обозначений и чисел; tabular-nums.
+ *  UI-05 шкала 10 / 11 / 12 / 13 (label/small/body/value).
+ *  UI-06 radius 0, теней нет — глубину дают raise и линии (D-1).
+ *  UI-07 контраст ≥ AA, проверяется автоматически (npm run contrast).
+ *  UI-08 сетка 4px, размеры — size.* токены.
+ *  UI-10 каркас: шапка 40px, панель каталога, рабочая область, инспектор.
+ */
+
+
+/* ---------- шрифты (UI-04): локально, без CDN, font-display: swap ---------- */
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/inter-cyrillic-400-normal.woff2") format("woff2");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("/fonts/inter-cyrillic-500-normal.woff2") format("woff2");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("/fonts/inter-cyrillic-600-normal.woff2") format("woff2");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/inter-latin-400-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("/fonts/inter-latin-500-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("/fonts/inter-latin-600-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/jetbrains-mono-cyrillic-400-normal.woff2") format("woff2");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/jetbrains-mono-latin-400-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("/fonts/jetbrains-mono-cyrillic-500-normal.woff2") format("woff2");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("/fonts/jetbrains-mono-latin-500-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--lab-color-bg);
+  color: var(--lab-color-ink);
+  font-family: var(--lab-font-sans);
+  font-size: var(--lab-text-body);
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ---------- шапка (UI-10, ≥ header) ---------- */
+.header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: var(--lab-size-header);
+  padding: 0 16px;
+  background: var(--lab-color-panel);
+  border-bottom: 1px solid var(--lab-color-line);
+  flex: 0 0 auto;
+}
+
+.brand {
+  font-family: var(--lab-font-mono);
+  font-size: var(--lab-text-body);
+  letter-spacing: var(--lab-tracking-brand);
+  text-transform: uppercase;
+  color: var(--lab-color-ink-strong);
+  text-decoration: none;
+}
+
+.header .sep { color: var(--lab-color-ink-faint); }
+
+.header .sub {
+  font-size: var(--lab-text-small);
+  color: var(--lab-color-ink-muted);
+}
+
+.header .spacer { flex: 1; }
+
+/* ---------- элементы управления ---------- */
+.btn {
+  height: var(--lab-size-control);
+  padding: 0 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: transparent;
+  color: var(--lab-color-ink);
+  border: 1px solid var(--lab-color-line-strong);
+  border-radius: var(--lab-radius-control);
+  font-family: var(--lab-font-mono);
+  font-size: var(--lab-text-label);
+  letter-spacing: var(--lab-tracking-label);
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background var(--lab-duration-fast) var(--lab-easing-standard);
+}
+
+.btn:hover { background: var(--lab-color-raise); }
+.btn[aria-pressed="true"] {
+  background: var(--lab-color-raise);
+  color: var(--lab-color-ink-strong);
+  border-color: var(--lab-color-control);
+}
+
+.btn:focus-visible,
+a:focus-visible,
+tr[tabindex]:focus-visible {
+  outline: 2px solid var(--lab-color-focus);
+  outline-offset: 1px;
+}
+
+.seg { display: inline-flex; }
+
+.seg .btn + .btn { border-left: 0; }
+
+/* ---------- каркас ---------- */
+.frame {
+  flex: 1;
+  display: grid;
+  grid-template-columns: var(--lab-size-panel-start) minmax(0, 1fr) var(--lab-size-panel-end);
+  min-height: 0;
+}
+
+.panel {
+  background: var(--lab-color-panel);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+}
+
+.panel-start { border-right: 1px solid var(--lab-color-line); }
+.panel-end { border-left: 1px solid var(--lab-color-line); }
+
+.panel-head {
+  position: sticky;
+  top: 0;
+  z-index: var(--lab-z-overlay);
+  background: var(--lab-color-panel);
+  border-bottom: 1px solid var(--lab-color-line);
+  padding: 8px 12px;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.label {
+  font-family: var(--lab-font-mono);
+  font-size: var(--lab-text-label);
+  letter-spacing: var(--lab-tracking-label);
+  text-transform: uppercase;
+  color: var(--lab-color-ink-muted);
+}
+
+.count {
+  font-family: var(--lab-font-mono);
+  font-size: var(--lab-text-label);
+  color: var(--lab-color-ink-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- список лабораторий ---------- */
+.group { padding: 8px 0; }
+
+.group-title {
+  padding: 0 12px 4px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.swatch {
+  width: 6px;
+  height: 6px;
+  flex: 0 0 auto;
+  border: 1px solid currentColor;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 24px;
+  padding: 4px 12px;
+  background: transparent;
+  border: 0;
+  color: var(--lab-color-ink);
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+
+.row:hover { background: var(--lab-color-raise); }
+
+.row[aria-current="true"] {
+  background: var(--lab-color-raise);
+  box-shadow: inset 2px 0 0 var(--lab-color-accent);
+}
+
+.row .id {
+  font-family: var(--lab-font-mono);
+  font-size: var(--lab-text-small);
+  color: var(--lab-color-ink-strong);
+}
+
+.row .n {
+  margin-left: auto;
+  font-family: var(--lab-font-mono);
+  font-size: var(--lab-text-label);
+  color: var(--lab-color-ink-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.row .n.bad { color: var(--lab-color-danger); }
+
+/* ---------- рабочая область ---------- */
+.work {
+  overflow: auto;
+  min-height: 0;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.section {
+  border: 1px solid var(--lab-color-line);
+  border-radius: var(--lab-radius-control);
+  background: var(--lab-color-panel);
+}
+
+.section > .section-head {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--lab-color-line);
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.section > .body { padding: 12px; }
+
+svg { display: block; max-width: 100%; height: auto; }
+
+/* ---------- таблица ---------- */
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--lab-text-small);
+  font-variant-numeric: tabular-nums;
+}
+
+th {
+  text-align: left;
+  font-family: var(--lab-font-mono);
+  font-size: var(--lab-text-label);
+  letter-spacing: var(--lab-tracking-label);
+  text-transform: uppercase;
+  color: var(--lab-color-ink-muted);
+  font-weight: 400;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--lab-color-line);
+  white-space: nowrap;
+}
+
+td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--lab-color-line);
+  vertical-align: top;
+}
+
+tbody tr:last-child td { border-bottom: 0; }
+
+tbody tr { cursor: pointer; }
+tbody tr:hover { background: var(--lab-color-raise); }
+tbody tr[aria-selected="true"] { background: var(--lab-color-raise); box-shadow: inset 2px 0 0 var(--lab-color-accent); }
+
+code {
+  font-family: var(--lab-font-mono);
+  font-size: var(--lab-text-small);
+  color: var(--lab-color-ink-strong);
+}
+
+/* ---------- инспектор ---------- */
+.inspector { padding: 12px; display: flex; flex-direction: column; gap: 16px; }
+
+.field { display: flex; flex-direction: column; gap: 2px; }
+
+.field .v {
+  font-family: var(--lab-font-mono);
+  font-size: var(--lab-text-value);
+  color: var(--lab-color-ink-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+.field .v.wrap { font-size: var(--lab-text-small); line-height: 1.5; }
+
+.title {
+  font-size: var(--lab-text-value);
+  color: var(--lab-color-ink-strong);
+  font-weight: 500;
+  margin: 0;
+}
+
+.hint { color: var(--lab-color-ink-faint); font-size: var(--lab-text-small); }
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 16px;
+  padding: 0 6px;
+  border: 1px solid var(--lab-color-line-strong);
+  border-radius: var(--lab-radius-control);
+  font-family: var(--lab-font-mono);
+  font-size: var(--lab-text-label);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--lab-color-ink);
+}
+
+.chip.ok { color: var(--lab-color-ok); border-color: currentColor; }
+.chip.warn { color: var(--lab-color-warn); border-color: currentColor; }
+.chip.bad { color: var(--lab-color-danger); border-color: currentColor; }
+
+.chips { display: flex; flex-wrap: wrap; gap: 4px; }
+
+/* ---------- строка статуса ---------- */
+.statusbar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: var(--lab-size-control);
+  padding: 4px 16px;
+  background: var(--lab-color-panel);
+  border-top: 1px solid var(--lab-color-line);
+  font-family: var(--lab-font-mono);
+  font-size: var(--lab-text-label);
+  letter-spacing: 0.04em;
+  color: var(--lab-color-ink-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.statusbar .spacer { flex: 1; }
+.ok-text { color: var(--lab-color-ok); }
+.warn-text { color: var(--lab-color-warn); }
+.bad-text { color: var(--lab-color-danger); }
+
+/* ---------- адаптив ---------- */
+@media (max-width: 1023px) {
+  .frame { grid-template-columns: var(--lab-size-panel-start-lg) minmax(0, 1fr); }
+  .panel-end { display: none; }
+}
+
+@media (max-width: 767px) {
+  .frame { grid-template-columns: minmax(0, 1fr); }
+  .panel-start { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; }
+}

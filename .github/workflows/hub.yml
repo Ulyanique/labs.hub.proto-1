@@ -29,5 +29,8 @@ jobs:
       - name: Каталог соответствует реестру
         run: npm run check
 
+      - name: Контраст токенов (UI-07)
+        run: npm run contrast
+
       - name: Тесты гейтов
         run: npm test

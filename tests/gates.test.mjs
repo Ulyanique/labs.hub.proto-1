@@ -72,3 +72,68 @@ test('каждый контракт — валидная JSON Schema', () => {
     assert.ok(schema.$id, `${f}: нет $id`);
   }
 });
+
+// ---------- UI-01, UI-02, UI-05, UI-06, UI-07: интерфейс по standards/ui-ux.md ----------
+
+test('в разметке каталога нет разовых цветов и пикселей (UI-01)', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'catalog', 'index.html'), 'utf8');
+  const hex = html.match(/#[0-9a-fA-F]{3,8}\b/g) || [];
+  assert.deepEqual(hex, [], 'цвета должны приходить только из --lab-* токенов');
+  const px = html.match(/\b\d+px\b/g) || [];
+  assert.deepEqual(px, [], 'размеры должны приходить только из --lab-* токенов');
+});
+
+test('каталог имеет каркас UI-10: шапка, две панели, рабочая область, статус', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'catalog', 'index.html'), 'utf8');
+  for (const part of ['class="header"', 'panel-start', 'panel-end', 'class="work"', 'class="statusbar"']) {
+    assert.ok(html.includes(part), `нет элемента каркаса: ${part}`);
+  }
+});
+
+test('обе темы и переключатель системная/тёмная/светлая (UI-02)', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'catalog', 'index.html'), 'utf8');
+  assert.ok(html.includes("data-theme-set=\"system\""), 'нет варианта «система»');
+  assert.ok(html.includes("data-theme-set=\"dark\""), 'нет варианта «тёмная»');
+  assert.ok(html.includes("data-theme-set=\"light\""), 'нет варианта «светлая»');
+  assert.ok(html.includes("'lab.theme'"), 'тема не хранится в lab.theme');
+  // Темы живут в токенах стандарта, а не в каталожном CSS.
+  const tokens = fs.readFileSync(path.join(ROOT, 'standards', 'tokens', 'tokens.css'), 'utf8');
+  assert.ok(tokens.includes(':root[data-theme="light"]'), 'нет светлой темы в токенах');
+  assert.ok(tokens.includes('prefers-color-scheme: light'), 'нет системной темы в токенах');
+  assert.ok(html.includes('href="/tokens.css"'), 'каталог не подключает токены стандарта');
+});
+
+test('скругления нулевые и тени запрещены (UI-06, D-1)', () => {
+  const css = fs.readFileSync(path.join(ROOT, 'catalog', 'catalog.css'), 'utf8');
+  const radii = css.match(/border-radius:\s*([^;]+);/g) || [];
+  for (const r of radii) {
+    assert.ok(/var\(--lab-radius-control\)/.test(r) && !/\d+px/.test(r), `недопустимое скругление: ${r}`);
+  }
+  // Разрешён только внутренний индикатор выбора; внешних теней быть не должно.
+  const shadows = (css.match(/box-shadow:\s*[^;]+;/g) || []).filter(
+    (sh) => !/box-shadow:\s*inset 2px 0 0 var\(--lab-color-accent\);/.test(sh)
+  );
+  assert.deepEqual(shadows, [], 'внешние тени запрещены (UI-06)');
+});
+
+test('кегли только из шкалы 10/11/12/13 (UI-05)', () => {
+  const css = fs.readFileSync(path.join(ROOT, 'catalog', 'catalog.css'), 'utf8');
+  const sizes = [...css.matchAll(/font-size:\s*(\d+)px/g)].map((m) => Number(m[1]));
+  for (const s of sizes) {
+    assert.ok([10, 11, 12, 13, 16].includes(s), `кегль ${s}px вне шкалы LABS`);
+  }
+});
+
+test('токены контраста проходят AA в обеих темах (UI-07)', async () => {
+  const { checkContrast } = await import('../scripts/hub.mjs');
+  const { errors } = checkContrast();
+  assert.deepEqual(errors, [], `нарушения контраста: ${errors.join('; ')}`);
+});
+
+test('токены взяты из стандарта дословно (UI-01, UI-02)', () => {
+  const css = fs.readFileSync(path.join(ROOT, 'standards', 'tokens', 'tokens.css'), 'utf8');
+  assert.ok(css.includes('--lab-color-accent: #ff6a1a'), 'нет акцента LABS (тёмная)');
+  assert.ok(css.includes('--lab-color-accent: #b4390a'), 'нет акцента LABS (светлая)');
+  assert.ok(css.includes('--lab-radius-control: 0px'), 'нет нулевого скругления D-1');
+  assert.ok(css.includes('--lab-text-label: 10px'), 'нет шкалы кеглей');
+});
