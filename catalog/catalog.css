@@ -431,3 +431,31 @@ code {
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }
+
+/* ---------- утилиты раскладки (вместо inline-стилей, UI-01) ---------- */
+.body-flush { padding: 0; }
+a.plain { color: inherit; }
+table.spaced { margin-top: 12px; }
+
+/* ---------- индикаторы оркестратора ---------- */
+table.meters td { border-bottom: 1px solid var(--lab-color-line); padding: 4px 8px; }
+table.meters td:first-child { width: 40%; color: var(--lab-color-ink-muted); }
+table.meters td.num { text-align: right; font-family: var(--lab-font-mono); font-variant-numeric: tabular-nums; }
+
+.meter {
+  display: block;
+  height: 6px;
+  background: var(--lab-color-raise);
+  border: 1px solid var(--lab-color-line);
+}
+
+.meter > i { display: block; height: 100%; }
+.meter[data-pct="0"] > i { width: 0%; }
+.meter[data-pct="12"] > i, .meter[data-pct="17"] > i, .meter[data-pct="33"] > i, .meter[data-pct="50"] > i,
+.meter[data-pct="67"] > i, .meter[data-pct="83"] > i, .meter[data-pct="100"] > i { height: 100%; }
+.meter > i { width: var(--meter-fill, 0%); }
+.meter > i.ok { background: var(--lab-color-ok); }
+.meter > i.warn { background: var(--lab-color-warn); }
+.meter > i.bad { background: var(--lab-color-danger); }
+
+td .hint { display: block; max-width: 42ch; }

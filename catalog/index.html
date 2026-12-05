@@ -72,6 +72,52 @@
 
   <main class="work">
     <section class="section">
+  <div class="section-head"><span class="label">оркестратор</span><span class="spacer"></span><span class="count">план от 2026-12-05 13:21</span></div>
+  <div class="body">
+    <table class="meters"><tbody><tr><td>доступность</td><td><span class="meter" data-pct="100"><i class="ok"></i></span></td><td class="num">6/6</td></tr><tr><td>стандарт</td><td><span class="meter" data-pct="0"><i class="bad"></i></span></td><td class="num">0/6</td></tr><tr><td>тесты</td><td><span class="meter" data-pct="17"><i class="warn"></i></span></td><td class="num">1/6</td></tr><tr><td>CI</td><td><span class="meter" data-pct="0"><i class="bad"></i></span></td><td class="num">0/6</td></tr></tbody></table>
+    <table class="spaced">
+      <thead><tr><th>приоритет</th><th>#</th><th>действие</th><th>почему</th><th>охват</th></tr></thead>
+      <tbody><tr>
+  <td><span class="chip warn">P1</span></td>
+  <td><code>A-001</code></td>
+  <td>перевести стили на токены LABS (UI-01)</td>
+  <td><span class="hint">UI есть (4 файл(ов)), но токены LABS не используются — единый язык нарушен (UI-01)</span></td>
+  <td>6 лабораторий</td>
+</tr><tr>
+  <td><span class="chip warn">P1</span></td>
+  <td><code>A-002</code></td>
+  <td>дать P-0004 код или понизить статус</td>
+  <td><span class="hint">принятый паттерн без реализации — обещание, которое нельзя проверить</span></td>
+  <td>2 лабораторий</td>
+</tr><tr>
+  <td><span class="chip warn">P1</span></td>
+  <td><code>A-003</code></td>
+  <td>убрать Math.random(), перейти на общий генератор</td>
+  <td><span class="hint">Math.random() — 80 вызовов в 9 файлах: прямое нарушение P-0004</span></td>
+  <td>4 лабораторий</td>
+</tr><tr>
+  <td><span class="chip warn">P1</span></td>
+  <td><code>A-004</code></td>
+  <td>заявлен P-0004 без генератора с сидом</td>
+  <td><span class="hint">детерминизм нельзя задекларировать — он либо в коде, либо его нет</span></td>
+  <td>archon</td>
+</tr><tr>
+  <td><span class="chip warn">P1</span></td>
+  <td><code>A-005</code></td>
+  <td>скопировать standards/ в лаборатории (PR-14)</td>
+  <td><span class="hint">стандарт заявляет одинаковую папку во всех репозиториях — сейчас это неправда</span></td>
+  <td>6 лабораторий</td>
+</tr><tr>
+  <td><span class="chip ">P2</span></td>
+  <td><code>A-006</code></td>
+  <td>включить проверки качества (NO_TESTS)</td>
+  <td><span class="hint">нет .github — проверки не автоматизированы</span></td>
+  <td>6 лабораторий</td>
+</tr></tbody>
+    </table>
+  </div>
+</section>
+    <section class="section">
       <div class="section-head">
         <span class="label">карта заимствований</span>
         <span class="spacer"></span>
@@ -179,7 +225,7 @@
 
     <section class="section">
       <div class="section-head"><span class="label">реестр лабораторий</span><span class="spacer"></span><span class="count">6</span></div>
-      <div class="body" style="padding:0">
+      <div class="body body-flush">
         <table>
           <thead><tr><th>id</th><th>название</th><th>домен</th><th>стадия</th><th>берёт</th><th>агент</th><th>ревью</th></tr></thead>
           <tbody><tr tabindex="0" data-lab="fx" aria-selected="false">
@@ -242,7 +288,7 @@
 
     <section class="section">
       <div class="section-head"><span class="label">паттерны</span><span class="spacer"></span><span class="count">5</span></div>
-      <div class="body" style="padding:0">
+      <div class="body body-flush">
         <table>
           <thead><tr><th>id</th><th>паттерн</th><th>статус</th><th>зрелость</th><th>adopters</th></tr></thead>
           <tbody><tr data-pattern="P-0001">
@@ -296,7 +342,7 @@
 <div class="field"><span class="label">события</span><div class="chips"><span class="hint">не публикует</span></div></div>
 <div class="field"><span class="label">агент</span><span class="v">нет</span></div>
 <div class="field"><span class="label">ревью</span><span class="v ">2027-03-01</span></div>
-<div class="field"><span class="label">репозиторий</span><span class="v wrap"><a href="https://github.com/Ulyanique/fx.lab.proto-2" style="color:inherit">Ulyanique/fx.lab.proto-2</a></span></div></div>
+<div class="field"><span class="label">репозиторий</span><span class="v wrap"><a class="plain" href="https://github.com/Ulyanique/fx.lab.proto-2">Ulyanique/fx.lab.proto-2</a></span></div></div>
   </aside>
 </div>
 

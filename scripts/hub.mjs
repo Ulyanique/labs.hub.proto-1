@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import yaml from 'js-yaml';
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
+import { ghAvailable, auditLab, buildPlan, healthSummary, executePlan } from './orchestrator.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIRS = {
@@ -95,6 +96,15 @@ function fmtAjvErrors(errs) {
 }
 
 const TODAY = new Date().toISOString().slice(0, 10);
+
+/** Версия стандарта, на которую опирается хаб (из standards/manifest.json). */
+const MANIFEST_VERSION = (() => {
+  try {
+    return readJson(path.join(ROOT, 'standards', 'manifest.json')).version;
+  } catch {
+    return null;
+  }
+})();
 const daysUntil = (date) => Math.round((new Date(date + 'T00:00:00Z') - new Date(TODAY + 'T00:00:00Z')) / 86400000);
 
 /** Полная проверка реестра. Возвращает {errors, warnings, info, graph}. */
@@ -621,8 +631,55 @@ export function renderCatalog(graph, options = {}) {
 <div class="field"><span class="label">события</span><div class="chips">${selected.publishes.map((x) => `<span class="chip ok">${esc(x)}</span>`).join('') || '<span class="hint">не публикует</span>'}</div></div>
 <div class="field"><span class="label">агент</span><span class="v">${selected.agentReady ? 'готов' : 'нет'}</span></div>
 <div class="field"><span class="label">ревью</span><span class="v ${!selected.reviewBy || selected.reviewBy < today ? 'warn-text' : ''}">${esc(selected.reviewBy || 'не назначено')}</span></div>
-<div class="field"><span class="label">репозиторий</span><span class="v wrap"><a href="${esc(selected.repo || '#')}" style="color:inherit">${esc((selected.repo || '').replace('https://github.com/', ''))}</a></span></div>`
+<div class="field"><span class="label">репозиторий</span><span class="v wrap"><a class="plain" href="${esc(selected.repo || '#')}">${esc((selected.repo || '').replace('https://github.com/', ''))}</a></span></div>`
     : '<span class="hint">Нет данных</span>';
+
+  // --- панель оркестратора: читаем последний план, если он есть ---
+  let orchestratorPanel = '';
+  const planPath = path.join(DIRS.catalog, 'plan.json');
+  if (fs.existsSync(planPath)) {
+    try {
+      const plan = readJson(planPath);
+      const h = plan.health;
+      const bars = [
+        ['доступность', h.reachable, h.labs],
+        ['стандарт', h.withStandardsMirror, h.labs],
+        ['тесты', h.withTests, h.labs],
+        ['CI', h.withCi, h.labs],
+      ];
+      const barRows = bars
+        .map(([name, n, total]) => {
+          const pct = total ? Math.round((n / total) * 100) : 0;
+          const cls = n === total ? 'ok' : n === 0 ? 'bad' : 'warn';
+          // Ширина — через CSS-переменную на контейнере, без inline-стилей (UI-01).
+          return `<tr><td>${esc(name)}</td><td><span class="meter" data-pct="${pct}"><i class="${cls}"></i></span></td><td class="num">${n}/${total}</td></tr>`;
+        })
+        .join('');
+      const actionRows = (plan.actions || [])
+        .map(
+          (a) => `<tr>
+  <td><span class="chip ${a.priority === 'P0' ? 'bad' : a.priority === 'P1' ? 'warn' : ''}">${esc(a.priority)}</span></td>
+  <td><code>${esc(a.id)}</code></td>
+  <td>${esc(a.title)}</td>
+  <td><span class="hint">${esc(a.why)}</span></td>
+  <td>${esc(a.target)}</td>
+</tr>`
+        )
+        .join('');
+      orchestratorPanel = `<section class="section">
+  <div class="section-head"><span class="label">оркестратор</span><span class="spacer"></span><span class="count">план от ${esc((plan.generatedAt || '').slice(0, 16).replace('T', ' '))}</span></div>
+  <div class="body">
+    <table class="meters"><tbody>${barRows}</tbody></table>
+    <table class="spaced">
+      <thead><tr><th>приоритет</th><th>#</th><th>действие</th><th>почему</th><th>охват</th></tr></thead>
+      <tbody>${actionRows}</tbody>
+    </table>
+  </div>
+</section>`;
+    } catch {
+      orchestratorPanel = '';
+    }
+  }
 
   const problems = [];
   if (staleLabs.length) problems.push(`просрочено ревью: ${staleLabs.length}`);
@@ -667,6 +724,7 @@ export function renderCatalog(graph, options = {}) {
   </nav>
 
   <main class="work">
+    ${orchestratorPanel}
     <section class="section">
       <div class="section-head">
         <span class="label">карта заимствований</span>
@@ -685,7 +743,7 @@ export function renderCatalog(graph, options = {}) {
 
     <section class="section">
       <div class="section-head"><span class="label">реестр лабораторий</span><span class="spacer"></span><span class="count">${labList.length}</span></div>
-      <div class="body" style="padding:0">
+      <div class="body body-flush">
         <table>
           <thead><tr><th>id</th><th>название</th><th>домен</th><th>стадия</th><th>берёт</th><th>агент</th><th>ревью</th></tr></thead>
           <tbody>${labRows}</tbody>
@@ -695,7 +753,7 @@ export function renderCatalog(graph, options = {}) {
 
     <section class="section">
       <div class="section-head"><span class="label">паттерны</span><span class="spacer"></span><span class="count">${patList.length}</span></div>
-      <div class="body" style="padding:0">
+      <div class="body body-flush">
         <table>
           <thead><tr><th>id</th><th>паттерн</th><th>статус</th><th>зрелость</th><th>adopters</th></tr></thead>
           <tbody>${patRows}</tbody>
@@ -885,6 +943,163 @@ function cmdContrast() {
   process.exitCode = errors.length ? 1 : 0;
 }
 
+
+// ---------------- оркестратор ----------------
+
+const LEVEL = { error: C.red('ERR '), warn: C.yellow('WARN'), info: C.dim('INFO') };
+const PRIO = { P0: C.red('P0'), P1: C.yellow('P1'), P2: C.dim('P2') };
+
+/** Собирает аудит всех лабораторий. При отсутствии gh работает в офлайн-режиме. */
+function runAudit() {
+  const { graph, warnings, errors } = validate();
+  const std = ghAvailable();
+  let mirrorManifest = null;
+  const manifestPath = path.join(ROOT, 'standards', 'manifest.json');
+  if (fs.existsSync(manifestPath)) {
+    try {
+      mirrorManifest = readJson(manifestPath);
+    } catch {
+      mirrorManifest = null;
+    }
+  }
+  if (!std.available) {
+    return { online: false, error: std.error, audit: [], actions: [], health: null, graph, warnings, errors };
+  }
+  const audit = (graph.labs || []).map((lab) =>
+    auditLab({ ...lab, usesPatterns: lab.usesPatterns || [] }, { mirrorManifest })
+  );
+  const actions = buildPlan({ audit, validateResult: { warnings }, labs: graph.labs, graph });
+  const health = healthSummary({ audit, actions });
+  return { online: true, quota: std, audit, actions, health, graph, warnings, errors };
+}
+
+function cmdAudit() {
+  const r = runAudit();
+  console.log(C.bold('Аудит экосистемы LABS'));
+  console.log(C.dim(`источник факта: GitHub API · реестр: registry/labs/ · стандарт: v${MANIFEST_VERSION ?? '?'}`));
+  if (!r.online) {
+    console.log(`\n${C.yellow('⚠ офлайн-режим')}: GitHub недоступен (${r.error}).`);
+    console.log('  Аудит фактов пропущен. Проверки реестра доступны: npm run validate');
+    process.exitCode = 0;
+    return;
+  }
+  console.log(C.dim(`квота GitHub: ${r.quota.remaining}/${r.quota.limit}`));
+  console.log('');
+  console.log(C.bold('  id          репо  стандарт  тесты  CI   лицензия  коммит'));
+  for (const a of r.audit) {
+    const mark = (ok) => (ok ? C.green('✓') : C.red('✗'));
+    const days = a.staleDays === null ? '—' : `${a.staleDays}д`;
+    console.log(
+      `  ${a.id.padEnd(11)} ${mark(a.reachable) ? (a.reachable ? '✓' : '✗') : ''}     ` +
+        `${mark(a.hasSharedMirror)}        ${mark(a.hasTests)}    ${mark(a.hasCi)}   ` +
+        `${(a.license ?? '—').padEnd(8)} ${days}`
+    );
+  }
+  const findings = r.audit.flatMap((a) => a.findings.map((f) => ({ ...f, lab: a.id })));
+  if (findings.length) {
+    console.log(`\n${C.bold('Находки')} ${C.dim(`(${findings.length})`)}`);
+    for (const f of findings) console.log(`  ${LEVEL[f.level] || '     '} ${f.lab.padEnd(11)} ${f.text}`);
+  }
+  const h = r.health;
+  console.log(`\n${C.bold('Состояние')}`);
+  console.log(`  лабораторий: ${h.labs} · доступно: ${h.reachable} · со стандартом: ${h.withStandardsMirror} · с тестами: ${h.withTests} · с CI: ${h.withCi}`);
+  console.log(`  действий: ${PRIO.P0} ${h.actions.P0} · ${PRIO.P1} ${h.actions.P1} · ${PRIO.P2} ${h.actions.P2}`);
+  if (h.actions.P0 > 0) process.exitCode = 1;
+}
+
+function cmdPlan({ write = false } = {}) {
+  const r = runAudit();
+  if (!r.online) {
+    console.error(C.yellow('⚠ офлайн: план не может опираться на факты. Запусти при доступном GitHub.'));
+    process.exitCode = 2;
+    return;
+  }
+  console.log(C.bold('План действий — приоритет исполнения'));
+  for (const a of r.actions) {
+    console.log(`\n  ${PRIO[a.priority]} ${C.bold(a.id)} · ${a.title}`);
+    console.log(`     ${C.dim('почему:')} ${a.why}`);
+    console.log(`     ${C.dim('тип:')} ${a.kind} · ${C.dim('усилие:')} ${a.effort} · ${C.dim('цель:')} ${a.target}`);
+  }
+  const byKind = {};
+  for (const a of r.actions) byKind[a.kind] = (byKind[a.kind] || 0) + 1;
+  console.log(`\n${C.dim('по типам:')} ${Object.entries(byKind).map(([k, v]) => `${k} ${v}`).join(' · ')}`);
+  if (write) {
+    const payload = {
+      generatedAt: new Date().toISOString(),
+      source: 'GitHub API',
+      health: r.health,
+      actions: r.actions,
+      audit: r.audit.map((a) => ({ id: a.id, repo: a.repo, reachable: a.reachable, findings: a.findings })),
+    };
+    fs.mkdirSync(DIRS.catalog, { recursive: true });
+    fs.writeFileSync(path.join(DIRS.catalog, 'plan.json'), JSON.stringify(payload, null, 2) + '\n');
+    console.log(`\n${C.green('✓')} план записан: catalog/plan.json`);
+  }
+}
+
+function cmdRun({ apply = false } = {}) {
+  const r = runAudit();
+  if (!r.online) {
+    console.error(C.yellow('⚠ офлайн: исполнять нечего, факты недоступны.'));
+    process.exitCode = 2;
+    return;
+  }
+  const mode = apply ? 'apply' : 'dry';
+  const results = executePlan(r.actions, { mode, registryDir: DIRS.labs, patternsDir: DIRS.patterns });
+  console.log(C.bold(`Исполнение плана — режим ${apply ? C.red('APPLY') : C.green('DRY-RUN')}`));
+  if (!apply) console.log(C.dim('  по умолчанию ничего не меняется. Реальные изменения — только --apply.'));
+  const byStatus = {};
+  for (const x of results) byStatus[x.status] = (byStatus[x.status] || 0) + 1;
+  for (const x of results) {
+    const tag =
+      x.status === 'dry-run' ? C.dim('DRY ') :
+      x.status === 'ready' ? C.green('READY') :
+      x.status === 'blocked' ? C.yellow('HOLD') :
+      x.status === 'applied' ? C.green('DONE') : C.yellow('MAN ');
+    console.log(`  ${tag} ${x.id} ${x.code} — ${x.text}`);
+  }
+  console.log(`\n${C.dim('итого:')} ${Object.entries(byStatus).map(([k, v]) => `${k} ${v}`).join(' · ')}`);
+  if (byStatus.applied) {
+    console.log(C.green('\n✓ изменения внесены локально. Пересобери каталог: npm run build && npm test'));
+  }
+  if (byStatus.blocked) {
+    console.log(C.dim('\nHOLD = ждёт подтверждения владельца лаборатории. Это намеренное ограничение, не ошибка.'));
+  }
+}
+
+function cmdHealth() {
+  const r = runAudit();
+  if (!r.online) {
+    console.log(C.yellow('⚠ офлайн: показаны только проверки реестра'));
+    const { errors, warnings } = validate();
+    console.log(`  ошибок: ${errors.length} · предупреждений: ${warnings.length}`);
+    process.exitCode = errors.length ? 1 : 0;
+    return;
+  }
+  const h = r.health;
+  const bar = (n, total) => {
+    const w = 24;
+    const filled = total ? Math.round((n / total) * w) : 0;
+    return C.green('█'.repeat(filled)) + C.dim('░'.repeat(w - filled)) + ` ${n}/${total}`;
+  };
+  console.log(C.bold('\nLABS · здоровье экосистемы\n'));
+  console.log(`  доступность репозиториев   ${bar(h.reachable, h.labs)}`);
+  console.log(`  дословная копия стандарта  ${bar(h.withStandardsMirror, h.labs)}`);
+  console.log(`  тесты                      ${bar(h.withTests, h.labs)}`);
+  console.log(`  CI                         ${bar(h.withCi, h.labs)}`);
+  console.log('');
+  console.log(`  ${C.bold('готовность к агентам')}: ${(r.graph.labs || []).filter((l) => l.agentReady).length}/${h.labs}`);
+  console.log(`  ${C.bold('паттерны с кодом')}: ${(r.graph.patterns || []).filter((p) => p.providers.length).length}/${(r.graph.patterns || []).length}`);
+  console.log('');
+  console.log(`  действий ${PRIO.P0} ${h.actions.P0}  ${PRIO.P1} ${h.actions.P1}  ${PRIO.P2} ${h.actions.P2}`);
+  const findingsByCode = Object.entries(h.findingsByCode).sort((a, b) => b[1] - a[1]);
+  if (findingsByCode.length) {
+    console.log(`\n  ${C.bold('частые расхождения')}`);
+    for (const [code, n] of findingsByCode.slice(0, 6)) console.log(`    ${String(n).padStart(2)} · ${code}`);
+  }
+  if (h.actions.P0) process.exitCode = 1;
+}
+
 // ---------------- entry ----------------
 const [cmd, ...rest] = process.argv.slice(2);
 switch (cmd) {
@@ -906,7 +1121,19 @@ switch (cmd) {
   case 'contrast':
     cmdContrast();
     break;
+  case 'audit':
+    cmdAudit();
+    break;
+  case 'plan':
+    cmdPlan({ write: rest.includes('--write') });
+    break;
+  case 'health':
+    cmdHealth();
+    break;
+  case 'run':
+    cmdRun({ apply: rest.includes('--apply') });
+    break;
   default:
-    console.log('Команды: validate | doctor | build [--check] | contrast | new lab <id> | new pattern <P-0000> <title> | serve');
+    console.log('Команды: validate | doctor | build [--check] | contrast | audit | plan [--write] | health | run [--apply] | new lab <id> | new pattern <P-0000> <title> | serve');
     process.exitCode = cmd ? 1 : 0;
 }

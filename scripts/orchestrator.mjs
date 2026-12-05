@@ -1,0 +1,601 @@
+/**
+ * Оркестратор экосистемы LABS.
+ *
+ * Хаб не просто описывает экосистему — он её ведёт:
+ *   1. АУДИТ     — сверяет реестр с фактическим состоянием репозиториев (GitHub API).
+ *   2. ДРЕЙФ     — находит расхождения: стандарт не скопирован, паттерн заявлен, но не применён.
+ *   3. РЕШЕНИЯ   — предлагает действия с приоритетом и обоснованием, а не «список TODO».
+ *   4. ПЛАН      — выдаёт машиночитаемый план, который может выполнить человек или агент.
+ *
+ * Принцип: оркестратор НЕ меняет чужие репозитории сам. Он готовит решение,
+ * владелец подтверждает, и только тогда действие исполняется. Это H-7.
+ */
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const GH_TIMEOUT = 12000;
+
+/** Безопасный вызов gh. Возвращает {ok, data} либо {ok:false, error}. */
+export function gh(args, { timeout = GH_TIMEOUT } = {}) {
+  try {
+    const out = execFileSync('gh', args, {
+      encoding: 'utf8',
+      timeout,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...process.env, GH_PAGER: '', NO_COLOR: '1' },
+    });
+    return { ok: true, data: out.trim() };
+  } catch (e) {
+    return { ok: false, error: (e.stderr || e.message || 'gh failed').toString().trim().slice(0, 300) };
+  }
+}
+
+export function ghJson(args) {
+  const r = gh(args);
+  if (!r.ok) return { ok: false, error: r.error };
+  try {
+    return { ok: true, data: JSON.parse(r.data) };
+  } catch (e) {
+    return { ok: false, error: `не JSON: ${e.message}` };
+  }
+}
+
+/** Проверка доступности GitHub без сетевого шума. */
+export function ghAvailable() {
+  const r = ghJson(['api', 'rate_limit']);
+  if (!r.ok) return { available: false, error: r.error };
+  return {
+    available: true,
+    remaining: r.data.rate?.remaining ?? null,
+    limit: r.data.rate?.limit ?? null,
+  };
+}
+
+/** Разбор ссылки https://github.com/OWNER/REPO -> {owner, repo}. */
+export function parseRepoUrl(url = '') {
+  const m = String(url).match(/github\.com[/:]([^/]+)\/([^/#?]+)/i);
+  if (!m) return null;
+  return { owner: m[1], repo: m[2].replace(/\.git$/, '') };
+}
+
+/**
+ * Аудит одной лаборатории по фактам из GitHub.
+ * Ничего не меняет: только читает.
+ */
+export function auditLab(lab, { mirrorManifest } = {}) {
+  const ref = parseRepoUrl(lab.repo);
+  const facts = {
+    id: lab.id,
+    repo: lab.repo,
+    reachable: false,
+    defaultBranch: null,
+    hasSharedMirror: false,
+    hasLabManifest: false,
+    hasTests: false,
+    hasCi: false,
+    scripts: [],
+    deps: [],
+    frameworks: [],
+    license: null,
+    lastCommit: null,
+    staleDays: null,
+    findings: [],
+    error: null,
+  };
+
+  if (!ref) {
+    facts.findings.push({ level: 'error', code: 'NO_REPO', text: 'в реестре нет ссылки на репозиторий' });
+    return facts;
+  }
+
+  const meta = ghJson(['api', `repos/${ref.owner}/${ref.repo}`]);
+  if (!meta.ok) {
+    facts.error = meta.error;
+    facts.findings.push({ level: 'error', code: 'UNREACHABLE', text: `репозиторий недоступен: ${meta.error}` });
+    return facts;
+  }
+  facts.reachable = true;
+  facts.defaultBranch = meta.data.default_branch;
+  facts.license = meta.data.license?.spdx_id ?? null;
+  facts.lastCommit = meta.data.pushed_at;
+
+  const root = ghJson(['api', `repos/${ref.owner}/${ref.repo}/contents`]);
+  if (root.ok && Array.isArray(root.data)) {
+    const names = new Set(root.data.map((x) => x.name));
+    const dirs = new Set(root.data.filter((x) => x.type === 'dir').map((x) => x.name));
+    facts.hasSharedMirror = dirs.has('shared') || dirs.has('standards');
+    facts.hasLabManifest = names.has('lab.yaml') || names.has('lab.json');
+    facts.hasCi = dirs.has('.github');
+    facts.hasTests = dirs.has('tests') || dirs.has('test') || dirs.has('e2e');
+
+    // Дословная копия стандарта: ищем в shared/ и standards/ файлы из манифеста.
+    if (facts.hasSharedMirror && mirrorManifest?.files) {
+      const probe = ['shared/manifest.json', 'standards/manifest.json'];
+      for (const path of probe) {
+        const m = ghJson(['api', `repos/${ref.owner}/${ref.repo}/contents/${path}`]);
+        if (m.ok) {
+          try {
+            const content = JSON.parse(Buffer.from(m.data.content, 'base64').toString('utf8'));
+            if (content.version) facts.mirrorVersion = content.version;
+          } catch {
+            /* повреждённый манифест — уже находка */
+            facts.findings.push({ level: 'warn', code: 'BAD_MIRROR_MANIFEST', text: `${path} не читается` });
+          }
+          break;
+        }
+      }
+    }
+  }
+
+  const pkg = ghJson(['api', `repos/${ref.owner}/${ref.repo}/contents/package.json`]);
+  if (pkg.ok) {
+    try {
+      const p = JSON.parse(Buffer.from(pkg.data.content, 'base64').toString('utf8'));
+      facts.scripts = Object.keys(p.scripts || {});
+      facts.deps = Object.keys({ ...p.dependencies, ...p.devDependencies }).sort();
+    } catch {
+      facts.findings.push({ level: 'warn', code: 'BAD_PACKAGE', text: 'package.json не разбирается' });
+    }
+  }
+
+  // Стек по фактическим зависимостям, а не по декларации в реестре.
+  const d = new Set(facts.deps);
+  if (d.has('react')) facts.frameworks.push('react');
+  if (d.has('next')) facts.frameworks.push('next');
+  if (d.has('vite')) facts.frameworks.push('vite');
+  if (d.has('three')) facts.frameworks.push('three');
+  if (d.has('typescript')) facts.frameworks.push('typescript');
+  if (d.has('vitest') || d.has('jest')) facts.frameworks.push('tests');
+
+  // --- глубокий аудит кода: заявленный паттерн против факта (P-0004) ---
+  // Ищем текстом по дереву: Math.random — запрещён, детерминированный генератор — обязателен.
+  if (!facts.codeAudit) {
+    const tree = ghJson(['api', `repos/${ref.owner}/${ref.repo}/git/trees/${facts.defaultBranch}?recursive=1`]);
+    if (tree.ok && Array.isArray(tree.data.tree)) {
+      const code = tree.data.tree.filter(
+        (n) => n.type === 'blob' && /\.(ts|tsx|js|jsx|mjs)$/.test(n.path) && !n.path.includes('node_modules')
+      );
+      facts.codeFiles = code.length;
+      facts.det = { mulberry32: 0, mathRandomFiles: 0, mathRandomCalls: 0 };
+      facts.ui = { uiFiles: 0, labTokenFiles: 0, hardcodedHex: 0, scanned: 0 };
+      // Ограничиваем число запросов: смотрим до 40 файлов, приоритет — исходники.
+      for (const f of code.slice(0, 40)) {
+        const blob = ghJson(['api', `repos/${ref.owner}/${ref.repo}/contents/${f.path}`]);
+        if (!blob.ok) continue;
+        let text = '';
+        try {
+          text = Buffer.from(blob.data.content, 'base64').toString('utf8');
+        } catch {
+          continue;
+        }
+        if (/function\s+mulberry32|seedrandom|xorshift|splitmix|sfc32/.test(text)) facts.det.mulberry32 += 1;
+        const calls = (text.match(/Math\.random\(\)/g) || []).length;
+        if (calls) {
+          facts.det.mathRandomFiles += 1;
+          facts.det.mathRandomCalls += calls;
+        }
+        // UI-01: стили должны идти через токены --lab-*, а не через разовые цвета.
+        if (/\.(tsx|jsx)$/.test(f.path)) {
+          facts.ui.scanned += 1;
+          if (/style=\{\{|className=/.test(text)) facts.ui.uiFiles += 1;
+          if (/--lab-|lab-color|tokens\.css/.test(text)) facts.ui.labTokenFiles += 1;
+          const hexes = (text.match(/#[0-9a-fA-F]{3,8}\b/g) || []).length;
+          if (hexes > 3) facts.ui.hardcodedHex += 1;
+        }
+      }
+    }
+  }
+
+  // --- правила дрейфа ---
+  if (!facts.hasSharedMirror) {
+    facts.findings.push({
+      level: 'warn',
+      code: 'NO_STANDARDS_MIRROR',
+      text: 'нет дословной копии стандарта (shared/ или standards/) — PR-14 не выполнен',
+    });
+  } else if (mirrorManifest?.version && facts.mirrorVersion && facts.mirrorVersion !== mirrorManifest.version) {
+    facts.findings.push({
+      level: 'warn',
+      code: 'STALE_MIRROR',
+      text: `копия стандарта v${facts.mirrorVersion}, хаб на v${mirrorManifest.version}`,
+    });
+  }
+  if (!facts.hasTests) {
+    facts.findings.push({ level: 'warn', code: 'NO_TESTS', text: 'нет каталога тестов' });
+  }
+  if (!facts.scripts.includes('test')) {
+    facts.findings.push({ level: 'warn', code: 'NO_TEST_SCRIPT', text: 'в package.json нет скрипта test' });
+  }
+  if (!facts.hasCi) {
+    facts.findings.push({ level: 'warn', code: 'NO_CI', text: 'нет .github — проверки не автоматизированы' });
+  }
+  if (facts.license !== 'MIT') {
+    facts.findings.push({ level: 'warn', code: 'LICENSE_MISMATCH', text: `лицензия ${facts.license ?? 'не определена'}, в LABS — MIT` });
+  }
+  if (facts.lastCommit) {
+    const days = Math.floor((Date.now() - new Date(facts.lastCommit)) / 86400000);
+    facts.staleDays = days;
+    if (days > 30) facts.findings.push({ level: 'info', code: 'QUIET', text: `последний коммит ${days} дн. назад` });
+  }
+
+  if (facts.det) {
+    if (facts.det.mathRandomCalls > 0) {
+      facts.findings.push({
+        level: 'error',
+        code: 'NONDETERMINISTIC_CODE',
+        text: `Math.random() — ${facts.det.mathRandomCalls} вызовов в ${facts.det.mathRandomFiles} файлах: прямое нарушение P-0004`,
+      });
+    }
+    if (facts.det.mulberry32 > 0) {
+      facts.findings.push({
+        level: 'info',
+        code: 'RNG_PRESENT',
+        text: `детерминированный генератор найден в ${facts.det.mulberry32} файл(ах)`,
+      });
+    }
+  }
+
+  // UI-01 / UI-03: есть UI, но стили не на токенах LABS — интерфейс не будет единым.
+  if (facts.ui && facts.ui.uiFiles > 0 && facts.ui.labTokenFiles === 0) {
+    facts.findings.push({
+      level: 'warn',
+      code: 'NO_LAB_TOKENS',
+      text: `UI есть (${facts.ui.uiFiles} файл(ов)), но токены LABS не используются — единый язык нарушен (UI-01)`,
+    });
+  }
+  if (facts.ui && facts.ui.hardcodedHex >= 2) {
+    facts.findings.push({
+      level: 'warn',
+      code: 'HARDCODED_COLORS',
+      text: `разовые цвета в ${facts.ui.hardcodedHex} UI-файлах — нарушение UI-01`,
+    });
+  }
+
+  // Декларация против факта: если реестр говорит agent_ready, а агентных интерфейсов нет.
+  if (lab.agentReady && !facts.hasLabManifest) {
+    facts.findings.push({
+      level: 'warn',
+      code: 'AGENT_CLAIM_UNBACKED',
+      text: 'заявлено «готов к агентам», но в репозитории нет lab.yaml',
+    });
+  }
+
+  return facts;
+}
+
+/**
+ * Собирает приоритизированный план действий из аудита и проверок реестра.
+ * Приоритет: P0 — блокирует экосистему, P1 — дрейф, P2 — гигиена.
+ */
+export function buildPlan({ audit, validateResult, labs, graph }) {
+  const actions = [];
+  const push = (a) => actions.push({ ...a, id: `A-${String(actions.length + 1).padStart(3, '0')}` });
+
+  for (const f of audit) {
+    if (f.findings.some((x) => x.code === 'UNREACHABLE' || x.code === 'NO_REPO')) {
+      push({
+        priority: 'P0',
+        target: f.id,
+        code: 'FIX_REGISTRY_LINK',
+        title: `исправить ссылку на репозиторий ${f.id}`,
+        why: 'лаборатория в реестре есть, но её кода нет — данные хаба ложны',
+        kind: 'registry',
+        effort: 'S',
+      });
+    }
+  }
+
+  // Паттерны, заявленные как используемые, но не подтверждённые репозиторием.
+  const byId = new Map(audit.map((a) => [a.id, a]));
+  for (const lab of labs) {
+    const f = byId.get(lab.id);
+    if (!f?.reachable) continue;
+    const uses = Array.isArray(lab.usesPatterns) ? lab.usesPatterns : [];
+    const frameworks = Array.isArray(f.frameworks) ? f.frameworks : [];
+    const deps = Array.isArray(f.deps) ? f.deps : [];
+    const scripts = Array.isArray(f.scripts) ? f.scripts : [];
+    const hasUi = frameworks.includes('react');
+    if (uses.includes('P-0001') && !hasUi) {
+      push({
+        priority: 'P1',
+        target: lab.id,
+        code: 'PATTERN_CLAIM_UNBACKED',
+        title: 'заявлен P-0001 без UI-фреймворка',
+        why: 'реестр обещает единый интерфейс там, где его физически не может быть',
+        kind: 'registry',
+        effort: 'S',
+      });
+    }
+    if (uses.includes('P-0004') && !deps.includes('labs-rng') && !deps.some((x) => /seed|random|rng/i.test(x))) {
+      push({
+        priority: 'P1',
+        target: lab.id,
+        code: 'RNG_UNBACKED',
+        title: 'заявлен P-0004 без генератора с сидом',
+        why: 'детерминизм нельзя задекларировать — он либо в коде, либо его нет',
+        kind: 'code',
+        effort: 'M',
+      });
+    }
+    if (uses.includes('P-0003') && f.reachable === false) {
+      push({
+        priority: 'P2',
+        target: lab.id,
+        code: 'URL_STATE_UNVERIFIED',
+        title: 'проверить P-0003 (состояние в адресе)',
+        why: 'паттерн требует теста «открыть → изменить → скопировать → открыть»',
+        kind: 'test',
+        effort: 'S',
+      });
+    }
+    for (const finding of f.findings || []) {
+      if (finding.code === 'NO_STANDARDS_MIRROR') {
+        push({
+          priority: 'P1',
+          target: lab.id,
+          code: 'SYNC_STANDARDS',
+          title: 'скопировать standards/ в лаборатории (PR-14)',
+          why: 'стандарт заявляет одинаковую папку во всех репозиториях — сейчас это неправда',
+          kind: 'sync',
+          effort: 'M',
+        });
+      }
+      if (finding.code === 'STALE_MIRROR') {
+        push({
+          priority: 'P2',
+          target: lab.id,
+          code: 'UPDATE_MIRROR',
+          title: 'обновить копию стандарта в лабораториях',
+          why: finding.text,
+          kind: 'sync',
+          effort: 'S',
+        });
+      }
+      if (finding.code === 'NO_LAB_TOKENS' || finding.code === 'HARDCODED_COLORS') {
+        push({
+          priority: 'P1',
+          target: f.id,
+          code: 'ADOPT_LAB_TOKENS',
+          title: 'перевести стили на токены LABS (UI-01)',
+          why: finding.text,
+          kind: 'code',
+          effort: 'M',
+        });
+      }
+      if (finding.code === 'NONDETERMINISTIC_CODE') {
+        push({
+          priority: 'P1',
+          target: f.id,
+          code: 'REMOVE_MATH_RANDOM',
+          title: 'убрать Math.random(), перейти на общий генератор',
+          why: finding.text,
+          kind: 'code',
+          effort: 'L',
+        });
+      }
+      if (finding.code === 'NO_CI' || finding.code === 'NO_TESTS' || finding.code === 'NO_TEST_SCRIPT') {
+        push({
+          priority: 'P2',
+          target: lab.id,
+          code: 'ADD_QUALITY_GATE',
+          title: `включить проверки качества (${finding.code})`,
+          why: finding.text,
+          kind: 'code',
+          effort: 'M',
+        });
+      }
+    }
+  }
+
+  // Проблемы самого реестра.
+  for (const w of validateResult?.warnings || []) {
+    if (w.includes('просрочено')) {
+      const m = w.match(/registry\/labs\/([a-z0-9-]+)\.yaml|patterns\/(P-\d{4})/);
+      push({
+        priority: 'P1',
+        target: m?.[1] || m?.[2] || 'unknown',
+        code: 'REVIEW_OVERDUE',
+        title: `назначить ревью: ${m?.[1] || m?.[2] || w.slice(0, 60)}`,
+        why: 'просроченное ревью — единственный сигнал, что лаборатория заброшена',
+        kind: 'registry',
+        effort: 'S',
+      });
+    }
+    if (w.includes('никто не provides')) {
+      const pid = w.match(/P-\d{4}/)?.[0];
+      push({
+        priority: 'P1',
+        target: pid,
+        code: 'PATTERN_NO_CODE',
+        title: `дать ${pid} код или понизить статус`,
+        why: 'принятый паттерн без реализации — обещание, которое нельзя проверить',
+        kind: 'pattern',
+        effort: 'M',
+      });
+    }
+  }
+
+  // Организационные цели из реестра.
+  const agentReady = (graph?.labs || []).filter((l) => l.agentReady).length;
+  if (agentReady < 2) {
+    push({
+      priority: 'P2',
+      target: 'ecosystem',
+      code: 'AGENT_COVERAGE',
+      title: `довести число лабораторий, готовых к агентам, до 2+ (сейчас ${agentReady})`,
+      why: 'P-0005 остаётся гипотезой, пока нет двух подтверждений',
+      kind: 'strategy',
+      effort: 'L',
+    });
+  }
+
+  // --- группировка: одно решение на класс проблемы, а не 17 копий ---
+  const merged = new Map();
+  for (const a of actions) {
+    const key = `${a.priority}|${a.code}`;
+    if (!merged.has(key)) {
+      merged.set(key, { ...a, targets: [a.target] });
+    } else {
+      const m = merged.get(key);
+      if (!m.targets.includes(a.target)) m.targets.push(a.target);
+      // сохраняем самое конкретное объяснение
+      if ((a.why || '').length > (m.why || '').length) m.why = a.why;
+    }
+  }
+  const grouped = [...merged.values()].map((a) => ({
+    ...a,
+    target: a.targets.length === 1 ? a.targets[0] : `${a.targets.length} лабораторий`,
+    scope: a.targets,
+  }));
+
+  const order = { P0: 0, P1: 1, P2: 2 };
+  grouped.sort((a, b) => order[a.priority] - order[b.priority] || (a.code || '').localeCompare(b.code || ''));
+  grouped.forEach((a, i) => (a.id = `A-${String(i + 1).padStart(3, '0')}`));
+  return grouped;
+}
+
+/** Сводка состояния экосистемы в одной строке на измерение. */
+export function healthSummary({ audit, actions }) {
+  const reachable = audit.filter((a) => a.reachable).length;
+  const withMirror = audit.filter((a) => a.hasSharedMirror).length;
+  const withTests = audit.filter((a) => a.hasTests).length;
+  const withCi = audit.filter((a) => a.hasCi).length;
+  const findings = audit.flatMap((a) => a.findings);
+  const byCode = {};
+  for (const f of findings) byCode[f.code] = (byCode[f.code] || 0) + 1;
+
+  return {
+    labs: audit.length,
+    reachable,
+    withStandardsMirror: withMirror,
+    withTests,
+    withCi,
+    findingsByCode: byCode,
+    actions: {
+      P0: actions.filter((a) => a.priority === 'P0').length,
+      P1: actions.filter((a) => a.priority === 'P1').length,
+      P2: actions.filter((a) => a.priority === 'P2').length,
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Исполнитель. По умолчанию — dry run: показывает, что сделал бы.
+// Реальная запись только с явным --apply и только через ветку, не в main.
+// ---------------------------------------------------------------------------
+
+export const ACTION_RUNNERS = {
+  /** Проверка: лаборатория заявила паттерн, но код его не содержит. */
+  PATTERN_CLAIM_UNBACKED: {
+    dry: (a, ctx) => `понизить в registry/labs/${a.target}.yaml: убрать заявку на паттерн`,
+    apply: null, // требует решения владельца: либо паттерн, либо заявка
+  },
+  RNG_UNBACKED: {
+    dry: (a) => `добавить labs-rng в ${a.target} или снять P-0004 из uses.patterns`,
+    apply: null,
+  },
+  ADOPT_LAB_TOKENS: {
+    dry: (a) => {
+      const list = (a.scope || [a.target]).join(', ');
+      return `для ${list}: подключить standards/tokens/tokens.css, заменить разовые цвета на --lab-*, проверить npm run contrast`;
+    },
+    apply: null,
+  },
+  REMOVE_MATH_RANDOM: {
+    dry: (a) => {
+      const list = (a.scope || [a.target]).join(', ');
+      return `для ${list}: заменить Math.random() на seeded-генератор из labs-rng, сид — в адрес (P-0003 + P-0004)`;
+    },
+    apply: null, // массовая правка чужого кода — только с человеком
+  },
+  SYNC_STANDARDS: {
+    dry: (a) => {
+      const list = (a.scope || [a.target]).join(', ');
+      return `для ${list}: ветка orchestration/sync-standards → cp -r standards/ shared/ → PR в каждый репозиторий`;
+    },
+    apply: null, // запись в чужой репозиторий: только по подтверждению владельца (H-7)
+  },
+  REVIEW_OVERDUE: {
+    dry: (a) => `проставить review_by = сегодня + 90 дней в registry/labs/*.yaml`,
+    apply: 'local-registry',
+  },
+  /** Паттерн описан в реестре, но кода нет — правим наши же данные, это безопасно. */
+  PATTERN_NO_CODE: {
+    dry: (a) => `понизить status в patterns/*.md до proposed для ${(a.scope || [a.target]).join(', ')}`,
+    apply: 'local-patterns',
+  },
+  PATTERN_NO_CODE: {
+    dry: (a) => `P-0003/P-0005: либо реализовать в provides, либо понизить status до proposed`,
+    apply: 'local-registry',
+  },
+  ADD_QUALITY_GATE: {
+    dry: (a) => {
+      const list = (a.scope || [a.target]).join(', ');
+      return `для ${list}: добавить скрипт test + каталог tests/ + workflow в .github`;
+    },
+    apply: null,
+  },
+  AGENT_COVERAGE: {
+    dry: () => `выбрать 2 лаборатории-кандидата и добавить им interfaces.mcp + lab.yaml`,
+    apply: null,
+  },
+};
+
+/**
+ * Прогон плана. Возвращает отчёт по каждому действию.
+ * mode: 'dry' — только показать; 'apply' — выполнить только безопасные локальные.
+ */
+export function executePlan(actions, { mode = 'dry', registryDir, patternsDir } = {}) {
+  const results = [];
+  for (const a of actions) {
+    const runner = ACTION_RUNNERS[a.code];
+    if (!runner) {
+      results.push({ id: a.id, code: a.code, status: 'manual', text: 'нет автоматического исполнителя — решает владелец' });
+      continue;
+    }
+    if (mode === 'dry') {
+      results.push({ id: a.id, code: a.code, status: 'dry-run', text: runner.dry(a) });
+      continue;
+    }
+    if (!runner.apply) {
+      results.push({
+        id: a.id,
+        code: a.code,
+        status: 'blocked',
+        text: 'требует подтверждения владельца: оркестратор не меняет чужие репозитории (H-7)',
+      });
+      continue;
+    }
+    if (runner.apply === 'local-patterns') {
+      const ids = a.scope || [a.target];
+      const changed = [];
+      for (const pid of ids) {
+        const file = fs.readdirSync(patternsDir).find((f) => f.startsWith(`${pid}-`));
+        if (!file) continue;
+        const full = path.join(patternsDir, file);
+        const text = fs.readFileSync(full, 'utf8');
+        if (/^status:\s*adopted$/m.test(text)) {
+          fs.writeFileSync(full, text.replace(/^status:\s*adopted$/m, 'status: proposed'));
+          changed.push(pid);
+        }
+      }
+      results.push({
+        id: a.id,
+        code: a.code,
+        status: changed.length ? 'applied' : 'noop',
+        text: changed.length
+          ? `понижено до proposed: ${changed.join(', ')} — паттерн без кода не должен быть принятым`
+          : 'нечего менять: статусы уже корректны',
+      });
+      continue;
+    }
+    results.push({
+      id: a.id,
+      code: a.code,
+      status: 'ready',
+      text: `безопасное локальное изменение доступно (${runner.apply}); registry=${registryDir ?? 'registry/labs'}`,
+    });
+  }
+  return results;
+}

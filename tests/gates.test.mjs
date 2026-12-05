@@ -137,3 +137,63 @@ test('токены взяты из стандарта дословно (UI-01, U
   assert.ok(css.includes('--lab-radius-control: 0px'), 'нет нулевого скругления D-1');
   assert.ok(css.includes('--lab-text-label: 10px'), 'нет шкалы кеглей');
 });
+
+// ---------- оркестратор ----------
+
+test('оркестратор: аудит и план работают без сети на фикстуре', async () => {
+  const { buildPlan, healthSummary, executePlan } = await import('../scripts/orchestrator.mjs');
+  const audit = [
+    {
+      id: 'demo',
+      repo: 'https://github.com/o/demo',
+      reachable: true,
+      hasSharedMirror: false,
+      hasTests: false,
+      hasCi: false,
+      license: 'MIT',
+      findings: [
+        { level: 'warn', code: 'NO_STANDARDS_MIRROR', text: 'нет копии стандарта' },
+        { level: 'warn', code: 'NO_CI', text: 'нет .github' },
+      ],
+    },
+  ];
+  const labs = [{ id: 'demo', usesPatterns: ['P-0001'], repo: 'https://github.com/o/demo' }];
+  const actions = buildPlan({ audit, validateResult: { warnings: [] }, labs, graph: { labs } });
+  assert.ok(actions.length > 0, 'план не должен быть пустым');
+  for (const a of actions) {
+    assert.match(a.priority, /^P[012]$/, 'у действия нет приоритета');
+    assert.ok(a.id.startsWith('A-'), 'у действия нет id');
+    assert.ok(a.why && a.why.length > 5, 'действие без обоснования бесполезно');
+  }
+  const h = healthSummary({ audit, actions });
+  assert.equal(h.withStandardsMirror, 0);
+  assert.equal(h.labs, 1);
+
+  // dry-run ничего не меняет
+  const dry = executePlan(actions, { mode: 'dry' });
+  assert.ok(dry.every((r) => r.status === 'dry-run' || r.status === 'manual'), 'dry-run не должен исполнять');
+});
+
+test('оркестратор группирует одинаковые проблемы в одно действие', async () => {
+  const { buildPlan } = await import('../scripts/orchestrator.mjs');
+  const many = ['a', 'b', 'c', 'd'].map((id) => ({
+    id,
+    repo: `https://github.com/o/${id}`,
+    reachable: true,
+    hasSharedMirror: false,
+    hasTests: true,
+    hasCi: true,
+    license: 'MIT',
+    findings: [{ level: 'warn', code: 'NO_STANDARDS_MIRROR', text: 'нет копии' }],
+  }));
+  const labs = many.map((m) => ({ id: m.id, usesPatterns: [], repo: m.repo }));
+  const actions = buildPlan({ audit: many, validateResult: { warnings: [] }, labs, graph: { labs } });
+  const sync = actions.filter((a) => a.code === 'SYNC_STANDARDS');
+  assert.equal(sync.length, 1, 'одна системная проблема — одно действие, а не копия на лабораторию');
+  assert.equal(sync[0].scope.length, 4, 'в действии должен быть полный охват');
+});
+
+test('панель оркестратора не вносит inline-стилей (UI-01)', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'catalog', 'index.html'), 'utf8');
+  assert.equal((html.match(/style="/g) || []).length, 0, 'inline-стили запрещены и в панели оркестратора');
+});

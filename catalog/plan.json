@@ -1,0 +1,407 @@
+{
+  "generatedAt": "2026-12-05T13:21:02.921Z",
+  "source": "GitHub API",
+  "health": {
+    "labs": 6,
+    "reachable": 6,
+    "withStandardsMirror": 0,
+    "withTests": 1,
+    "withCi": 0,
+    "findingsByCode": {
+      "NO_STANDARDS_MIRROR": 6,
+      "NO_TESTS": 5,
+      "NO_TEST_SCRIPT": 6,
+      "NO_CI": 6,
+      "NONDETERMINISTIC_CODE": 4,
+      "NO_LAB_TOKENS": 6,
+      "HARDCODED_COLORS": 3,
+      "RNG_PRESENT": 2,
+      "AGENT_CLAIM_UNBACKED": 2
+    },
+    "actions": {
+      "P0": 0,
+      "P1": 5,
+      "P2": 1
+    }
+  },
+  "actions": [
+    {
+      "priority": "P1",
+      "target": "6 лабораторий",
+      "code": "ADOPT_LAB_TOKENS",
+      "title": "перевести стили на токены LABS (UI-01)",
+      "why": "UI есть (4 файл(ов)), но токены LABS не используются — единый язык нарушен (UI-01)",
+      "kind": "code",
+      "effort": "M",
+      "id": "A-001",
+      "targets": [
+        "archon",
+        "cinematic",
+        "fx",
+        "mat",
+        "organ",
+        "parts"
+      ],
+      "scope": [
+        "archon",
+        "cinematic",
+        "fx",
+        "mat",
+        "organ",
+        "parts"
+      ]
+    },
+    {
+      "priority": "P1",
+      "target": "2 лабораторий",
+      "code": "PATTERN_NO_CODE",
+      "title": "дать P-0004 код или понизить статус",
+      "why": "принятый паттерн без реализации — обещание, которое нельзя проверить",
+      "kind": "pattern",
+      "effort": "M",
+      "id": "A-002",
+      "targets": [
+        "P-0004",
+        "P-0005"
+      ],
+      "scope": [
+        "P-0004",
+        "P-0005"
+      ]
+    },
+    {
+      "priority": "P1",
+      "target": "4 лабораторий",
+      "code": "REMOVE_MATH_RANDOM",
+      "title": "убрать Math.random(), перейти на общий генератор",
+      "why": "Math.random() — 80 вызовов в 9 файлах: прямое нарушение P-0004",
+      "kind": "code",
+      "effort": "L",
+      "id": "A-003",
+      "targets": [
+        "archon",
+        "fx",
+        "mat",
+        "organ"
+      ],
+      "scope": [
+        "archon",
+        "fx",
+        "mat",
+        "organ"
+      ]
+    },
+    {
+      "priority": "P1",
+      "target": "archon",
+      "code": "RNG_UNBACKED",
+      "title": "заявлен P-0004 без генератора с сидом",
+      "why": "детерминизм нельзя задекларировать — он либо в коде, либо его нет",
+      "kind": "code",
+      "effort": "M",
+      "id": "A-004",
+      "targets": [
+        "archon"
+      ],
+      "scope": [
+        "archon"
+      ]
+    },
+    {
+      "priority": "P1",
+      "target": "6 лабораторий",
+      "code": "SYNC_STANDARDS",
+      "title": "скопировать standards/ в лаборатории (PR-14)",
+      "why": "стандарт заявляет одинаковую папку во всех репозиториях — сейчас это неправда",
+      "kind": "sync",
+      "effort": "M",
+      "id": "A-005",
+      "targets": [
+        "archon",
+        "cinematic",
+        "fx",
+        "mat",
+        "organ",
+        "parts"
+      ],
+      "scope": [
+        "archon",
+        "cinematic",
+        "fx",
+        "mat",
+        "organ",
+        "parts"
+      ]
+    },
+    {
+      "priority": "P2",
+      "target": "6 лабораторий",
+      "code": "ADD_QUALITY_GATE",
+      "title": "включить проверки качества (NO_TESTS)",
+      "why": "нет .github — проверки не автоматизированы",
+      "kind": "code",
+      "effort": "M",
+      "id": "A-006",
+      "targets": [
+        "archon",
+        "cinematic",
+        "fx",
+        "mat",
+        "organ",
+        "parts"
+      ],
+      "scope": [
+        "archon",
+        "cinematic",
+        "fx",
+        "mat",
+        "organ",
+        "parts"
+      ]
+    }
+  ],
+  "audit": [
+    {
+      "id": "archon",
+      "repo": "https://github.com/Ulyanique/archon.game.proto-3",
+      "reachable": true,
+      "findings": [
+        {
+          "level": "warn",
+          "code": "NO_STANDARDS_MIRROR",
+          "text": "нет дословной копии стандарта (shared/ или standards/) — PR-14 не выполнен"
+        },
+        {
+          "level": "warn",
+          "code": "NO_TESTS",
+          "text": "нет каталога тестов"
+        },
+        {
+          "level": "warn",
+          "code": "NO_TEST_SCRIPT",
+          "text": "в package.json нет скрипта test"
+        },
+        {
+          "level": "warn",
+          "code": "NO_CI",
+          "text": "нет .github — проверки не автоматизированы"
+        },
+        {
+          "level": "error",
+          "code": "NONDETERMINISTIC_CODE",
+          "text": "Math.random() — 80 вызовов в 9 файлах: прямое нарушение P-0004"
+        },
+        {
+          "level": "warn",
+          "code": "NO_LAB_TOKENS",
+          "text": "UI есть (4 файл(ов)), но токены LABS не используются — единый язык нарушен (UI-01)"
+        },
+        {
+          "level": "warn",
+          "code": "HARDCODED_COLORS",
+          "text": "разовые цвета в 2 UI-файлах — нарушение UI-01"
+        }
+      ]
+    },
+    {
+      "id": "cinematic",
+      "repo": "https://github.com/Ulyanique/cinematic.lab.proto-6",
+      "reachable": true,
+      "findings": [
+        {
+          "level": "warn",
+          "code": "NO_STANDARDS_MIRROR",
+          "text": "нет дословной копии стандарта (shared/ или standards/) — PR-14 не выполнен"
+        },
+        {
+          "level": "warn",
+          "code": "NO_TEST_SCRIPT",
+          "text": "в package.json нет скрипта test"
+        },
+        {
+          "level": "warn",
+          "code": "NO_CI",
+          "text": "нет .github — проверки не автоматизированы"
+        },
+        {
+          "level": "warn",
+          "code": "NO_LAB_TOKENS",
+          "text": "UI есть (1 файл(ов)), но токены LABS не используются — единый язык нарушен (UI-01)"
+        }
+      ]
+    },
+    {
+      "id": "fx",
+      "repo": "https://github.com/Ulyanique/fx.lab.proto-2",
+      "reachable": true,
+      "findings": [
+        {
+          "level": "warn",
+          "code": "NO_STANDARDS_MIRROR",
+          "text": "нет дословной копии стандарта (shared/ или standards/) — PR-14 не выполнен"
+        },
+        {
+          "level": "warn",
+          "code": "NO_TESTS",
+          "text": "нет каталога тестов"
+        },
+        {
+          "level": "warn",
+          "code": "NO_TEST_SCRIPT",
+          "text": "в package.json нет скрипта test"
+        },
+        {
+          "level": "warn",
+          "code": "NO_CI",
+          "text": "нет .github — проверки не автоматизированы"
+        },
+        {
+          "level": "error",
+          "code": "NONDETERMINISTIC_CODE",
+          "text": "Math.random() — 2 вызовов в 2 файлах: прямое нарушение P-0004"
+        },
+        {
+          "level": "info",
+          "code": "RNG_PRESENT",
+          "text": "детерминированный генератор найден в 2 файл(ах)"
+        },
+        {
+          "level": "warn",
+          "code": "NO_LAB_TOKENS",
+          "text": "UI есть (8 файл(ов)), но токены LABS не используются — единый язык нарушен (UI-01)"
+        },
+        {
+          "level": "warn",
+          "code": "HARDCODED_COLORS",
+          "text": "разовые цвета в 2 UI-файлах — нарушение UI-01"
+        }
+      ]
+    },
+    {
+      "id": "mat",
+      "repo": "https://github.com/Ulyanique/mat.lab.proto-2",
+      "reachable": true,
+      "findings": [
+        {
+          "level": "warn",
+          "code": "NO_STANDARDS_MIRROR",
+          "text": "нет дословной копии стандарта (shared/ или standards/) — PR-14 не выполнен"
+        },
+        {
+          "level": "warn",
+          "code": "NO_TESTS",
+          "text": "нет каталога тестов"
+        },
+        {
+          "level": "warn",
+          "code": "NO_TEST_SCRIPT",
+          "text": "в package.json нет скрипта test"
+        },
+        {
+          "level": "warn",
+          "code": "NO_CI",
+          "text": "нет .github — проверки не автоматизированы"
+        },
+        {
+          "level": "error",
+          "code": "NONDETERMINISTIC_CODE",
+          "text": "Math.random() — 4 вызовов в 3 файлах: прямое нарушение P-0004"
+        },
+        {
+          "level": "info",
+          "code": "RNG_PRESENT",
+          "text": "детерминированный генератор найден в 1 файл(ах)"
+        },
+        {
+          "level": "warn",
+          "code": "NO_LAB_TOKENS",
+          "text": "UI есть (6 файл(ов)), но токены LABS не используются — единый язык нарушен (UI-01)"
+        },
+        {
+          "level": "warn",
+          "code": "AGENT_CLAIM_UNBACKED",
+          "text": "заявлено «готов к агентам», но в репозитории нет lab.yaml"
+        }
+      ]
+    },
+    {
+      "id": "organ",
+      "repo": "https://github.com/Ulyanique/organ.lab.proto-2",
+      "reachable": true,
+      "findings": [
+        {
+          "level": "warn",
+          "code": "NO_STANDARDS_MIRROR",
+          "text": "нет дословной копии стандарта (shared/ или standards/) — PR-14 не выполнен"
+        },
+        {
+          "level": "warn",
+          "code": "NO_TESTS",
+          "text": "нет каталога тестов"
+        },
+        {
+          "level": "warn",
+          "code": "NO_TEST_SCRIPT",
+          "text": "в package.json нет скрипта test"
+        },
+        {
+          "level": "warn",
+          "code": "NO_CI",
+          "text": "нет .github — проверки не автоматизированы"
+        },
+        {
+          "level": "error",
+          "code": "NONDETERMINISTIC_CODE",
+          "text": "Math.random() — 14 вызовов в 5 файлах: прямое нарушение P-0004"
+        },
+        {
+          "level": "warn",
+          "code": "NO_LAB_TOKENS",
+          "text": "UI есть (5 файл(ов)), но токены LABS не используются — единый язык нарушен (UI-01)"
+        },
+        {
+          "level": "warn",
+          "code": "HARDCODED_COLORS",
+          "text": "разовые цвета в 4 UI-файлах — нарушение UI-01"
+        }
+      ]
+    },
+    {
+      "id": "parts",
+      "repo": "https://github.com/Ulyanique/parts.lab.proto-4",
+      "reachable": true,
+      "findings": [
+        {
+          "level": "warn",
+          "code": "NO_STANDARDS_MIRROR",
+          "text": "нет дословной копии стандарта (shared/ или standards/) — PR-14 не выполнен"
+        },
+        {
+          "level": "warn",
+          "code": "NO_TESTS",
+          "text": "нет каталога тестов"
+        },
+        {
+          "level": "warn",
+          "code": "NO_TEST_SCRIPT",
+          "text": "в package.json нет скрипта test"
+        },
+        {
+          "level": "warn",
+          "code": "NO_CI",
+          "text": "нет .github — проверки не автоматизированы"
+        },
+        {
+          "level": "warn",
+          "code": "NO_LAB_TOKENS",
+          "text": "UI есть (4 файл(ов)), но токены LABS не используются — единый язык нарушен (UI-01)"
+        },
+        {
+          "level": "warn",
+          "code": "AGENT_CLAIM_UNBACKED",
+          "text": "заявлено «готов к агентам», но в репозитории нет lab.yaml"
+        }
+      ]
+    }
+  ]
+}
