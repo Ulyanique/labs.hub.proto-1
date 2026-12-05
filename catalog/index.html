@@ -72,63 +72,69 @@
 
   <main class="work">
     <section class="section">
-  <div class="section-head"><span class="label">оркестратор</span><span class="spacer"></span><span class="count">план от 2026-12-05 13:36</span></div>
+  <div class="section-head"><span class="label"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="16" y="16" width="6" height="6" rx="1" /> <rect x="2" y="16" width="6" height="6" rx="1" /> <rect x="9" y="2" width="6" height="6" rx="1" /> <path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3" /> <path d="M12 12V8" /></svg>оркестратор</span><span class="spacer"></span><span class="count">план от 2026-12-05 13:42</span></div>
   <div class="body">
     <table class="meters"><tbody><tr><td>доступность</td><td><span class="meter m-100"><i class="ok"></i></span></td><td class="num">6/6</td></tr><tr><td>стандарт</td><td><span class="meter m-17"><i class="warn"></i></span></td><td class="num">1/6</td></tr><tr><td>тесты</td><td><span class="meter m-100"><i class="ok"></i></span></td><td class="num">6/6</td></tr><tr><td>CI</td><td><span class="meter m-67"><i class="warn"></i></span></td><td class="num">4/6</td></tr></tbody></table>
     <table class="spaced">
       <thead><tr><th>приоритет</th><th>#</th><th>действие</th><th>почему</th><th>охват</th></tr></thead>
       <tbody><tr>
-  <td><span class="chip warn">P1</span></td>
+  <td><span class="chip warn"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /> <path d="M12 9v4" /> <path d="M12 17h.01" /></svg>P1</span></td>
   <td><code>A-001</code></td>
   <td>перевести стили на токены LABS (UI-01)</td>
   <td><span class="hint">UI есть (4 файл(ов)), но токены LABS не используются — единый язык нарушен (UI-01)</span></td>
   <td>6 лабораторий</td>
 </tr><tr>
-  <td><span class="chip warn">P1</span></td>
+  <td><span class="chip warn"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /> <path d="M12 9v4" /> <path d="M12 17h.01" /></svg>P1</span></td>
   <td><code>A-002</code></td>
   <td>вливать рабочую ветку в main</td>
   <td><span class="hint">работа на arena/c441a49d-archon-game-proto-3 (185 файлов), main — 115: достижения не влиты и не видны потребителям</span></td>
   <td>5 лабораторий</td>
 </tr><tr>
-  <td><span class="chip warn">P1</span></td>
+  <td><span class="chip warn"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /> <path d="M12 9v4" /> <path d="M12 17h.01" /></svg>P1</span></td>
   <td><code>A-003</code></td>
   <td>дать P-0004 код или понизить статус</td>
   <td><span class="hint">принятый паттерн без реализации — обещание, которое нельзя проверить</span></td>
   <td>2 лабораторий</td>
 </tr><tr>
-  <td><span class="chip warn">P1</span></td>
+  <td><span class="chip warn"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /> <path d="M12 9v4" /> <path d="M12 17h.01" /></svg>P1</span></td>
   <td><code>A-004</code></td>
   <td>убрать Math.random() — заявлен P-0004, но код недетерминирован</td>
   <td><span class="hint">Math.random() — 59 вызовов в 5 файлах при заявленном P-0004: заявка не подтверждается</span></td>
   <td>archon</td>
 </tr><tr>
-  <td><span class="chip warn">P1</span></td>
+  <td><span class="chip warn"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /> <path d="M12 9v4" /> <path d="M12 17h.01" /></svg>P1</span></td>
   <td><code>A-005</code></td>
   <td>заявлен P-0004 без генератора с сидом</td>
   <td><span class="hint">детерминизм нельзя задекларировать — он либо в коде, либо его нет</span></td>
   <td>archon</td>
 </tr><tr>
-  <td><span class="chip warn">P1</span></td>
+  <td><span class="chip warn"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /> <path d="M12 9v4" /> <path d="M12 17h.01" /></svg>P1</span></td>
   <td><code>A-006</code></td>
   <td>скопировать standards/ в лаборатории (PR-14)</td>
   <td><span class="hint">стандарт заявляет одинаковую папку во всех репозиториях — сейчас это неправда</span></td>
   <td>5 лабораторий</td>
 </tr><tr>
-  <td><span class="chip ">P2</span></td>
+  <td><span class="chip "><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /> <path d="M12 16v-4" /> <path d="M12 8h.01" /></svg>P2</span></td>
   <td><code>A-007</code></td>
   <td>добавить скрипт test — тесты нечем запускать</td>
   <td><span class="hint">нет .github — проверки не автоматизированы</span></td>
   <td>2 лабораторий</td>
 </tr><tr>
-  <td><span class="chip ">P2</span></td>
+  <td><span class="chip "><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /> <path d="M12 16v-4" /> <path d="M12 8h.01" /></svg>P2</span></td>
   <td><code>A-008</code></td>
   <td>предложить seeded-генератор (P-0004)</td>
   <td><span class="hint">Math.random() — 2 вызовов в 2 файлах: воспроизводимость недостижима (P-0004 не заявлен)</span></td>
   <td>2 лабораторий</td>
+</tr><tr>
+  <td><span class="chip "><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /> <path d="M12 16v-4" /> <path d="M12 8h.01" /></svg>P2</span></td>
+  <td><code>A-009</code></td>
+  <td>заменить эмодзи на иконки lucide (ICON-01)</td>
+  <td><span class="hint">2 эмодзи в UI-файлах — иконки заменяются на lucide (ICON-01)</span></td>
+  <td>fx</td>
 </tr></tbody>
     </table>
   </div>
-  <div class="section-head"><span class="label">целостность стандарта</span><span class="spacer"></span><span class="count">33/33 сверено с Drive</span></div>
+  <div class="section-head"><span class="label"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" /> <path d="m9 12 2 2 4-4" /></svg>целостность стандарта</span><span class="spacer"></span><span class="count">33/33 сверено с Drive</span></div>
     <div class="body">
       <p class="hint">Все 33 файлов стандарта совпадают с Drive по MD5. Но манифест v0.5.1 описывает <b>другие</b> байты для 5 файлов — их правили, не пересчитав хэши. Копия верна, устарел манифест.</p>
       <table class="spaced">
@@ -137,27 +143,27 @@
   <td><code>shared/BROWSER-TESTING.md</code></td>
   <td><code class="hint">775e7908</code></td>
   <td><code class="hint">502d461c</code></td>
-  <td><span class="chip ok">верно</span></td>
+  <td><span class="chip ok"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="верно"><path d="M20 6 9 17l-5-5" /></svg>верно</span></td>
 </tr><tr>
   <td><code>shared/EXCHANGE.md</code></td>
   <td><code class="hint">a54fac5e</code></td>
   <td><code class="hint">4a889bf6</code></td>
-  <td><span class="chip ok">верно</span></td>
+  <td><span class="chip ok"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="верно"><path d="M20 6 9 17l-5-5" /></svg>верно</span></td>
 </tr><tr>
   <td><code>shared/IDEAS.md</code></td>
   <td><code class="hint">62953717</code></td>
   <td><code class="hint">3e691cff</code></td>
-  <td><span class="chip ok">верно</span></td>
+  <td><span class="chip ok"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="верно"><path d="M20 6 9 17l-5-5" /></svg>верно</span></td>
 </tr><tr>
   <td><code>shared/PARTICIPANTS.md</code></td>
   <td><code class="hint">5cdf27f7</code></td>
   <td><code class="hint">8a59a4dc</code></td>
-  <td><span class="chip ok">верно</span></td>
+  <td><span class="chip ok"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="верно"><path d="M20 6 9 17l-5-5" /></svg>верно</span></td>
 </tr><tr>
   <td><code>shared/PRACTICES.md</code></td>
   <td><code class="hint">188f3cdc</code></td>
   <td><code class="hint">ec5c47e8</code></td>
-  <td><span class="chip ok">верно</span></td>
+  <td><span class="chip ok"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="верно"><path d="M20 6 9 17l-5-5" /></svg>верно</span></td>
 </tr></tbody>
       </table>
     </div>
@@ -339,35 +345,35 @@
           <tbody><tr data-pattern="P-0001">
   <td><code>P-0001</code></td>
   <td>Каркас кабинета — каталог, инспектор, чек-лист</td>
-  <td><span class="chip ok">adopted</span></td>
+  <td><span class="chip ok"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="принят"><path d="M20 6 9 17l-5-5" /></svg>adopted</span></td>
   <td>stable</td>
   <td><code>3</code></td>
 </tr>
 <tr data-pattern="P-0002">
   <td><code>P-0002</code></td>
   <td>Адаптер границы — изоляция внешнего формата за одним модулем</td>
-  <td><span class="chip ok">adopted</span></td>
+  <td><span class="chip ok"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="принят"><path d="M20 6 9 17l-5-5" /></svg>adopted</span></td>
   <td>stable</td>
   <td><code>5</code></td>
 </tr>
 <tr data-pattern="P-0003">
   <td><code>P-0003</code></td>
   <td>Состояние в адресе — ссылка как источник истины</td>
-  <td><span class="chip ok">adopted</span></td>
+  <td><span class="chip ok"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="принят"><path d="M20 6 9 17l-5-5" /></svg>adopted</span></td>
   <td>emerging</td>
   <td><code>2</code></td>
 </tr>
 <tr data-pattern="P-0004">
   <td><code>P-0004</code></td>
   <td>Детерминированный генератор — сид на входе, воспроизводимость на выходе</td>
-  <td><span class="chip ok">adopted</span></td>
+  <td><span class="chip ok"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="принят"><path d="M20 6 9 17l-5-5" /></svg>adopted</span></td>
   <td>stable</td>
   <td><code>1</code></td>
 </tr>
 <tr data-pattern="P-0005">
   <td><code>P-0005</code></td>
   <td>Порт-и-адаптер для агентов — один инструмент, одна операция</td>
-  <td><span class="chip ">proposed</span></td>
+  <td><span class="chip "><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="предложен"><circle cx="12" cy="12" r="10" /> <path d="M12 16v-4" /> <path d="M12 8h.01" /></svg>proposed</span></td>
   <td>experiment</td>
   <td><span class="bad-text">0</span></td>
 </tr></tbody>
@@ -396,7 +402,7 @@
   <span>5 паттернов</span>
   <span>28 связей</span>
   <span class="spacer"></span>
-  <span class="warn-text">⚠ без кода: 2</span>
+  <span class="warn-text"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /> <path d="M12 9v4" /> <path d="M12 17h.01" /></svg> без кода: 2</span>
   <span>UI-01…UI-10 · LABS 0.5.1</span>
 </footer>
 

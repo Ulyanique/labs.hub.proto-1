@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-05T13:36:17.581Z",
+  "generatedAt": "2026-12-05T13:42:54.889Z",
   "source": "GitHub API",
   "health": {
     "labs": 6,
@@ -15,6 +15,7 @@
       "NONDETERMINISTIC_CODE": 1,
       "NO_LAB_TOKENS": 6,
       "HARDCODED_COLORS": 2,
+      "EMOJI_AS_ICON": 1,
       "RNG_PRESENT": 3,
       "MATH_RANDOM_ADVISORY": 2,
       "AGENT_CLAIM_UNBACKED": 2
@@ -22,7 +23,7 @@
     "actions": {
       "P0": 0,
       "P1": 6,
-      "P2": 2
+      "P2": 3
     }
   },
   "actions": [
@@ -185,6 +186,22 @@
         "mat",
         "organ"
       ]
+    },
+    {
+      "priority": "P2",
+      "target": "fx",
+      "code": "REPLACE_EMOJI",
+      "title": "заменить эмодзи на иконки lucide (ICON-01)",
+      "why": "2 эмодзи в UI-файлах — иконки заменяются на lucide (ICON-01)",
+      "kind": "code",
+      "effort": "S",
+      "id": "A-009",
+      "targets": [
+        "fx"
+      ],
+      "scope": [
+        "fx"
+      ]
     }
   ],
   "audit": [
@@ -273,6 +290,11 @@
           "text": "нет дословной копии стандарта (shared/ или standards/) — PR-14 не выполнен"
         },
         {
+          "level": "warn",
+          "code": "EMOJI_AS_ICON",
+          "text": "2 эмодзи в UI-файлах — иконки заменяются на lucide (ICON-01)"
+        },
+        {
           "level": "info",
           "code": "RNG_PRESENT",
           "text": "детерминированный генератор найден в 1 файл(ах)"
@@ -334,7 +356,7 @@
         {
           "level": "warn",
           "code": "WORK_NOT_MERGED",
-          "text": "работа на arena/47708829-organ-lab-proto-2 (134 файлов), main — 27: достижения не влиты и не видны потребителям"
+          "text": "работа на arena/47708829-organ-lab-proto-2 (138 файлов), main — 27: достижения не влиты и не видны потребителям"
         },
         {
           "level": "warn",

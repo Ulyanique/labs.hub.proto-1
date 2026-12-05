@@ -215,12 +215,30 @@ tr[tabindex]:focus-visible {
 }
 
 .label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font-family: var(--lab-font-mono);
   font-size: var(--lab-text-label);
   letter-spacing: var(--lab-tracking-label);
   text-transform: uppercase;
   color: var(--lab-color-ink-muted);
 }
+
+/* ---------- иконки (ICON-01): только lucide, цвет из токена ---------- */
+.icon {
+  flex: none;
+  display: inline-block;
+  vertical-align: -0.15em;
+  color: inherit;
+  stroke-width: 2;
+}
+
+/* Внутри чипа иконка делит цвет с текстом чипа. */
+.chip .icon { margin-right: 4px; vertical-align: -0.2em; }
+
+/* Тема: солнце/луна — те же иконки lucide, что и везде. */
+.theme-toggle .icon { display: block; }
 
 .count {
   font-family: var(--lab-font-mono);

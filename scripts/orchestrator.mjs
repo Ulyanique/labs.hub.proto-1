@@ -63,6 +63,9 @@ export function parseRepoUrl(url = '') {
  * Аудит одной лаборатории по фактам из GitHub.
  * Ничего не меняет: только читает.
  */
+/** Пиктографические символы: иконка или маркер статуса в UI. ICON-01 их запрещает. */
+const EMOJI_RE = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}]/gu;
+
 /** Число blob'ов в дереве ветки; null, если ветку не удалось прочитать. */
 function treeFileCount(ref, branch) {
   const t = ghJson(['api', `repos/${ref.owner}/${ref.repo}/git/trees/${branch}?recursive=1`]);
@@ -211,7 +214,9 @@ export function auditLab(lab, { mirrorManifest } = {}) {
       const code = allBlobs.filter((n) => /\.(ts|tsx|js|jsx|mjs)$/.test(n.path) && !n.path.includes('node_modules'));
       facts.codeFiles = code.length;
       facts.det = { mulberry32: 0, mathRandomFiles: 0, mathRandomCalls: 0 };
-      facts.ui = { uiFiles: 0, labTokenFiles: 0, hardcodedHex: 0, scanned: 0 };
+      facts.ui = { uiFiles: 0, labTokenFiles: 0, hardcodedHex: 0, scanned: 0, emoji: 0 };
+      // ICON-01: набор иконок и эмодзи — правило хаба, обязательное для всех.
+      facts.icons = { lucide: 0, emoji: 0 };
       // Ограничиваем число запросов: смотрим до 40 файлов, приоритет — исходники.
       for (const f of code.slice(0, 40)) {
         const blob = ghJson(['api', `repos/${ref.owner}/${ref.repo}/contents/${f.path}?ref=${branchToAudit}`]);
@@ -235,7 +240,15 @@ export function auditLab(lab, { mirrorManifest } = {}) {
           if (/--lab-|lab-color|tokens\.css/.test(text)) facts.ui.labTokenFiles += 1;
           const hexes = (text.match(/#[0-9a-fA-F]{3,8}\b/g) || []).length;
           if (hexes > 3) facts.ui.hardcodedHex += 1;
+          // ICON-01: эмодзи в JSX — это иконка или маркер статуса в интерфейсе.
+          const em = (text.match(EMOJI_RE) || []).length;
+          if (em) { facts.icons.emoji += em; facts.ui.emoji += em; }
         }
+        if (/\.(css|scss)$/.test(f.path)) {
+          const em = (text.match(EMOJI_RE) || []).length;
+          if (em) { facts.icons.emoji += em; facts.ui.emoji += em; }
+        }
+        if (/lucide/.test(text)) facts.icons.lucide += 1;
       }
     }
   }
@@ -254,6 +267,18 @@ export function auditLab(lab, { mirrorManifest } = {}) {
       text: `копия стандарта v${facts.mirrorVersion}, хаб на v${mirrorManifest.version}`,
     });
   }
+  // ICON-01: правило хаба, действует на всю экосистему, а не только на каталог.
+  if (facts.icons?.emoji > 0) {
+    facts.findings.push({
+      level: 'warn',
+      code: 'EMOJI_AS_ICON',
+      text: `${facts.icons.emoji} эмодзи в UI-файлах — иконки заменяются на lucide (ICON-01)`,
+    });
+  }
+  if (facts.icons?.lucide > 0) {
+    facts.findings.push({ level: 'info', code: 'LUCIDE_PRESENT', text: `lucide уже используется в ${facts.icons.lucide} файлах` });
+  }
+
   if (!facts.hasTests) {
     // Каталог без скрипта — тоже проблема, но другая: тесты не запускаются.
     facts.findings.push({
@@ -413,6 +438,17 @@ export function buildPlan({ audit, validateResult, labs, graph }) {
           title: 'обновить копию стандарта в лабораториях',
           why: finding.text,
           kind: 'sync',
+          effort: 'S',
+        });
+      }
+      if (finding.code === 'EMOJI_AS_ICON') {
+        push({
+          priority: 'P2',
+          target: lab.id,
+          code: 'REPLACE_EMOJI',
+          title: 'заменить эмодзи на иконки lucide (ICON-01)',
+          why: finding.text,
+          kind: 'code',
           effort: 'S',
         });
       }
@@ -592,6 +628,13 @@ export const ACTION_RUNNERS = {
     dry: (a) => {
       const list = (a.scope || [a.target]).join(', ');
       return `для ${list}: подключить standards/tokens/tokens.css, заменить разовые цвета на --lab-*, проверить npm run contrast`;
+    },
+    apply: null,
+  },
+  REPLACE_EMOJI: {
+    dry: (a) => {
+      const list = (a.scope || [a.target]).join(', ');
+      return `для ${list}: заменить эмодзи на lucide — размеры 16/20/24, stroke 2, цвет из --lab-*, aria-hidden или aria-label`;
     },
     apply: null,
   },

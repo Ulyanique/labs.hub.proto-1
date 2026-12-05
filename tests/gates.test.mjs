@@ -358,3 +358,89 @@ test('заголовки качества соответствуют коду н
   assert.match(src, /NO_CI: 'добавить CI/, 'NO_CI должен называться CI, а не test');
   assert.match(src, /NO_TEST_SCRIPT: 'добавить скрипт test/, 'NO_TEST_SCRIPT должен называться скриптом test');
 });
+
+// --- ICON-01: только lucide, никаких эмодзи --------------------------------
+// Правило проверяется на артефакте (то, что увидит человек), а не на намерении.
+
+const EMOJI = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}]/u;
+
+test('ICON-01: в собранном каталоге нет эмодзи', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'catalog', 'index.html'), 'utf8');
+  const hits = [...html.matchAll(new RegExp(EMOJI, 'gu'))].map((m) => m[0]);
+  assert.deepEqual(hits, [], `эмодзи запрещены: ${hits.join(' ')}`);
+});
+
+test('ICON-01: в CSS каталога нет эмодзи', () => {
+  const css = fs.readFileSync(path.join(ROOT, 'catalog', 'catalog.css'), 'utf8');
+  assert.equal(new RegExp(EMOJI, 'u').test(css), false, 'эмодзи в стилях');
+});
+
+test('ICON-01: каждая иконка пришла из набора lucide', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'catalog', 'index.html'), 'utf8');
+  const svgs = [...html.matchAll(/<svg[^>]*>/g)].map((m) => m[0]);
+
+  // Разрешено ровно одно исключение: карта графа — это данные, не пиктограмма.
+  const pictograms = svgs.filter((t) => !/viewBox="0 0 980/.test(t));
+  assert.ok(pictograms.length > 0, 'в каталоге должны быть иконки');
+  for (const s of pictograms) {
+    assert.match(s, /class="icon"/, `не-icon SVG в интерфейсе: ${s.slice(0, 80)}`);
+    // Признаки lucide: 24×24, stroke без fill, толщина 2.
+    assert.match(s, /viewBox="0 0 24 24"/, 'иконка не 24×24 — это не lucide');
+    assert.match(s, /fill="none"/, 'иконка не контурная — это не lucide');
+    assert.match(s, /stroke-width="2"/, 'толщина штриха отличается от lucide');
+    assert.match(s, /stroke="currentColor"/, 'иконка не наследует цвет токена (UI-01)');
+  }
+});
+
+test('ICON-01: у каждой иконки есть доступное имя', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'catalog', 'index.html'), 'utf8');
+  for (const m of html.matchAll(/<svg[^>]*class="icon"[^>]*>/g)) {
+    assert.match(m[0], /aria-hidden="true"|aria-label="[^"]+"/, `иконка без aria: ${m[0].slice(0, 90)}`);
+  }
+});
+
+test('ICON-01: набор иконок лежит локально и с лицензией', () => {
+  const dir = path.join(ROOT, 'catalog', 'icons');
+  assert.ok(fs.existsSync(dir), 'нет каталога иконок');
+  assert.ok(fs.existsSync(path.join(dir, 'LICENSE')), 'нет лицензии lucide');
+  const license = fs.readFileSync(path.join(dir, 'LICENSE'), 'utf8');
+  assert.match(license, /ISC/, 'лицензия должна быть ISC (lucide)');
+
+  const svgs = fs.readdirSync(dir).filter((f) => f.endsWith('.svg'));
+  assert.ok(svgs.length >= 8, 'слишком мало иконок для каталога');
+  for (const f of svgs) {
+    const raw = fs.readFileSync(path.join(dir, f), 'utf8');
+    assert.match(raw, /@license lucide/, `${f}: не помечена как lucide`);
+    assert.match(raw, /stroke-width="2"/, `${f}: толщина штриха изменена`);
+  }
+});
+
+test('ICON-01: контракт иконок объявляет lucide и запрет эмодзи', () => {
+  const c = JSON.parse(fs.readFileSync(path.join(ROOT, 'contracts', 'labs.icons.schema.json'), 'utf8'));
+  assert.equal(c.properties.set.const, 'lucide');
+  assert.equal(c.properties.emojiAllowed.const, false);
+  assert.equal(c.properties.sizes.items.enum.includes(16), true);
+  assert.equal(c.properties.color.const, 'currentColor');
+});
+
+test('ICON-01: сервер отдаёт набор иконок и не выпускает за его пределы', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'scripts', 'hub.mjs'), 'utf8');
+  assert.match(src, /url\.pathname\.startsWith\('\/icons\/'\)/, 'нет маршрута иконок');
+  assert.match(src, /startsWith\(path\.join\(DIRS\.catalog, 'icons'\)\)/, 'нет защиты от traversal');
+  assert.match(src, /image\/svg\+xml/, 'svg должен отдаваться своим типом');
+});
+
+test('ICON-01: hub.yaml объявляет правило как гейт', () => {
+  const y = fs.readFileSync(path.join(ROOT, 'hub.yaml'), 'utf8');
+  assert.match(y, /icons_set:\s*lucide/);
+  assert.match(y, /forbid_emoji:\s*true/);
+  assert.match(y, /role:\s*standardization-node/);
+});
+
+test('ICON-01: оркестратор проверяет эмодзи в чужих лабораториях', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'scripts', 'orchestrator.mjs'), 'utf8');
+  assert.match(src, /EMOJI_RE/, 'нет регулярки эмодзи');
+  assert.match(src, /EMOJI_AS_ICON/, 'нет кода находки');
+  assert.match(src, /REPLACE_EMOJI: \{/, 'нет действия для плана');
+  assert.match(src, /facts\.icons/, 'нет счётчиков иконок');
+});

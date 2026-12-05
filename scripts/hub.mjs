@@ -303,8 +303,52 @@ export function validate() {
     }
   }
 
+  // --- ICON-01: только lucide, никаких эмодзи -----------------------------
+  // Проверяем не намерение, а артефакт: собранный каталог и его исходники.
+  // Эмодзи в UI-файле — это всегда либо иконка, либо маркер статуса; оба
+  // случая запрещены: эмодзи не наследуют цвет токена (UI-01).
+  // Проверяются источники интерфейса, а не артефакт сборки: старый index.html
+  // с эмодзи иначе блокирует собственную пересборку — гейт запирает сам себя.
+  // Готовый артефакт проверяется отдельным тестом после build.
+  const emojiHits = scanEmoji(['catalog/catalog.css']);
+
+  // Иконки: каждая <svg class="icon"> обязана происходить из набора lucide.
+  if (fs.existsSync(path.join(DIRS.catalog, 'index.html'))) {
+    const html = fs.readFileSync(path.join(DIRS.catalog, 'index.html'), 'utf8');
+    const inlineSvgs = (html.match(/<svg[^>]*>/g) || []).filter((t) => !/class="icon"/.test(t));
+    // Разрешён один SVG без класса icon — это карта графа (данные, не пиктограмма).
+    const allowed = inlineSvgs.filter((t) => !/viewBox="0 0 980/.test(t));
+    if (allowed.length) {
+      warnings.push(`каталог: ${allowed.length} SVG без класса icon — пользовательская графика вместо lucide (ICON-01)`);
+    }
+    const iconCount = (html.match(/class="icon"/g) || []).length;
+    if (iconCount > 0) info.push(`иконки: ${iconCount} в каталоге, набор lucide (ICON-01)`);
+  }
+
+  if (emojiHits.length) {
+    for (const h of emojiHits.slice(0, 5)) {
+      errors.push(`эмодзи в ${h.file}:${h.line} — запрещены (ICON-01), используйте lucide (${h.char})`);
+    }
+  }
+
   const graph = buildGraph(labs, patterns, adopters, providers);
   return { errors, warnings, info, graph, labs, patterns };
+}
+
+/** Находит эмодзи и пиктографические символы в файлах. Возвращает координаты. */
+export function scanEmoji(files) {
+  const RE = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}\u{2190}-\u{21FF}\u{2700}-\u{27BF}]/u;
+  const hits = [];
+  for (const rel of files) {
+    const full = path.join(ROOT, rel);
+    if (!fs.existsSync(full)) continue;
+    const lines = fs.readFileSync(full, 'utf8').split('\n');
+    lines.forEach((text, i) => {
+      const m = text.match(RE);
+      if (m) hits.push({ file: rel, line: i + 1, char: m[0] });
+    });
+  }
+  return hits;
 }
 
 function buildGraph(labs, patterns, adopters, providers) {
@@ -521,6 +565,45 @@ function esc(s = '') {
   return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 }
 
+// --- иконки: только lucide, только локально (ICON-01) ----------------------
+// Набор лежит в catalog/icons/. Эмодзи запрещены: они не наследуют цвет
+// токена и рисуются по-разному в разных ОС.
+const ICON_CACHE = new Map();
+
+function iconRaw(name) {
+  if (ICON_CACHE.has(name)) return ICON_CACHE.get(name);
+  const file = path.join(DIRS.catalog, 'icons', `${name}.svg`);
+  let body = null;
+  if (fs.existsSync(file)) {
+    const raw = fs.readFileSync(file, 'utf8');
+    const m = raw.match(/<svg[^>]*>([\s\S]*)<\/svg>/);
+    if (m) body = m[1].replace(/\s+/g, ' ').trim();
+  }
+  ICON_CACHE.set(name, body);
+  return body;
+}
+
+/**
+ * Инлайн-SVG иконки lucide. color: currentColor, stroke-width 2 — из набора,
+ * без правок. Декоративная иконка получает aria-hidden; если передан label,
+ * иконка становится осмысленной картинкой.
+ */
+function icon(name, { size = 16, label = '' } = {}) {
+  const body = iconRaw(name);
+  if (!body) {
+    // Молча рисовать пустоту нельзя: отсутствие иконки — это дефект сборки.
+    throw new Error(`иконка lucide не найдена: ${name} (ожидалась catalog/icons/${name}.svg)`);
+  }
+  const a11y = label ? `role="img" aria-label="${esc(label)}"` : 'aria-hidden="true"';
+  return `<svg class="icon" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ${a11y}>${body}</svg>`;
+}
+
+/** Иконка статуса: успех / предупреждение / ошибка / информация. */
+function iconStatus(kind, label = '') {
+  const map = { ok: 'check', warn: 'triangle-alert', bad: 'circle-alert', info: 'info', none: 'x' };
+  return icon(map[kind] || 'info', { label });
+}
+
 export function renderCatalog(graph, options = {}) {
   /*
    * Каталог строится строго по standards/ui-ux.md:
@@ -651,7 +734,7 @@ export function renderCatalog(graph, options = {}) {
       return `<tr data-pattern="${esc(p.id)}">
   <td><code>${esc(p.id)}</code></td>
   <td>${esc(p.title)}</td>
-  <td><span class="chip ${statusCls}">${esc(p.status)}</span></td>
+  <td><span class="chip ${statusCls}">${statusCls === 'ok' ? iconStatus('ok', 'принят') : statusCls === 'bad' ? iconStatus('bad', 'принят, но не используется') : iconStatus('info', 'предложен')}${esc(p.status)}</span></td>
   <td>${esc(p.maturity)}</td>
   <td>${n ? `<code>${n}</code>` : '<span class="bad-text">0</span>'}</td>
 </tr>`;
@@ -698,7 +781,7 @@ export function renderCatalog(graph, options = {}) {
       const actionRows = (plan.actions || [])
         .map(
           (a) => `<tr>
-  <td><span class="chip ${a.priority === 'P0' ? 'bad' : a.priority === 'P1' ? 'warn' : ''}">${esc(a.priority)}</span></td>
+  <td><span class="chip ${a.priority === 'P0' ? 'bad' : a.priority === 'P1' ? 'warn' : ''}">${a.priority === 'P0' ? iconStatus('bad') : a.priority === 'P1' ? iconStatus('warn') : iconStatus('info')}${esc(a.priority)}</span></td>
   <td><code>${esc(a.id)}</code></td>
   <td>${esc(a.title)}</td>
   <td><span class="hint">${esc(a.why)}</span></td>
@@ -720,11 +803,11 @@ export function renderCatalog(graph, options = {}) {
   <td><code>${esc(r.file)}</code></td>
   <td><code class="hint">${esc(String(r.manifestSha).slice(0, 8))}</code></td>
   <td><code class="hint">${esc(r.localSha.slice(0, 8))}</code></td>
-  <td><span class="chip ok">верно</span></td>
+  <td><span class="chip ok">${iconStatus('ok', 'верно')}верно</span></td>
 </tr>`
             )
             .join('');
-          integrityBlock = `<div class="section-head"><span class="label">целостность стандарта</span><span class="spacer"></span><span class="count">${esc(integ.byteIdenticalToDrive)}/${esc(integ.total)} сверено с Drive</span></div>
+          integrityBlock = `<div class="section-head"><span class="label">${icon('shield-check')}целостность стандарта</span><span class="spacer"></span><span class="count">${esc(integ.byteIdenticalToDrive)}/${esc(integ.total)} сверено с Drive</span></div>
     <div class="body">
       ${
         drift
@@ -742,7 +825,7 @@ export function renderCatalog(graph, options = {}) {
       }
 
       orchestratorPanel = `<section class="section">
-  <div class="section-head"><span class="label">оркестратор</span><span class="spacer"></span><span class="count">план от ${esc((plan.generatedAt || '').slice(0, 16).replace('T', ' '))}</span></div>
+  <div class="section-head"><span class="label">${icon('network')}оркестратор</span><span class="spacer"></span><span class="count">план от ${esc((plan.generatedAt || '').slice(0, 16).replace('T', ' '))}</span></div>
   <div class="body">
     <table class="meters"><tbody>${barRows}</tbody></table>
     <table class="spaced">
@@ -849,7 +932,7 @@ export function renderCatalog(graph, options = {}) {
   <span>${patList.length} паттернов</span>
   <span>${graph.edges.length} связей</span>
   <span class="spacer"></span>
-  <span class="${problems.length ? 'warn-text' : 'ok-text'}">${problems.length ? '⚠ ' + problems.join(' · ') : '✓ гейты пройдены'}</span>
+  <span class="${problems.length ? 'warn-text' : 'ok-text'}">${problems.length ? iconStatus('warn') + ' ' + problems.join(' · ') : iconStatus('ok') + ' гейты пройдены'}</span>
   <span>UI-01…UI-10 · LABS 0.5.1</span>
 </footer>
 
@@ -925,6 +1008,22 @@ function cmdServe() {
       }
       res.writeHead(200, { 'content-type': 'text/css; charset=utf-8' });
       res.end(fs.readFileSync(cssPath, 'utf8'));
+      return;
+    }
+    if (url.pathname.startsWith('/icons/')) {
+      // Иконки инлайнятся в HTML, но набор должен быть доступен и файлом:
+      // лаборатория может забрать lucide-local отсюда, а не с CDN.
+      const name = path.basename(url.pathname);
+      const file = path.join(DIRS.catalog, 'icons', name);
+      const inside = file.startsWith(path.join(DIRS.catalog, 'icons'));
+      if (!inside || !fs.existsSync(file) || !/\.(svg|txt)$|LICENSE$/.test(name)) {
+        res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+        res.end('icon not found');
+        return;
+      }
+      const type = name.endsWith('.svg') ? 'image/svg+xml' : 'text/plain';
+      res.writeHead(200, { 'content-type': `${type}; charset=utf-8`, 'cache-control': 'public, max-age=3600' });
+      res.end(fs.readFileSync(file));
       return;
     }
     if (url.pathname.startsWith('/fonts/')) {
