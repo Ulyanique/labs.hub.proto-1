@@ -197,3 +197,14 @@ test('панель оркестратора не вносит inline-стиле�
   const html = fs.readFileSync(path.join(ROOT, 'catalog', 'index.html'), 'utf8');
   assert.equal((html.match(/style="/g) || []).length, 0, 'inline-стили запрещены и в панели оркестратора');
 });
+
+test('панель оркестратора попадает в каталог из plan.json', () => {
+  const planPath = path.join(ROOT, 'catalog', 'plan.json');
+  if (!fs.existsSync(planPath)) return; // план не собран — сеть не нужна для базовых тестов
+  const html = fs.readFileSync(path.join(ROOT, 'catalog', 'index.html'), 'utf8');
+  assert.ok(html.includes('оркестратор'), 'панель оркестратора отсутствует в каталоге');
+  assert.ok((html.match(/class="meter/g) || []).length >= 4, 'не отрисованы индикаторы здоровья');
+  const plan = JSON.parse(fs.readFileSync(planPath, 'utf8'));
+  assert.ok(plan.actions.length > 0, 'план пуст');
+  for (const a of plan.actions) assert.ok(a.why, `${a.id}: действие без обоснования`);
+});
