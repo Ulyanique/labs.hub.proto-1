@@ -1,0 +1,31 @@
+apiVersion: labs/v1
+kind: Lab
+metadata:
+  id: cinematic
+  name: cinematic.lab
+  mission: Кинематографические сцены и постановка кадра — свет, композиция, движение.
+  domain: media
+  stage: beta
+  created: 2026-11-16
+  review_by: 2027-02-01
+  owners: [Ulyanique]
+  tags: [cinematography, camera, lighting, scenes]
+  links:
+    repo: https://github.com/Ulyanique/cinematic.lab.proto-6
+spec:
+  stack: { language: TypeScript, ui: React, build: Vite }
+  uses:
+    patterns: []
+    packages: [labs-ui-tokens]
+  provides:
+    packages: []
+  quality:
+    slo: { availability: 99.0, latency_p95_ms: 800 }
+    tests: { unit: 0, e2e: 0 }
+    a11y: A
+  data:
+    classification: public
+    pii: false
+  ai:
+    agent_ready: false
+    notes: Первая лаборатория с собственным видением кадра; у неё накоплены паттерны, ещё не оформленные в реестр.

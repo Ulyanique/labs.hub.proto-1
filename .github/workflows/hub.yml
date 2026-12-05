@@ -1,0 +1,33 @@
+name: LABS Hub
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  validate:
+    name: Реестр и каталог
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Установка зависимостей
+        run: npm ci
+
+      - name: Doctor (обзор состояния)
+        run: npm run doctor
+
+      - name: Строгая проверка реестра
+        run: npm run validate
+
+      - name: Каталог соответствует реестру
+        run: npm run check
+
+      - name: Тесты гейтов
+        run: npm test

@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="ru" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LABS — каталог экосистемы</title>
+<style>
+  :root{--bg:#f7f8fa;--panel:#fff;--ink:#0f172a;--muted:#64748b;--line:#e2e8f0;--accent:#0ea5e9}
+  [data-theme=dark]{--bg:#0b1220;--panel:#101a2e;--ink:#e6edf7;--muted:#8aa0bd;--line:#22304a}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 ui-sans-serif,system-ui,-apple-system,sans-serif}
+  header{display:flex;align-items:baseline;gap:12px;padding:20px 32px;border-bottom:1px solid var(--line);background:var(--panel)}
+  header h1{font-size:17px;margin:0;letter-spacing:-0.01em}
+  header .sub{color:var(--muted);font-size:12px}
+  main{padding:24px 32px;display:grid;gap:24px}
+  .stats{display:flex;gap:28px;flex-wrap:wrap}
+  .stat b{display:block;font-size:24px;letter-spacing:-0.02em}
+  .stat span{color:var(--muted);font-size:11.5px;text-transform:uppercase;letter-spacing:.07em}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;overflow:auto}
+  .card h2{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:0 0 12px}
+  svg{max-width:100%;height:auto;display:block}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th{text-align:left;font-size:10.5px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);padding:6px 10px;border-bottom:1px solid var(--line)}
+  td{padding:7px 10px;border-bottom:1px solid var(--line)}
+  code{font:12px ui-monospace,SFMono-Regular,monospace;background:color-mix(in srgb,var(--ink) 7%,transparent);padding:1px 5px;border-radius:4px}
+  .pill{display:inline-block;padding:1px 8px;border-radius:99px;font-size:11px;color:var(--panel);background:var(--c)}
+  .muted{color:var(--muted)}
+  .bad{color:#dc2626;font-weight:600}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:24px}
+  @media(max-width:900px){.grid2{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+  <h1>LABS</h1><span class="sub">каталог экосистемы · сгенерирован из registry/ · 2026-12-05 13:09</span>
+</header>
+<main>
+  <section class="stats">
+    <div class="stat"><b>6</b><span>лабораторий</span></div>
+    <div class="stat"><b>5</b><span>паттернов</span></div>
+    <div class="stat"><b>4</b><span>используются</span></div>
+    <div class="stat"><b>1</b><span>без adopter-ов</span></div>
+    <div class="stat"><b>28</b><span>связей</span></div>
+  </section>
+
+  <section class="card">
+    <h2>Карта заимствований — кто что берёт</h2>
+    <svg viewBox="0 0 1500 370" role="img" aria-label="Граф: лаборатории по стадиям слева, паттерны справа">
+      <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#94a3b8"/></marker></defs>
+      <text x="40" y="52" font-size="10.5" letter-spacing="0.08em" fill="#64748b" font-family="ui-sans-serif,system-ui">IDEA</text>
+      <line x1="40" y1="60" x2="190" y2="60" stroke="#e2e8f0"/>
+<text x="260" y="52" font-size="10.5" letter-spacing="0.08em" fill="#64748b" font-family="ui-sans-serif,system-ui">SPIKE</text>
+      <line x1="260" y1="60" x2="410" y2="60" stroke="#e2e8f0"/>
+<text x="480" y="52" font-size="10.5" letter-spacing="0.08em" fill="#64748b" font-family="ui-sans-serif,system-ui">MVP</text>
+      <line x1="480" y1="60" x2="630" y2="60" stroke="#e2e8f0"/>
+<text x="700" y="52" font-size="10.5" letter-spacing="0.08em" fill="#64748b" font-family="ui-sans-serif,system-ui">BETA</text>
+      <line x1="700" y1="60" x2="850" y2="60" stroke="#e2e8f0"/>
+<text x="920" y="52" font-size="10.5" letter-spacing="0.08em" fill="#64748b" font-family="ui-sans-serif,system-ui">STABLE</text>
+      <line x1="920" y1="60" x2="1070" y2="60" stroke="#e2e8f0"/>
+      <path d="M630,92 C700,92 1120,118 1174,118" stroke="#94a3b8" stroke-opacity="0.55" fill="none" marker-end="url(#arrow)"/>
+<path d="M630,92 C700,92 1120,210 1174,210" stroke="#94a3b8" stroke-opacity="0.55" fill="none" marker-end="url(#arrow)"/>
+<path d="M410,92 C480,92 1120,118 1174,118" stroke="#94a3b8" stroke-opacity="0.55" fill="none" marker-end="url(#arrow)"/>
+<path d="M850,146 C920,146 1120,72 1174,72" stroke="#94a3b8" stroke-opacity="0.55" fill="none" marker-end="url(#arrow)"/>
+<path d="M850,146 C920,146 1120,118 1174,118" stroke="#94a3b8" stroke-opacity="0.55" fill="none" marker-end="url(#arrow)"/>
+<path d="M410,146 C480,146 1120,72 1174,72" stroke="#94a3b8" stroke-opacity="0.55" fill="none" marker-end="url(#arrow)"/>
+<path d="M410,146 C480,146 1120,118 1174,118" stroke="#94a3b8" stroke-opacity="0.55" fill="none" marker-end="url(#arrow)"/>
+<path d="M410,146 C480,146 1120,164 1174,164" stroke="#94a3b8" stroke-opacity="0.55" fill="none" marker-end="url(#arrow)"/>
+<path d="M850,200 C920,200 1120,72 1174,72" stroke="#94a3b8" stroke-opacity="0.55" fill="none" marker-end="url(#arrow)"/>
+<path d="M850,200 C920,200 1120,118 1174,118" stroke="#94a3b8" stroke-opacity="0.55" fill="none" marker-end="url(#arrow)"/>
+<path d="M850,200 C920,200 1120,164 1174,164" stroke="#94a3b8" stroke-opacity="0.55" fill="none" marker-end="url(#arrow)"/>
+      <g>
+        <rect x="480" y="80" width="150" height="26" rx="5" fill="#fff" stroke="#3b82f6" stroke-width="1.5"/>
+        <circle cx="491" cy="93" r="4" fill="#3b82f6"/>
+        <text x="502" y="97" font-size="11" font-family="ui-monospace,monospace" fill="#0f172a">archon</text>
+        <text x="600" y="97" font-size="8.5" fill="#64748b">mvp</text>
+      </g>
+<g>
+        <rect x="700" y="80" width="150" height="26" rx="5" fill="#fff" stroke="#f59e0b" stroke-width="1.5"/>
+        <circle cx="711" cy="93" r="4" fill="#f59e0b"/>
+        <text x="722" y="97" font-size="11" font-family="ui-monospace,monospace" fill="#0f172a">cinematic</text>
+        <text x="820" y="97" font-size="8.5" fill="#64748b">beta</text>
+      </g>
+<g>
+        <rect x="260" y="80" width="150" height="26" rx="5" fill="#fff" stroke="#8b5cf6" stroke-width="1.5"/>
+        <circle cx="271" cy="93" r="4" fill="#8b5cf6"/>
+        <text x="282" y="97" font-size="11" font-family="ui-monospace,monospace" fill="#0f172a">fx</text>
+        <text x="380" y="97" font-size="8.5" fill="#64748b">spike</text>
+      </g>
+<g>
+        <rect x="700" y="134" width="150" height="26" rx="5" fill="#fff" stroke="#f59e0b" stroke-width="1.5"/>
+        <circle cx="711" cy="147" r="4" fill="#f59e0b"/>
+        <text x="722" y="151" font-size="11" font-family="ui-monospace,monospace" fill="#0f172a">mat</text>
+        <text x="820" y="151" font-size="8.5" fill="#64748b">beta</text>
+      </g>
+<g>
+        <rect x="260" y="134" width="150" height="26" rx="5" fill="#fff" stroke="#8b5cf6" stroke-width="1.5"/>
+        <circle cx="271" cy="147" r="4" fill="#8b5cf6"/>
+        <text x="282" y="151" font-size="11" font-family="ui-monospace,monospace" fill="#0f172a">organ</text>
+        <text x="380" y="151" font-size="8.5" fill="#64748b">spike</text>
+      </g>
+<g>
+        <rect x="700" y="188" width="150" height="26" rx="5" fill="#fff" stroke="#f59e0b" stroke-width="1.5"/>
+        <circle cx="711" cy="201" r="4" fill="#f59e0b"/>
+        <text x="722" y="205" font-size="11" font-family="ui-monospace,monospace" fill="#0f172a">parts</text>
+        <text x="820" y="205" font-size="8.5" fill="#64748b">beta</text>
+      </g>
+      <g>
+        <rect x="1180" y="60" width="300" height="30" rx="6" fill="#f8fafc" stroke="#0ea5e9" stroke-width="1.2"/>
+        <text x="1190" y="73" font-size="10" font-weight="600" font-family="ui-monospace,monospace" fill="#0f172a">P-0001</text>
+        <text x="1190" y="84" font-size="9" fill="#475569">Каркас кабинета — каталог, инспектор, чек-лист</text>
+        <text x="1442" y="79" font-size="9" fill="#0f172a">×3</text>
+      </g>
+<g>
+        <rect x="1180" y="106" width="300" height="30" rx="6" fill="#f8fafc" stroke="#0ea5e9" stroke-width="1.2"/>
+        <text x="1190" y="119" font-size="10" font-weight="600" font-family="ui-monospace,monospace" fill="#0f172a">P-0002</text>
+        <text x="1190" y="130" font-size="9" fill="#475569">Адаптер границы — изоляция внешнего формата з…</text>
+        <text x="1442" y="125" font-size="9" fill="#0f172a">×5</text>
+      </g>
+<g>
+        <rect x="1180" y="152" width="300" height="30" rx="6" fill="#f8fafc" stroke="#0ea5e9" stroke-width="1.2"/>
+        <text x="1190" y="165" font-size="10" font-weight="600" font-family="ui-monospace,monospace" fill="#0f172a">P-0003</text>
+        <text x="1190" y="176" font-size="9" fill="#475569">Состояние в адресе — ссылка как источник исти…</text>
+        <text x="1442" y="171" font-size="9" fill="#0f172a">×2</text>
+      </g>
+<g>
+        <rect x="1180" y="198" width="300" height="30" rx="6" fill="#f8fafc" stroke="#0ea5e9" stroke-width="1.2"/>
+        <text x="1190" y="211" font-size="10" font-weight="600" font-family="ui-monospace,monospace" fill="#0f172a">P-0004</text>
+        <text x="1190" y="222" font-size="9" fill="#475569">Детерминированный генератор — сид на входе, в…</text>
+        <text x="1442" y="217" font-size="9" fill="#0f172a">×1</text>
+      </g>
+<g>
+        <rect x="1180" y="244" width="300" height="30" rx="6" fill="#f8fafc" stroke="#a78bfa" stroke-width="1.2"/>
+        <text x="1190" y="257" font-size="10" font-weight="600" font-family="ui-monospace,monospace" fill="#0f172a">P-0005</text>
+        <text x="1190" y="268" font-size="9" fill="#475569">Порт-и-адаптер для агентов — один инструмент,…</text>
+        <text x="1442" y="263" font-size="9" fill="#b91c1c">сирота</text>
+      </g>
+    </svg>
+  </section>
+
+  <div class="grid2">
+    <section class="card">
+      <h2>Реестр лабораторий</h2>
+      <table><thead><tr><th>id</th><th>домен</th><th>стадия</th><th>берёт паттерны</th><th>ревью</th></tr></thead><tbody>
+      <tr>
+      <td><code>archon</code></td>
+      <td>experimental</td>
+      <td><span class="pill" style="--c:#3b82f6">mvp</span></td>
+      <td><code>P-0002</code> <code>P-0004</code></td>
+      <td>2027-02-15</td>
+    </tr>
+<tr>
+      <td><code>cinematic</code></td>
+      <td>media</td>
+      <td><span class="pill" style="--c:#f59e0b">beta</span></td>
+      <td><span class="muted">—</span></td>
+      <td>2027-02-01</td>
+    </tr>
+<tr>
+      <td><code>fx</code></td>
+      <td>media</td>
+      <td><span class="pill" style="--c:#8b5cf6">spike</span></td>
+      <td><code>P-0002</code></td>
+      <td>2027-03-01</td>
+    </tr>
+<tr>
+      <td><code>mat</code></td>
+      <td>media</td>
+      <td><span class="pill" style="--c:#f59e0b">beta</span></td>
+      <td><code>P-0001</code> <code>P-0002</code></td>
+      <td>2027-03-01</td>
+    </tr>
+<tr>
+      <td><code>organ</code></td>
+      <td>devtools</td>
+      <td><span class="pill" style="--c:#8b5cf6">spike</span></td>
+      <td><code>P-0001</code> <code>P-0002</code> <code>P-0003</code></td>
+      <td>2027-04-01</td>
+    </tr>
+<tr>
+      <td><code>parts</code></td>
+      <td>devtools</td>
+      <td><span class="pill" style="--c:#f59e0b">beta</span></td>
+      <td><code>P-0001</code> <code>P-0002</code> <code>P-0003</code></td>
+      <td>2027-03-01</td>
+    </tr>
+      </tbody></table>
+    </section>
+    <section class="card">
+      <h2>Паттерны и их adopters</h2>
+      <table><thead><tr><th>id</th><th>паттерн</th><th>статус</th><th>используют</th></tr></thead><tbody>
+      <tr><td><code>P-0001</code></td><td>Каркас кабинета — каталог, инспектор, чек-лист</td><td>adopted/stable</td><td><code>mat</code> <code>organ</code> <code>parts</code></td></tr>
+<tr><td><code>P-0002</code></td><td>Адаптер границы — изоляция внешнего формата за одним модулем</td><td>adopted/stable</td><td><code>archon</code> <code>fx</code> <code>mat</code> <code>organ</code> <code>parts</code></td></tr>
+<tr><td><code>P-0003</code></td><td>Состояние в адресе — ссылка как источник истины</td><td>adopted/emerging</td><td><code>organ</code> <code>parts</code></td></tr>
+<tr><td><code>P-0004</code></td><td>Детерминированный генератор — сид на входе, воспроизводимость на выходе</td><td>adopted/stable</td><td><code>archon</code></td></tr>
+<tr><td><code>P-0005</code></td><td>Порт-и-адаптер для агентов — один инструмент, одна операция</td><td>proposed/experiment</td><td><span class="bad">никто</span></td></tr>
+      </tbody></table>
+    </section>
+  </div>
+</main>
+</body>
+</html>

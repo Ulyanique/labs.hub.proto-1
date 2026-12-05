@@ -1,0 +1,17 @@
+# hub.yaml — настройки центрального хаба
+hub: LABS Hub
+
+source:
+  # Источник истины: живая папка обмена в Drive (человеческая часть)
+  drive_folder: "arena.ai/LABS"
+  # Дословная копия нормативной части в этом репозитории
+  mirror: standards/
+  standard_version: "0.5.1"
+  manifest_sha256: ""
+
+gates:
+  require_owner: true
+  require_review_by: true
+  max_review_age_days: 180
+  forbid_orphan_patterns: true
+  require_pattern_for_shared_code: true

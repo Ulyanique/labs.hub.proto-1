@@ -1,0 +1,39 @@
+apiVersion: labs/v1
+kind: Lab
+metadata:
+  id: mat
+  name: mat.lab
+  mission: Библиотека процедурных материалов PBR и обмен appearance-данными между лабораториями.
+  domain: media
+  stage: beta
+  created: 2026-12-04
+  review_by: 2027-03-01
+  owners: [Ulyanique]
+  tags: [pbr, materials, shaders, rendering]
+  links:
+    repo: https://github.com/Ulyanique/mat.lab.proto-2
+spec:
+  stack: { language: TypeScript, ui: React, build: Vite }
+  interfaces:
+    events:
+      publishes: [lab.material.published]
+      subscribes: [lab.catalog.updated]
+  uses:
+    patterns: [P-0001, P-0002]
+    packages: [labs-rng, labs-ui-tokens, labs-visual, labs-export, labs-template]
+  provides:
+    patterns: [P-0002]
+    packages: [labs-rng, labs-visual, labs-export]
+  quality:
+    slo: { availability: 99.0, latency_p95_ms: 300 }
+    tests: { unit: 0, e2e: 2 }
+    a11y: AA
+  data:
+    classification: public
+    pii: false
+    retention_days: 0
+  operations:
+    cost_month_usd: 0
+  ai:
+    agent_ready: true
+    notes: Держит пакеты labs-rng, labs-visual, labs-export, labs-template; схема lab-material.

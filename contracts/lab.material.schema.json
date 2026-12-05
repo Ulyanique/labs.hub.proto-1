@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://labs.hub/contracts/lab.material/1",
+  "title": "lab.material/1",
+  "description": "Оболочка PBR-материала, передаваемая между лабораториями (parts.lab <-> mat.lab). Совместимо с MATERIAL-CONFORMANCE.md.",
+  "type": "object",
+  "required": ["schema", "id", "appearance"],
+  "additionalProperties": true,
+  "properties": {
+    "schema": { "const": "lab.material/1" },
+    "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9.-]{1,63}$" },
+    "appearance": {
+      "type": "object",
+      "required": ["baseColor"],
+      "additionalProperties": true,
+      "properties": {
+        "baseColor": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 4,
+          "items": { "type": "number", "minimum": 0, "maximum": 1 },
+          "description": "Linear sRGB, 0..1. Не 0..255, не gamma-encoded."
+        },
+        "metallic": { "type": "number", "minimum": 0, "maximum": 1 },
+        "roughness": { "type": "number", "minimum": 0, "maximum": 1 },
+        "density_kg_m3": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Физическая величина. Пересчёт единиц не равен нормализации смысла: плотность нельзя «привести к 0..1».",
+          "approximation": true
+        }
+      }
+    },
+    "engineering": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "standard": { "type": "string" },
+        "nominal_mm": { "type": "number", "exclusiveMinimum": 0 },
+        "tolerance_mm": { "type": "number", "minimum": 0 }
+      }
+    },
+    "native": {
+      "type": "object",
+      "description": "Пространство имён лаборатории-источника. Неизвестные поля сохраняются при round-trip (P-0002).",
+      "additionalProperties": true
+    },
+    "loss": {
+      "type": "array",
+      "description": "Явный отчёт о потерях при последнем преобразовании.",
+      "items": { "type": "string" }
+    }
+  }
+}

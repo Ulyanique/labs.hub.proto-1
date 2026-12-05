@@ -1,0 +1,30 @@
+apiVersion: labs/v1
+kind: Lab
+metadata:
+  id: fx
+  name: fx.lab
+  mission: Визуальные эффекты и процедурная графика для продуктов экосистемы.
+  domain: media
+  stage: spike
+  created: 2026-12-04
+  review_by: 2027-03-01
+  owners: [Ulyanique]
+  tags: [vfx, shaders, procedural]
+  links:
+    repo: https://github.com/Ulyanique/fx.lab.proto-2
+spec:
+  stack: { language: TypeScript, ui: React, build: Vite }
+  uses:
+    patterns: [P-0002]
+    packages: [labs-ui-tokens, labs-rng]
+  provides:
+    packages: []
+  quality:
+    slo: { availability: 99.0, latency_p95_ms: 500 }
+    tests: { unit: 0, e2e: 1 }
+    a11y: A
+  data:
+    classification: public
+    pii: false
+  ai:
+    agent_ready: false
