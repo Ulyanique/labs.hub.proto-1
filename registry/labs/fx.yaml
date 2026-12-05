@@ -20,10 +20,6 @@ spec:
     packages: [labs-ui-tokens, labs-rng]
   provides:
     packages: []
-  quality:
-    slo: { availability: 99.0, latency_p95_ms: 500 }
-    tests: { unit: 0, e2e: 1 }
-    a11y: A
   data:
     classification: public
     pii: false

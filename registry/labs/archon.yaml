@@ -21,13 +21,8 @@ spec:
     packages: [labs-ui-tokens, labs-rng]
   provides:
     packages: []
-  quality:
-    slo: { availability: 99.0, latency_p95_ms: 600 }
-    tests: { unit: 0, e2e: 0 }
-    a11y: none
   data:
     classification: internal
     pii: false
   ai:
     agent_ready: false
-    notes: Детерминированная симуляция требует labs-rng; кандидат на первый общий пакет физики/сида.

@@ -25,16 +25,8 @@ spec:
   provides:
     patterns: [P-0002]
     packages: [labs-rng, labs-visual, labs-export]
-  quality:
-    slo: { availability: 99.0, latency_p95_ms: 300 }
-    tests: { unit: 0, e2e: 2 }
-    a11y: AA
   data:
     classification: public
     pii: false
-    retention_days: 0
-  operations:
-    cost_month_usd: 0
   ai:
     agent_ready: true
-    notes: Держит пакеты labs-rng, labs-visual, labs-export, labs-template; схема lab-material.

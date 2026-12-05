@@ -16,7 +16,6 @@ metadata:
 spec:
   stack: { language: TypeScript, ui: React, build: Vite }
   interfaces:
-    cli: scripts/
     events:
       publishes: [lab.catalog.updated]
   uses:
@@ -25,17 +24,8 @@ spec:
   provides:
     patterns: [P-0001]
     packages: [labs-export]
-  quality:
-    slo: { availability: 99.0, latency_p95_ms: 400 }
-    tests: { unit: 0, e2e: 3 }
-    a11y: AA
   data:
     classification: public
     pii: false
-    retention_days: 0
-  operations:
-    cost_month_usd: 0
-    runbook: null
   ai:
     agent_ready: true
-    notes: Прототипы proto-1…proto-4; каноническая копия LABS в shared/.

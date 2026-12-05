@@ -444,7 +444,12 @@ export function auditLab(lab, { mirrorManifest } = {}) {
 
 /**
  * Собирает приоритизированный план действий из аудита и проверок реестра.
- * Приоритет: P0 — блокирует экосистему, P1 — дрейф, P2 — гигиена.
+ * Приоритет — это ответ на вопрос «что случится, если не сделать».
+ *   P0 — хаб говорит неправду: записи нет, репозитория нет, ссылка мертва.
+ *   P1 — сейчас мешает другой лаборатории или пользователю.
+ *   P2 — гигиена: расхождение реестра с реальностью, долг, улучшение.
+ * Прежняя шкала называла P1 «дрейфом», и туда попадало всё неудобное.
+ * Дрейф — это P2: он не ломает никого сегодня, он искажает картину завтра.
  */
 export function buildPlan({ audit, validateResult, labs, graph, org = null }) {
   const actions = [];
@@ -482,7 +487,7 @@ export function buildPlan({ audit, validateResult, labs, graph, org = null }) {
     const hasUi = frameworks.includes('react');
     if (uses.includes('P-0001') && !hasUi) {
       push({
-        priority: 'P1',
+        priority: 'P2',
         target: lab.id,
         code: 'PATTERN_CLAIM_UNBACKED',
         title: 'заявлен P-0001 без UI-фреймворка',
@@ -493,7 +498,7 @@ export function buildPlan({ audit, validateResult, labs, graph, org = null }) {
     }
     if (uses.includes('P-0004') && !deps.includes('labs-rng') && !deps.some((x) => /seed|random|rng/i.test(x))) {
       push({
-        priority: 'P1',
+        priority: 'P2',
         target: lab.id,
         code: 'RNG_UNBACKED',
         title: 'заявлен P-0004 без генератора с сидом',
@@ -644,6 +649,9 @@ export function buildPlan({ audit, validateResult, labs, graph, org = null }) {
         title: `внести в реестр ${pending.length} идей или явно исключить`,
         why: `в организации ${orgScan.total}: собственных ${orgScan.own.length}, форков ${orgScan.forks.length}; реестр знает ${labs?.length ?? '?'}. Не зарегистрированы: ${preview}${pending.length > 5 ? '…' : ''}`,
         kind: 'registry',
+        // Это вопрос к владельцу, а не работа лаборатории: чужой репозиторий
+        // не обязан регистрироваться сам. Владелец ведёт состав (H-9).
+        ownerAction: true,
         effort: 'M',
       });
     }
@@ -681,7 +689,7 @@ export function buildPlan({ audit, validateResult, labs, graph, org = null }) {
     if (w.includes('никто не provides')) {
       const pid = w.match(/P-\d{4}/)?.[0];
       push({
-        priority: 'P1',
+        priority: 'P2',
         target: pid,
         code: 'PATTERN_NO_CODE',
         title: `дать ${pid} код или понизить статус`,

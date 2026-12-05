@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-05T14:15:03.587Z",
+  "generatedAt": "2026-12-05T20:30:14.090Z",
   "source": "GitHub API",
   "health": {
     "labs": 4,
@@ -38,8 +38,8 @@
     },
     "actions": {
       "P0": 0,
-      "P1": 5,
-      "P2": 3
+      "P1": 4,
+      "P2": 4
     }
   },
   "actions": [
@@ -70,7 +70,7 @@
       "target": "4 лабораторий",
       "code": "MERGE_WORK_BRANCH",
       "title": "вливать рабочую ветку в main",
-      "why": "работа на arena/47708829-organ-lab-proto-2 (162 файлов), main — 27: достижения не влиты и не видны потребителям",
+      "why": "работа на arena/47708829-organ-lab-proto-2 (182 файлов), main — 27: достижения не влиты и не видны потребителям",
       "kind": "process",
       "effort": "S",
       "id": "A-002",
@@ -89,31 +89,14 @@
     },
     {
       "priority": "P1",
-      "target": "2 лабораторий",
-      "code": "PATTERN_NO_CODE",
-      "title": "дать P-0004 код или понизить статус",
-      "why": "принятый паттерн без реализации — обещание, которое нельзя проверить",
-      "kind": "pattern",
-      "effort": "M",
-      "id": "A-003",
-      "targets": [
-        "P-0004",
-        "P-0005"
-      ],
-      "scope": [
-        "P-0004",
-        "P-0005"
-      ]
-    },
-    {
-      "priority": "P1",
       "target": "Ulyanique",
       "code": "REGISTER_MISSING_REPOS",
       "title": "внести в реестр 3 идей или явно исключить",
       "why": "в организации 44: собственных 22, форков 22; реестр знает 6. Не зарегистрированы: labs.hub (1 версий), circle.animaation (2 версий), PythonManager",
       "kind": "registry",
+      "ownerAction": true,
       "effort": "M",
-      "id": "A-004",
+      "id": "A-003",
       "targets": [
         "Ulyanique"
       ],
@@ -129,7 +112,7 @@
       "why": "стандарт заявляет одинаковую папку во всех репозиториях — сейчас это неправда",
       "kind": "sync",
       "effort": "M",
-      "id": "A-005",
+      "id": "A-004",
       "targets": [
         "fx",
         "mat",
@@ -149,7 +132,7 @@
       "why": "заявлено использование пакетов без подключения: labs-rng, labs-ui-tokens, labs-visual, labs-export, labs-template — в package.json их нет",
       "kind": "registry",
       "effort": "S",
-      "id": "A-006",
+      "id": "A-005",
       "targets": [
         "fx",
         "mat",
@@ -171,7 +154,7 @@
       "why": "Math.random() — 2 вызовов в 2 файлах: воспроизводимость недостижима (P-0004 не заявлен)",
       "kind": "strategy",
       "effort": "M",
-      "id": "A-007",
+      "id": "A-006",
       "targets": [
         "mat",
         "organ"
@@ -179,6 +162,24 @@
       "scope": [
         "mat",
         "organ"
+      ]
+    },
+    {
+      "priority": "P2",
+      "target": "2 лабораторий",
+      "code": "PATTERN_NO_CODE",
+      "title": "дать P-0004 код или понизить статус",
+      "why": "принятый паттерн без реализации — обещание, которое нельзя проверить",
+      "kind": "pattern",
+      "effort": "M",
+      "id": "A-007",
+      "targets": [
+        "P-0004",
+        "P-0005"
+      ],
+      "scope": [
+        "P-0004",
+        "P-0005"
       ]
     },
     {
@@ -383,7 +384,7 @@
         {
           "level": "warn",
           "code": "WORK_NOT_MERGED",
-          "text": "работа на arena/47708829-organ-lab-proto-2 (162 файлов), main — 27: достижения не влиты и не видны потребителям"
+          "text": "работа на arena/47708829-organ-lab-proto-2 (182 файлов), main — 27: достижения не влиты и не видны потребителям"
         },
         {
           "level": "warn",

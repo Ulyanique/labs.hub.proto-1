@@ -1750,6 +1750,90 @@ function cmdOrg() {
   console.log(C.dim(`\n  снимок: catalog/org.json`));
 }
 
+/**
+ * `lean` — измерение веса системы.
+ *
+ * Смысл: LABS не должен быть обузой. Цена входа измеряется, а не обсуждается.
+ * Число, которое растёт без причины, — это долг, а не строгость.
+ */
+function cmdLean() {
+  const { labs } = loadLabs();
+  const schema = JSON.parse(fs.readFileSync(path.join(ROOT, 'schemas', 'lab.schema.json'), 'utf8'));
+  const hubSrc = fs.readFileSync(path.join(ROOT, 'scripts', 'hub.mjs'), 'utf8');
+  const orchSrc = fs.readFileSync(path.join(ROOT, 'scripts', 'orchestrator.mjs'), 'utf8');
+  const code = hubSrc + orchSrc;
+
+  // 1. Поля схемы, которые никто не читает в коде.
+  const dead = [];
+  const walk = (node, trail = []) => {
+    if (!node || typeof node !== 'object') return;
+    for (const [key, val] of Object.entries(node.properties || {})) {
+      const here = [...trail, key];
+      const ref = new RegExp(`\\b${key}\\b`);
+      if (!ref.test(code)) dead.push(here.join('.'));
+      walk(val, here);
+    }
+  };
+  walk(schema);
+
+  // 2. Обязательные поля: каждый входной билет должен что-то давать.
+  // apiVersion/kind — конверт формата, не работа автора. Считаем только то,
+  // что лаборатория обязана придумать сама.
+  const envelope = new Set(['apiVersion', 'kind']);
+  const required = [
+    ...(schema.required || []).filter((k) => !envelope.has(k)),
+    ...((schema.properties?.metadata?.required) || []).map((k) => `metadata.${k}`),
+    ...((schema.properties?.spec?.required) || []).map((k) => `spec.${k}`)
+  ];
+
+  // 3. Вес карточек.
+  const dir = path.join(ROOT, 'registry', 'labs');
+  const files = fs.readdirSync(dir).filter((f) => f.endsWith('.yaml'));
+  let lines = 0;
+  for (const f of files) lines += fs.readFileSync(path.join(dir, f), 'utf8').split('\n').filter((l) => l.trim()).length;
+
+  // 4. Приоритеты: тревога, которую нельзя выполнить, обесценивает тревогу.
+  let actions = [];
+  const planFile = path.join(ROOT, 'catalog', 'plan.json');
+  if (fs.existsSync(planFile)) actions = JSON.parse(fs.readFileSync(planFile, 'utf8')).actions || [];
+  const byPrio = actions.reduce((acc, a) => { const k = a.priority || '?'; acc[k] = (acc[k] || 0) + 1; return acc; }, {});
+  const auto = actions.filter((a) => a.apply).length;
+  // Что из плана — реальная работа лаборатории, а что вопрос к владельцу.
+  const ownerActions = actions.filter((a) => a.ownerAction).length;
+  const labActions = actions.length - ownerActions;
+
+  console.log(`\n${C.bold('LABS · вес системы')}\n`);
+  console.log(`  обязательных полей        ${required.length}   ${C.dim('каждое — входной билет')}`);
+  console.log(`  карточек                  ${files.length}   ${C.dim(`в среднем ${Math.round(lines / files.length)} строк`)}`);
+  console.log(`  полей без читателей       ${dead.length ? C.yellow(String(dead.length)) : C.green('0')}   ${C.dim('схема — не анкета')}`);
+  if (dead.length) console.log(`  ${C.dim('  ' + dead.join(' · '))}`);
+  console.log(`  действий в плане          ${actions.length}   ${C.dim(`авто ${auto} · на владельце ${ownerActions} · на лабораториях ${labActions}`)}`);
+  console.log(`  приоритеты                ${Object.entries(byPrio).map(([k, v]) => `${k} ${v}`).join('  ')}`);
+
+  // Гейты. Не «красиво», а «не хуже, чем было»: порог зафиксирован.
+  const problems = [];
+  if (dead.length) problems.push(`${dead.length} полей схемы никто не читает — они не должны быть обязательными`);
+  const p1 = byPrio.P1 || 0;
+  // Считаем только работу лабораторий: действия владельца не должны
+  // выглядеть как чужие обязательства.
+  if (labActions && p1 / labActions > 0.6) {
+    problems.push(`P1 занимает ${p1} из ${labActions} — приоритет раздут, тревога обесценивается`);
+  }
+  // Порог: карточка без этих четырёх ничего не значит — id без имени не найти,
+  // stage определяет обязательства. Всё сверх — уже анкета.
+  if (required.length > 4) {
+    problems.push(`обязательных полей ${required.length} — вход в реестр дороже, чем польза`);
+  }
+
+  if (problems.length) {
+    console.log('');
+    for (const pr of problems) console.log(`  ${C.yellow('▲')} ${pr}`);
+  } else {
+    console.log(`\n  ${C.green('✓')} система платит только за то, что работает`);
+  }
+  process.exitCode = problems.length ? 1 : 0;
+}
+
 function cmdHealth() {
   const r = runAudit();
   if (!r.online) {
@@ -1828,6 +1912,9 @@ switch (cmd) {
   case 'health':
     cmdHealth();
     break;
+  case 'lean':
+    cmdLean();
+    break;
   case 'org':
     cmdOrg();
     break;
@@ -1839,7 +1926,7 @@ switch (cmd) {
     break;
   default:
     console.log(
-      'Команды: validate | doctor | build [--check] | contrast | audit | plan [--write] | health | org | sync --remote <snapshot> | run [--apply] | new lab <id> | new pattern <P-0000> <title> | serve'
+      'Команды: validate | doctor | build [--check] | contrast | audit | plan [--write] | health | lean | org | sync --remote <snapshot> | run [--apply] | new lab <id> | new pattern <P-0000> <title> | serve'
     );
     process.exitCode = cmd ? 1 : 0;
 }

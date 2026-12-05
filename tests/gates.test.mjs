@@ -767,3 +767,60 @@ test('контекстные меню: закрытое меню не заним
   assert.match(css, /\.menu-layer:not\(\.open\)\s*\{\s*display: none/, 'слой меню не скрыт по умолчанию');
   assert.match(css, /\.menu\[hidden\][\s\S]{0,80}display: none !important/, 'нет жёсткого скрытия меню');
 });
+
+// --- система не должна быть обузой -----------------------------------------
+// Правило: платить только за то, что кто-то читает. Пока это проверяется
+// гейтом, а не дисциплиной, «лишнее» не вернётся тихо.
+
+test('вес: в схеме нет полей, которые никто не читает', () => {
+  const schema = JSON.parse(fs.readFileSync(path.join(ROOT, 'schemas', 'lab.schema.json'), 'utf8'));
+  const code = fs.readFileSync(path.join(ROOT, 'scripts', 'hub.mjs'), 'utf8')
+    + fs.readFileSync(path.join(ROOT, 'scripts', 'orchestrator.mjs'), 'utf8');
+  const dead = [];
+  const walk = (node, trail = []) => {
+    for (const [key, val] of Object.entries(node.properties || {})) {
+      const here = [...trail, key];
+      if (!new RegExp(`\\b${key}\\b`).test(code)) dead.push(here.join('.'));
+      walk(val, here);
+    }
+  };
+  walk(schema);
+  assert.deepEqual(dead, [], `поля без читателей: ${dead.join(', ')}`);
+});
+
+test('вес: вход в реестр стоит не больше четырёх полей', () => {
+  const schema = JSON.parse(fs.readFileSync(path.join(ROOT, 'schemas', 'lab.schema.json'), 'utf8'));
+  const envelope = new Set(['apiVersion', 'kind']);
+  const required = [
+    ...(schema.required || []).filter((k) => !envelope.has(k)),
+    ...((schema.properties.metadata.required) || []).map((k) => `metadata.${k}`)
+  ];
+  assert.ok(required.length <= 4, `обязательных полей ${required.length}: ${required.join(', ')}`);
+  // spec не обязателен: минимальная карточка — это metadata.
+  assert.equal((schema.required || []).includes('spec'), false, 'spec снова обязателен');
+});
+
+test('вес: приоритеты не раздуты', () => {
+  const plan = JSON.parse(fs.readFileSync(path.join(ROOT, 'catalog', 'plan.json'), 'utf8'));
+  const actions = plan.actions || [];
+  const lab = actions.filter((a) => !a.ownerAction);
+  const p1 = lab.filter((a) => a.priority === 'P1').length;
+  assert.ok(!lab.length || p1 / lab.length <= 0.6, `P1 ${p1} из ${lab.length} — тревога обесценивается`);
+});
+
+test('вес: дрейф реестра — это P2, а не срочность', () => {
+  // Расхождение реестра с реальностью не ломает никого сегодня.
+  const src = fs.readFileSync(path.join(ROOT, 'scripts', 'orchestrator.mjs'), 'utf8');
+  for (const code of ['PATTERN_CLAIM_UNBACKED', 'RNG_UNBACKED', 'PATTERN_NO_CODE']) {
+    const i = src.indexOf(`code: '${code}'`);
+    assert.ok(i > 0, `нет находки ${code}`);
+    const block = src.slice(Math.max(0, i - 200), i);
+    assert.match(block, /priority: 'P2'/, `${code} должен быть P2`);
+  }
+});
+
+test('вес: регистрация репозиториев — вопрос владельца, а не обязанность', () => {
+  const plan = JSON.parse(fs.readFileSync(path.join(ROOT, 'catalog', 'plan.json'), 'utf8'));
+  const reg = (plan.actions || []).find((a) => a.code === 'REGISTER_MISSING_REPOS');
+  if (reg) assert.equal(reg.ownerAction, true, 'действие на владельца помечено как работа лаборатории');
+});
