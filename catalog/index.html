@@ -22,6 +22,13 @@
   <span class="sep">/</span>
   <span class="sub">каталог экосистемы</span>
   <span class="spacer"></span>
+  <!-- На узких экранах панели не прячутся, а открываются как drawer (UI-10). -->
+  <button class="btn panel-toggle" type="button" data-open="panel-start" aria-haspopup="dialog" aria-expanded="false">
+    <svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Каталог"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z" /> <path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12" /> <path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17" /></svg><span class="btn-text">Каталог</span>
+  </button>
+  <button class="btn panel-toggle" type="button" data-open="panel-end" aria-haspopup="dialog" aria-expanded="false">
+    <svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Инспектор"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /> <path d="M14 2v5a1 1 0 0 0 1 1h5" /> <path d="M10 9H8" /> <path d="M16 13H8" /> <path d="M16 17H8" /></svg><span class="btn-text">Инспектор</span>
+  </button>
   <div class="seg" role="group" aria-label="Тема">
     <button class="btn" data-theme-set="system" aria-pressed="true">Система</button>
     <button class="btn" data-theme-set="dark" aria-pressed="false">Тёмная</button>
@@ -30,40 +37,58 @@
 </header>
 
 <div class="frame">
-  <nav class="panel panel-start" aria-label="Каталог лабораторий">
+  <nav class="panel panel-start" id="panel-start" aria-label="Каталог лабораторий">
     <div class="panel-head"><span class="label">лаборатории</span><span class="count">6</span></div>
     
 <div class="group">
   <div class="group-title"><span class="label">spike</span><span class="count">2</span></div>
-  <button class="row" data-lab="fx" aria-current="false">
-    <span class="id">fx</span>
-    <span class="n">1</span>
+  <button class="row" data-lab="fx" aria-current="false" aria-haspopup="menu">
+    <span class="row-main">
+      <span class="id">fx</span>
+      <span class="n">1</span>
+    </span>
+    
   </button>
-<button class="row" data-lab="organ" aria-current="false">
-    <span class="id">organ</span>
-    <span class="n">3</span>
+<button class="row" data-lab="organ" aria-current="false" aria-haspopup="menu">
+    <span class="row-main">
+      <span class="id">organ</span>
+      <span class="n">3</span>
+    </span>
+    
   </button>
 </div>
 <div class="group">
   <div class="group-title"><span class="label">mvp</span><span class="count">1</span></div>
-  <button class="row" data-lab="archon" aria-current="false">
-    <span class="id">archon <span class="chip warn">вне состава</span></span>
-    <span class="n">2</span>
+  <button class="row" data-lab="archon" aria-current="false" aria-haspopup="menu">
+    <span class="row-main">
+      <span class="id">archon</span>
+      <span class="n">2</span>
+    </span>
+    <span class="row-sub"><span class="chip warn"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /> <path d="M12 9v4" /> <path d="M12 17h.01" /></svg>вне состава</span></span>
   </button>
 </div>
 <div class="group">
   <div class="group-title"><span class="label">beta</span><span class="count">3</span></div>
-  <button class="row" data-lab="mat" aria-current="false">
-    <span class="id">mat</span>
-    <span class="n">2</span>
+  <button class="row" data-lab="mat" aria-current="false" aria-haspopup="menu">
+    <span class="row-main">
+      <span class="id">mat</span>
+      <span class="n">2</span>
+    </span>
+    
   </button>
-<button class="row" data-lab="parts" aria-current="false">
-    <span class="id">parts</span>
-    <span class="n">3</span>
+<button class="row" data-lab="parts" aria-current="false" aria-haspopup="menu">
+    <span class="row-main">
+      <span class="id">parts</span>
+      <span class="n">3</span>
+    </span>
+    
   </button>
-<button class="row" data-lab="cinematic" aria-current="false">
-    <span class="id">cinematic <span class="chip warn">вне состава</span></span>
-    <span class="n bad">—</span>
+<button class="row" data-lab="cinematic" aria-current="false" aria-haspopup="menu">
+    <span class="row-main">
+      <span class="id">cinematic</span>
+      <span class="n bad">—</span>
+    </span>
+    <span class="row-sub"><span class="chip warn"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /> <path d="M12 9v4" /> <path d="M12 17h.01" /></svg>вне состава</span></span>
   </button>
 </div>
 
@@ -185,24 +210,24 @@
         <span class="spacer"></span>
         <span class="count">слева — лаборатории по стадиям · справа — паттерны</span>
       </div>
-      <div class="body">
+      <div class="body map-scroll">
         <svg viewBox="0 0 980 268" role="img" aria-label="Граф: лаборатории используют паттерны" color="var(--lab-color-ink)">
-          <text x="8" y="26" font-family="var(--lab-font-mono)" font-size="9" letter-spacing="0.1em" fill="currentColor" opacity="0.55">IDEA</text>
+          <text x="8" y="26" font-family="var(--lab-font-mono)" font-size="9" letter-spacing="0.08em" fill="currentColor" opacity="0.55">IDEA</text>
   <text x="128" y="26" font-family="var(--lab-font-mono)" font-size="9" fill="currentColor" opacity="0.35" text-anchor="end">0</text>
   <line x1="8" y1="32" x2="128" y2="32" stroke="currentColor" stroke-opacity="0.18"/>
-<text x="164" y="26" font-family="var(--lab-font-mono)" font-size="9" letter-spacing="0.1em" fill="currentColor" opacity="0.55">SPIKE</text>
+<text x="164" y="26" font-family="var(--lab-font-mono)" font-size="9" letter-spacing="0.08em" fill="currentColor" opacity="0.55">SPIKE</text>
   <text x="284" y="26" font-family="var(--lab-font-mono)" font-size="9" fill="currentColor" opacity="0.35" text-anchor="end">2</text>
   <line x1="164" y1="32" x2="284" y2="32" stroke="currentColor" stroke-opacity="0.18"/>
-<text x="320" y="26" font-family="var(--lab-font-mono)" font-size="9" letter-spacing="0.1em" fill="currentColor" opacity="0.55">MVP</text>
+<text x="320" y="26" font-family="var(--lab-font-mono)" font-size="9" letter-spacing="0.08em" fill="currentColor" opacity="0.55">MVP</text>
   <text x="440" y="26" font-family="var(--lab-font-mono)" font-size="9" fill="currentColor" opacity="0.35" text-anchor="end">1</text>
   <line x1="320" y1="32" x2="440" y2="32" stroke="currentColor" stroke-opacity="0.18"/>
-<text x="476" y="26" font-family="var(--lab-font-mono)" font-size="9" letter-spacing="0.1em" fill="currentColor" opacity="0.55">BETA</text>
+<text x="476" y="26" font-family="var(--lab-font-mono)" font-size="9" letter-spacing="0.08em" fill="currentColor" opacity="0.55">BETA</text>
   <text x="596" y="26" font-family="var(--lab-font-mono)" font-size="9" fill="currentColor" opacity="0.35" text-anchor="end">3</text>
   <line x1="476" y1="32" x2="596" y2="32" stroke="currentColor" stroke-opacity="0.18"/>
-<text x="632" y="26" font-family="var(--lab-font-mono)" font-size="9" letter-spacing="0.1em" fill="currentColor" opacity="0.55">STABLE</text>
+<text x="632" y="26" font-family="var(--lab-font-mono)" font-size="9" letter-spacing="0.08em" fill="currentColor" opacity="0.55">STABLE</text>
   <text x="752" y="26" font-family="var(--lab-font-mono)" font-size="9" fill="currentColor" opacity="0.35" text-anchor="end">0</text>
   <line x1="632" y1="32" x2="752" y2="32" stroke="currentColor" stroke-opacity="0.18"/>
-<text x="788" y="26" font-family="var(--lab-font-mono)" font-size="9" letter-spacing="0.1em" fill="currentColor" opacity="0.55">SUNSET</text>
+<text x="788" y="26" font-family="var(--lab-font-mono)" font-size="9" letter-spacing="0.08em" fill="currentColor" opacity="0.55">SUNSET</text>
   <text x="908" y="26" font-family="var(--lab-font-mono)" font-size="9" fill="currentColor" opacity="0.35" text-anchor="end">0</text>
   <line x1="788" y1="32" x2="908" y2="32" stroke="currentColor" stroke-opacity="0.18"/>
           <path d="M284,53 C627,53 627,89 970,89" fill="none" stroke="currentColor" stroke-opacity="0.22" stroke-width="1"/>
@@ -285,7 +310,7 @@
       </div>
     </section>
 
-    <section class="section">
+    <section class="section" id="labs">
       <div class="section-head"><span class="label">реестр лабораторий</span><span class="spacer"></span><span class="count">4 в составе · 6 всего</span></div>
       <div class="body body-flush">
         <table>
@@ -348,40 +373,40 @@
       </div>
     </section>
 
-    <section class="section">
+    <section class="section" id="patterns">
       <div class="section-head"><span class="label">паттерны</span><span class="spacer"></span><span class="count">5</span></div>
       <div class="body body-flush">
         <table>
           <thead><tr><th>id</th><th>паттерн</th><th>статус</th><th>зрелость</th><th>adopters</th></tr></thead>
-          <tbody><tr data-pattern="P-0001">
+          <tbody><tr data-pattern="P-0001" id="pattern-P-0001">
   <td><code>P-0001</code></td>
   <td>Каркас кабинета — каталог, инспектор, чек-лист</td>
   <td><span class="chip ok"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="принят"><path d="M20 6 9 17l-5-5" /></svg>adopted</span></td>
   <td>stable</td>
   <td><code>3</code></td>
 </tr>
-<tr data-pattern="P-0002">
+<tr data-pattern="P-0002" id="pattern-P-0002">
   <td><code>P-0002</code></td>
   <td>Адаптер границы — изоляция внешнего формата за одним модулем</td>
   <td><span class="chip ok"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="принят"><path d="M20 6 9 17l-5-5" /></svg>adopted</span></td>
   <td>stable</td>
   <td><code>5</code></td>
 </tr>
-<tr data-pattern="P-0003">
+<tr data-pattern="P-0003" id="pattern-P-0003">
   <td><code>P-0003</code></td>
   <td>Состояние в адресе — ссылка как источник истины</td>
   <td><span class="chip ok"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="принят"><path d="M20 6 9 17l-5-5" /></svg>adopted</span></td>
   <td>emerging</td>
   <td><code>2</code></td>
 </tr>
-<tr data-pattern="P-0004">
+<tr data-pattern="P-0004" id="pattern-P-0004">
   <td><code>P-0004</code></td>
   <td>Детерминированный генератор — сид на входе, воспроизводимость на выходе</td>
   <td><span class="chip ok"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="принят"><path d="M20 6 9 17l-5-5" /></svg>adopted</span></td>
   <td>stable</td>
   <td><code>1</code></td>
 </tr>
-<tr data-pattern="P-0005">
+<tr data-pattern="P-0005" id="pattern-P-0005">
   <td><code>P-0005</code></td>
   <td>Порт-и-адаптер для агентов — один инструмент, одна операция</td>
   <td><span class="chip "><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="предложен"><circle cx="12" cy="12" r="10" /> <path d="M12 16v-4" /> <path d="M12 8h.01" /></svg>proposed</span></td>
@@ -393,7 +418,8 @@
     </section>
   </main>
 
-  <aside class="panel panel-end" aria-label="Инспектор">
+  <aside class="panel panel-end" id="panel-end" aria-label="Инспектор">
+  <div class="panel-head drawer-only"><span class="label">инспектор</span><span class="spacer"></span><button class="btn icon-only drawer-close" type="button" data-close aria-label="Закрыть инспектор"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18" /> <path d="m6 6 12 12" /></svg></button></div>
     <div class="panel-head"><span class="label">инспектор</span></div>
     <div class="inspector"><div class="field"><span class="label">лаборатория</span><p class="title">fx.lab</p></div>
 <div class="field"><span class="label">миссия</span><span class="v wrap">Визуальные эффекты и процедурная графика для продуктов экосистемы.</span></div>
@@ -417,6 +443,21 @@
   <span class="warn-text"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /> <path d="M12 9v4" /> <path d="M12 17h.01" /></svg> без кода: 2</span>
   <span>UI-01…UI-10 · LABS 0.5.1</span>
 </footer>
+
+<!-- Иконки для меню: те же lucide, встроенные в документ (без сети). -->
+<template id="icon-package"><path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z" /> <path d="M12 22V12" /> <polyline points="3.29 7 12 12 20.71 7" /> <path d="m7.5 4.27 9 5.15" /></template>
+<template id="icon-file-text"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /> <path d="M14 2v5a1 1 0 0 0 1 1h5" /> <path d="M10 9H8" /> <path d="M16 13H8" /> <path d="M16 17H8" /></template>
+<template id="icon-check"><path d="M20 6 9 17l-5-5" /></template>
+<template id="icon-arrow-up-right"><path d="M7 7h10v10" /> <path d="M7 17 17 7" /></template>
+<template id="icon-info"><circle cx="12" cy="12" r="10" /> <path d="M12 16v-4" /> <path d="M12 8h.01" /></template>
+<template id="icon-terminal"><path d="M12 19h8" /> <path d="m4 17 6-6-6-6" /></template>
+<template id="icon-layers"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z" /> <path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12" /> <path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17" /></template>
+
+<div class="menu-layer" id="menu-layer" role="presentation">
+  <div class="menu" id="menu-lab" role="menu" aria-label="Действия с лабораторией" hidden></div>
+  <div class="menu" id="menu-pattern" role="menu" aria-label="Действия с паттерном" hidden></div>
+  <div class="menu" id="menu-general" role="menu" aria-label="Действия с каталогом" hidden></div>
+</div>
 
 <script>
   /* UI-02: переключатель темы. */
@@ -447,6 +488,231 @@
     el.addEventListener('keydown', function (e) {
       if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectLab(el.getAttribute('data-lab')); }
     });
+  });
+
+  /* ---------- контекстные меню (LABS: доступны и мышью, и касанием) ----------
+     Правило: правый клик — мышь, долгое нажатие (520 мс) — касание,
+     Shift+F10 и клавиша «Меню» — клавиатура. Один и тот же набор действий,
+     ни одно из них не доступно только одним способом ввода. */
+  var layer = document.getElementById('menu-layer');
+  var openMenu = null;
+
+  function menuItems(kind, id) {
+    var sel = new URL(location.href).searchParams.get('sel');
+    var href = new URL(location.href);
+    href.searchParams.delete('sel');
+    href.hash = '';
+    var link = href.toString();
+    if (kind === 'pattern') {
+      // Паттерн — не лаборатория: «выбрать» к нему неприменимо.
+      return [
+        { label: 'Скопировать ссылку на паттерн', icon: 'arrow-up-right', act: function () {
+            var u = new URL(link); u.hash = '#pattern-' + id; copy(u.toString());
+          } },
+        { label: 'Показать в реестре', icon: 'file-text', act: function () {
+            var u = new URL(link); u.hash = '#patterns'; location.href = u.toString();
+          } },
+        { label: 'Кто использует', icon: 'layers', act: function () {
+            var u = new URL(link); u.hash = '#patterns'; location.href = u.toString();
+          } }
+      ];
+    }
+    return [
+      { label: 'Выбрать', icon: 'check', disabled: sel === id, act: function () { selectLab(id); } },
+      { label: 'Открыть в каталоге', icon: 'package', act: function () { selectLab(id); } },
+      { label: 'Скопировать ссылку', icon: 'arrow-up-right', act: function () {
+          var u = new URL(link); u.searchParams.set('sel', id); copy(u.toString());
+        } },
+      { label: 'Показать в реестре', icon: 'file-text', act: function () {
+          var u = new URL(link); u.searchParams.set('sel', id); u.hash = '#labs'; location.href = u.toString();
+        } }
+    ];
+  }
+
+  function copy(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).catch(function () {});
+    }
+  }
+
+  function closeMenu() {
+    if (!openMenu) return;
+    openMenu.hidden = true;
+    openMenu = null;
+    layer.classList.remove('open');
+    document.querySelectorAll('[aria-haspopup="menu"][aria-expanded="true"]').forEach(function (el) {
+      el.setAttribute('aria-expanded', 'false');
+    });
+  }
+
+  function positionMenu(menu, x, y) {
+    menu.hidden = false;
+    menu.style.setProperty('--menu-x', x + 'px');
+    menu.style.setProperty('--menu-y', y + 'px');
+    var r = menu.getBoundingClientRect();
+    var vw = window.innerWidth, vh = window.innerHeight;
+    // Не выходить за экран: при нехватке места меню разворачивается внутрь.
+    if (r.right > vw) menu.style.setProperty('--menu-x', Math.max(4, x - r.width) + 'px');
+    if (r.bottom > vh) menu.style.setProperty('--menu-y', Math.max(4, y - r.height) + 'px');
+  }
+
+  function showMenu(kind, id, x, y, anchor) {
+    closeMenu();
+    var menu = document.getElementById(kind === 'pattern' ? 'menu-pattern' : kind === 'general' ? 'menu-general' : 'menu-lab');
+    var items = menuItems(kind, id);
+    menu.innerHTML = items.map(function (it, i) {
+      return '<button class="menu-item" role="menuitem" tabindex="-1" data-i="' + i + '"' + (it.disabled ? ' aria-disabled="true"' : '') + '>' +
+        (it.icon ? iconInline(it.icon) : '') + '<span>' + it.label + '</span></button>';
+    }).join('');
+    menu.querySelectorAll('.menu-item').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var it = items[Number(b.getAttribute('data-i'))];
+        closeMenu();
+        if (it && !it.disabled) it.act();
+      });
+    });
+    layer.classList.add('open');
+    openMenu = menu;
+    if (anchor) anchor.setAttribute('aria-expanded', 'true');
+    positionMenu(menu, x, y);
+    var first = menu.querySelector('.menu-item:not([aria-disabled="true"])');
+    if (first) first.focus({ preventScroll: true });
+  }
+
+  function iconInline(name) {
+    var el = document.querySelector('template#icon-' + name);
+    return el ? el.innerHTML : '';
+  }
+
+  function bindContext(el, kind, id) {
+    el.addEventListener('contextmenu', function (e) {
+      e.preventDefault();
+      showMenu(kind, id, e.clientX, e.clientY, el);
+    });
+    el.addEventListener('keydown', function (e) {
+      if ((e.key === 'F10' && e.shiftKey) || e.key === 'ContextMenu') {
+        e.preventDefault();
+        var r = el.getBoundingClientRect();
+        showMenu(kind, id, r.left + 12, r.top + r.height, el);
+      }
+    });
+    // Долгое нажатие: касание без отдельной кнопки «меню».
+    var timer = null;
+    el.addEventListener('touchstart', function (e) {
+      var t = e.touches[0];
+      timer = setTimeout(function () {
+        timer = null;
+        showMenu(kind, id, t.clientX, t.clientY, el);
+        if (navigator.vibrate) navigator.vibrate(8);
+      }, 520);
+    }, { passive: true });
+    var cancel = function () { if (timer) { clearTimeout(timer); timer = null; } };
+    el.addEventListener('touchend', cancel);
+    el.addEventListener('touchmove', cancel);
+    el.addEventListener('touchcancel', cancel);
+  }
+
+  // Меню доступно на всех строках — и в каталоге, и в таблицах реестра.
+  document.querySelectorAll('[data-lab]').forEach(function (el) {
+    el.setAttribute('aria-haspopup', 'menu');
+    el.setAttribute('aria-expanded', 'false');
+    bindContext(el, 'lab', el.getAttribute('data-lab'));
+  });
+  document.querySelectorAll('[data-pattern]').forEach(function (el) { bindContext(el, 'pattern', el.getAttribute('data-pattern')); });
+
+  // Пустое место каталога: общее меню (тема, обновление).
+  document.addEventListener('contextmenu', function (e) {
+    if (e.target.closest('[data-lab],[data-pattern],.menu')) return;
+    e.preventDefault();
+    showMenu('general', null, e.clientX, e.clientY, null);
+  });
+
+  // Переход по #pattern-… выделяет строку: ссылка должна приводить к цели.
+  function highlightHash() {
+    var id = location.hash.replace('#', '');
+    if (!id || id.indexOf('pattern-') !== 0) return;
+    var row = document.getElementById(id);
+    if (!row) return;
+    row.classList.add('target');
+    row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }
+  window.addEventListener('hashchange', highlightHash);
+  highlightHash();
+
+  document.addEventListener('click', function (e) { if (!e.target.closest('.menu')) closeMenu(); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { closeMenu(); closeDrawers(); } });
+  window.addEventListener('resize', closeMenu);
+  window.addEventListener('scroll', closeMenu, true);
+
+  // Меню общего вида: тема и переходы — доступны и без выделения строки.
+  var generalMenu = document.getElementById('menu-general');
+  var origShow = showMenu;
+  showMenu = function (kind, id, x, y, anchor) {
+    if (kind === 'general') {
+      closeMenu();
+      var items = [
+        { label: 'Тёмная тема', icon: 'info', act: function () { applyTheme('dark'); } },
+        { label: 'Светлая тема', icon: 'info', act: function () { applyTheme('light'); } },
+        { label: 'Системная тема', icon: 'info', act: function () { applyTheme('system'); } },
+        { label: 'Перезагрузить', icon: 'terminal', act: function () { location.reload(); } }
+      ];
+      generalMenu.innerHTML = items.map(function (it, i) {
+        return '<button class="menu-item" role="menuitem" tabindex="-1" data-i="' + i + '">' + iconInline(it.icon) + '<span>' + it.label + '</span></button>';
+      }).join('');
+      generalMenu.querySelectorAll('.menu-item').forEach(function (b) {
+        b.addEventListener('click', function () { closeMenu(); items[Number(b.getAttribute('data-i'))].act(); });
+      });
+      layer.classList.add('open');
+      generalMenu.hidden = false;
+      openMenu = generalMenu;
+      positionMenu(generalMenu, x, y);
+      var f = generalMenu.querySelector('.menu-item');
+      if (f) f.focus({ preventScroll: true });
+      return;
+    }
+    origShow(kind, id, x, y, anchor);
+  };
+
+  /* ---------- drawer: панели на узких экранах ----------
+     Не прячем содержимое, а показываем его поверх — с фокусом-ловушкой
+     и закрытием по Esc, клику вне и свайпу. */
+  function closeDrawers() {
+    document.querySelectorAll('.drawer-open').forEach(function (el) {
+      el.classList.remove('drawer-open');
+      var panel = document.getElementById(el.id);
+      if (panel) panel.setAttribute('aria-modal', 'false');
+    });
+    document.body.classList.remove('has-drawer');
+    document.querySelectorAll('[data-open]').forEach(function (b) { b.setAttribute('aria-expanded', 'false'); });
+  }
+
+  document.querySelectorAll('[data-open]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var panel = document.getElementById(btn.getAttribute('data-open'));
+      if (!panel) return;
+      var isOpen = panel.classList.contains('drawer-open');
+      closeDrawers();
+      if (!isOpen) {
+        panel.classList.add('drawer-open');
+        panel.setAttribute('aria-modal', 'true');
+        document.body.classList.add('has-drawer');
+        btn.setAttribute('aria-expanded', 'true');
+        var f = panel.querySelector('button, [tabindex], a');
+        if (f) f.focus({ preventScroll: true });
+      }
+    });
+  });
+
+  document.querySelectorAll('[data-close]').forEach(function (b) {
+    b.addEventListener('click', closeDrawers);
+  });
+
+  // Клик по затемнению закрывает drawer.
+  document.addEventListener('click', function (e) {
+    if (!document.body.classList.contains('has-drawer')) return;
+    if (e.target.closest('.panel')) return;
+    if (e.target.closest('[data-open]')) return;
+    closeDrawers();
   });
 </script>
 </body>

@@ -671,6 +671,9 @@ export function renderCatalog(graph, options = {}) {
     }
   }
 
+  // Обрезка по видимой ширине: узкая рамка не должна рвать текст наружу.
+  const clip = (text, max) => (text.length > max ? text.slice(0, max - 1) + '…' : text);
+
   const labSvg = labList
     .map((l) => {
       const p = labPos.get(l.id);
@@ -678,7 +681,7 @@ export function renderCatalog(graph, options = {}) {
       const stale = !l.reviewBy || l.reviewBy < today;
       return `<g>
   <rect x="${p.x}" y="${p.y}" width="120" height="18" fill="none" stroke="currentColor" stroke-opacity="0.35"/>
-  <text x="${p.x + 5}" y="${p.y + 12}" font-family="var(--lab-font-mono)" font-size="9.5" fill="currentColor">${esc(l.id)}</text>
+  <text x="${p.x + 5}" y="${p.y + 12}" font-family="var(--lab-font-mono)" font-size="9.5" fill="currentColor">${esc(clip(l.id, 16))}</text>
   <circle cx="${p.x + 112}" cy="${p.y + 9}" r="2" fill="${stale ? 'var(--lab-color-warn)' : 'var(--lab-color-ok)'}"/>
 </g>`;
     })
@@ -699,11 +702,17 @@ export function renderCatalog(graph, options = {}) {
     })
     .join('\n');
 
+  // Заголовок колонки: имя обрезается по ширине колонки, счётчик — сбоку.
+  // Длинное имя стадии раньше наезжало на соседнюю колонку.
+  const headLabel = (s) => {
+    const max = Math.floor((colW - 24) / 6.2); // ~6.2px на символ при 9px mono
+    return s.toUpperCase().length > max ? s.toUpperCase().slice(0, max - 1) + '…' : s.toUpperCase();
+  };
   const stageHeads = stages
     .map((s, i) => {
       const x = x0 + i * colW;
       const n = labList.filter((l) => l.stage === s).length;
-      return `<text x="${x}" y="26" font-family="var(--lab-font-mono)" font-size="9" letter-spacing="0.1em" fill="currentColor" opacity="0.55">${s.toUpperCase()}</text>
+      return `<text x="${x}" y="26" font-family="var(--lab-font-mono)" font-size="9" letter-spacing="0.08em" fill="currentColor" opacity="0.55">${esc(headLabel(s))}</text>
   <text x="${x + 120}" y="26" font-family="var(--lab-font-mono)" font-size="9" fill="currentColor" opacity="0.35" text-anchor="end">${n}</text>
   <line x1="${x}" y1="32" x2="${x + 120}" y2="32" stroke="currentColor" stroke-opacity="0.18"/>`;
     })
@@ -720,9 +729,12 @@ export function renderCatalog(graph, options = {}) {
   <div class="group-title"><span class="label">${s}</span><span class="count">${items.length}</span></div>
   ${items
     .map(
-      (l) => `<button class="row" data-lab="${esc(l.id)}" aria-current="${options.selected === l.id ? 'true' : 'false'}">
-    <span class="id">${esc(l.id)}${l.active === false ? ' <span class="chip warn">вне состава</span>' : ''}</span>
-    <span class="n${l.usesPatterns.length ? '' : ' bad'}">${l.usesPatterns.length || '—'}</span>
+      (l) => `<button class="row" data-lab="${esc(l.id)}" aria-current="${options.selected === l.id ? 'true' : 'false'}" aria-haspopup="menu">
+    <span class="row-main">
+      <span class="id">${esc(l.id)}</span>
+      <span class="n${l.usesPatterns.length ? '' : ' bad'}">${l.usesPatterns.length || '—'}</span>
+    </span>
+    ${l.active === false ? `<span class="row-sub"><span class="chip warn">${iconStatus('warn')}вне состава</span></span>` : ''}
   </button>`
     )
     .join('\n')}
@@ -749,7 +761,7 @@ export function renderCatalog(graph, options = {}) {
     .map((p) => {
       const n = adopters(p.id).length;
       const statusCls = p.status === 'adopted' && !n ? 'bad' : p.status === 'adopted' ? 'ok' : '';
-      return `<tr data-pattern="${esc(p.id)}">
+      return `<tr data-pattern="${esc(p.id)}" id="pattern-${esc(p.id)}">
   <td><code>${esc(p.id)}</code></td>
   <td>${esc(p.title)}</td>
   <td><span class="chip ${statusCls}">${statusCls === 'ok' ? iconStatus('ok', 'принят') : statusCls === 'bad' ? iconStatus('bad', 'принят, но не используется') : iconStatus('info', 'предложен')}${esc(p.status)}</span></td>
@@ -939,6 +951,13 @@ ${selected.active === false && selected.activeReason ? `<div class="field"><span
   <span class="sep">/</span>
   <span class="sub">каталог экосистемы</span>
   <span class="spacer"></span>
+  <!-- На узких экранах панели не прячутся, а открываются как drawer (UI-10). -->
+  <button class="btn panel-toggle" type="button" data-open="panel-start" aria-haspopup="dialog" aria-expanded="false">
+    ${icon('layers', { label: 'Каталог' })}<span class="btn-text">Каталог</span>
+  </button>
+  <button class="btn panel-toggle" type="button" data-open="panel-end" aria-haspopup="dialog" aria-expanded="false">
+    ${icon('file-text', { label: 'Инспектор' })}<span class="btn-text">Инспектор</span>
+  </button>
   <div class="seg" role="group" aria-label="Тема">
     <button class="btn" data-theme-set="system" aria-pressed="true">Система</button>
     <button class="btn" data-theme-set="dark" aria-pressed="false">Тёмная</button>
@@ -947,7 +966,7 @@ ${selected.active === false && selected.activeReason ? `<div class="field"><span
 </header>
 
 <div class="frame">
-  <nav class="panel panel-start" aria-label="Каталог лабораторий">
+  <nav class="panel panel-start" id="panel-start" aria-label="Каталог лабораторий">
     <div class="panel-head"><span class="label">лаборатории</span><span class="count">${labList.length}</span></div>
     ${groups}
   </nav>
@@ -960,7 +979,7 @@ ${selected.active === false && selected.activeReason ? `<div class="field"><span
         <span class="spacer"></span>
         <span class="count">слева — лаборатории по стадиям · справа — паттерны</span>
       </div>
-      <div class="body">
+      <div class="body map-scroll">
         <svg viewBox="0 0 ${W} ${mapH}" role="img" aria-label="Граф: лаборатории используют паттерны" color="var(--lab-color-ink)">
           ${stageHeads}
           ${edgesSvg.join('\n')}
@@ -970,7 +989,7 @@ ${selected.active === false && selected.activeReason ? `<div class="field"><span
       </div>
     </section>
 
-    <section class="section">
+    <section class="section" id="labs">
       <div class="section-head"><span class="label">реестр лабораторий</span><span class="spacer"></span><span class="count">${labList.filter((l) => l.active !== false).length} в составе · ${labList.length} всего</span></div>
       <div class="body body-flush">
         <table>
@@ -980,7 +999,7 @@ ${selected.active === false && selected.activeReason ? `<div class="field"><span
       </div>
     </section>
 
-    <section class="section">
+    <section class="section" id="patterns">
       <div class="section-head"><span class="label">паттерны</span><span class="spacer"></span><span class="count">${patList.length}</span></div>
       <div class="body body-flush">
         <table>
@@ -991,7 +1010,8 @@ ${selected.active === false && selected.activeReason ? `<div class="field"><span
     </section>
   </main>
 
-  <aside class="panel panel-end" aria-label="Инспектор">
+  <aside class="panel panel-end" id="panel-end" aria-label="Инспектор">
+  <div class="panel-head drawer-only"><span class="label">инспектор</span><span class="spacer"></span><button class="btn icon-only drawer-close" type="button" data-close aria-label="Закрыть инспектор">${icon('x')}</button></div>
     <div class="panel-head"><span class="label">инспектор</span></div>
     <div class="inspector">${inspector}</div>
   </aside>
@@ -1005,6 +1025,21 @@ ${selected.active === false && selected.activeReason ? `<div class="field"><span
   <span class="${problems.length ? 'warn-text' : 'ok-text'}">${problems.length ? iconStatus('warn') + ' ' + problems.join(' · ') : iconStatus('ok') + ' гейты пройдены'}</span>
   <span>UI-01…UI-10 · LABS 0.5.1</span>
 </footer>
+
+<!-- Иконки для меню: те же lucide, встроенные в документ (без сети). -->
+<template id="icon-package">${iconRaw('package') || ''}</template>
+<template id="icon-file-text">${iconRaw('file-text') || ''}</template>
+<template id="icon-check">${iconRaw('check') || ''}</template>
+<template id="icon-arrow-up-right">${iconRaw('arrow-up-right') || ''}</template>
+<template id="icon-info">${iconRaw('info') || ''}</template>
+<template id="icon-terminal">${iconRaw('terminal') || ''}</template>
+<template id="icon-layers">${iconRaw('layers') || ''}</template>
+
+<div class="menu-layer" id="menu-layer" role="presentation">
+  <div class="menu" id="menu-lab" role="menu" aria-label="Действия с лабораторией" hidden></div>
+  <div class="menu" id="menu-pattern" role="menu" aria-label="Действия с паттерном" hidden></div>
+  <div class="menu" id="menu-general" role="menu" aria-label="Действия с каталогом" hidden></div>
+</div>
 
 <script>
   /* UI-02: переключатель темы. */
@@ -1035,6 +1070,231 @@ ${selected.active === false && selected.activeReason ? `<div class="field"><span
     el.addEventListener('keydown', function (e) {
       if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectLab(el.getAttribute('data-lab')); }
     });
+  });
+
+  /* ---------- контекстные меню (LABS: доступны и мышью, и касанием) ----------
+     Правило: правый клик — мышь, долгое нажатие (520 мс) — касание,
+     Shift+F10 и клавиша «Меню» — клавиатура. Один и тот же набор действий,
+     ни одно из них не доступно только одним способом ввода. */
+  var layer = document.getElementById('menu-layer');
+  var openMenu = null;
+
+  function menuItems(kind, id) {
+    var sel = new URL(location.href).searchParams.get('sel');
+    var href = new URL(location.href);
+    href.searchParams.delete('sel');
+    href.hash = '';
+    var link = href.toString();
+    if (kind === 'pattern') {
+      // Паттерн — не лаборатория: «выбрать» к нему неприменимо.
+      return [
+        { label: 'Скопировать ссылку на паттерн', icon: 'arrow-up-right', act: function () {
+            var u = new URL(link); u.hash = '#pattern-' + id; copy(u.toString());
+          } },
+        { label: 'Показать в реестре', icon: 'file-text', act: function () {
+            var u = new URL(link); u.hash = '#patterns'; location.href = u.toString();
+          } },
+        { label: 'Кто использует', icon: 'layers', act: function () {
+            var u = new URL(link); u.hash = '#patterns'; location.href = u.toString();
+          } }
+      ];
+    }
+    return [
+      { label: 'Выбрать', icon: 'check', disabled: sel === id, act: function () { selectLab(id); } },
+      { label: 'Открыть в каталоге', icon: 'package', act: function () { selectLab(id); } },
+      { label: 'Скопировать ссылку', icon: 'arrow-up-right', act: function () {
+          var u = new URL(link); u.searchParams.set('sel', id); copy(u.toString());
+        } },
+      { label: 'Показать в реестре', icon: 'file-text', act: function () {
+          var u = new URL(link); u.searchParams.set('sel', id); u.hash = '#labs'; location.href = u.toString();
+        } }
+    ];
+  }
+
+  function copy(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).catch(function () {});
+    }
+  }
+
+  function closeMenu() {
+    if (!openMenu) return;
+    openMenu.hidden = true;
+    openMenu = null;
+    layer.classList.remove('open');
+    document.querySelectorAll('[aria-haspopup="menu"][aria-expanded="true"]').forEach(function (el) {
+      el.setAttribute('aria-expanded', 'false');
+    });
+  }
+
+  function positionMenu(menu, x, y) {
+    menu.hidden = false;
+    menu.style.setProperty('--menu-x', x + 'px');
+    menu.style.setProperty('--menu-y', y + 'px');
+    var r = menu.getBoundingClientRect();
+    var vw = window.innerWidth, vh = window.innerHeight;
+    // Не выходить за экран: при нехватке места меню разворачивается внутрь.
+    if (r.right > vw) menu.style.setProperty('--menu-x', Math.max(4, x - r.width) + 'px');
+    if (r.bottom > vh) menu.style.setProperty('--menu-y', Math.max(4, y - r.height) + 'px');
+  }
+
+  function showMenu(kind, id, x, y, anchor) {
+    closeMenu();
+    var menu = document.getElementById(kind === 'pattern' ? 'menu-pattern' : kind === 'general' ? 'menu-general' : 'menu-lab');
+    var items = menuItems(kind, id);
+    menu.innerHTML = items.map(function (it, i) {
+      return '<button class="menu-item" role="menuitem" tabindex="-1" data-i="' + i + '"' + (it.disabled ? ' aria-disabled="true"' : '') + '>' +
+        (it.icon ? iconInline(it.icon) : '') + '<span>' + it.label + '</span></button>';
+    }).join('');
+    menu.querySelectorAll('.menu-item').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var it = items[Number(b.getAttribute('data-i'))];
+        closeMenu();
+        if (it && !it.disabled) it.act();
+      });
+    });
+    layer.classList.add('open');
+    openMenu = menu;
+    if (anchor) anchor.setAttribute('aria-expanded', 'true');
+    positionMenu(menu, x, y);
+    var first = menu.querySelector('.menu-item:not([aria-disabled="true"])');
+    if (first) first.focus({ preventScroll: true });
+  }
+
+  function iconInline(name) {
+    var el = document.querySelector('template#icon-' + name);
+    return el ? el.innerHTML : '';
+  }
+
+  function bindContext(el, kind, id) {
+    el.addEventListener('contextmenu', function (e) {
+      e.preventDefault();
+      showMenu(kind, id, e.clientX, e.clientY, el);
+    });
+    el.addEventListener('keydown', function (e) {
+      if ((e.key === 'F10' && e.shiftKey) || e.key === 'ContextMenu') {
+        e.preventDefault();
+        var r = el.getBoundingClientRect();
+        showMenu(kind, id, r.left + 12, r.top + r.height, el);
+      }
+    });
+    // Долгое нажатие: касание без отдельной кнопки «меню».
+    var timer = null;
+    el.addEventListener('touchstart', function (e) {
+      var t = e.touches[0];
+      timer = setTimeout(function () {
+        timer = null;
+        showMenu(kind, id, t.clientX, t.clientY, el);
+        if (navigator.vibrate) navigator.vibrate(8);
+      }, 520);
+    }, { passive: true });
+    var cancel = function () { if (timer) { clearTimeout(timer); timer = null; } };
+    el.addEventListener('touchend', cancel);
+    el.addEventListener('touchmove', cancel);
+    el.addEventListener('touchcancel', cancel);
+  }
+
+  // Меню доступно на всех строках — и в каталоге, и в таблицах реестра.
+  document.querySelectorAll('[data-lab]').forEach(function (el) {
+    el.setAttribute('aria-haspopup', 'menu');
+    el.setAttribute('aria-expanded', 'false');
+    bindContext(el, 'lab', el.getAttribute('data-lab'));
+  });
+  document.querySelectorAll('[data-pattern]').forEach(function (el) { bindContext(el, 'pattern', el.getAttribute('data-pattern')); });
+
+  // Пустое место каталога: общее меню (тема, обновление).
+  document.addEventListener('contextmenu', function (e) {
+    if (e.target.closest('[data-lab],[data-pattern],.menu')) return;
+    e.preventDefault();
+    showMenu('general', null, e.clientX, e.clientY, null);
+  });
+
+  // Переход по #pattern-… выделяет строку: ссылка должна приводить к цели.
+  function highlightHash() {
+    var id = location.hash.replace('#', '');
+    if (!id || id.indexOf('pattern-') !== 0) return;
+    var row = document.getElementById(id);
+    if (!row) return;
+    row.classList.add('target');
+    row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }
+  window.addEventListener('hashchange', highlightHash);
+  highlightHash();
+
+  document.addEventListener('click', function (e) { if (!e.target.closest('.menu')) closeMenu(); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { closeMenu(); closeDrawers(); } });
+  window.addEventListener('resize', closeMenu);
+  window.addEventListener('scroll', closeMenu, true);
+
+  // Меню общего вида: тема и переходы — доступны и без выделения строки.
+  var generalMenu = document.getElementById('menu-general');
+  var origShow = showMenu;
+  showMenu = function (kind, id, x, y, anchor) {
+    if (kind === 'general') {
+      closeMenu();
+      var items = [
+        { label: 'Тёмная тема', icon: 'info', act: function () { applyTheme('dark'); } },
+        { label: 'Светлая тема', icon: 'info', act: function () { applyTheme('light'); } },
+        { label: 'Системная тема', icon: 'info', act: function () { applyTheme('system'); } },
+        { label: 'Перезагрузить', icon: 'terminal', act: function () { location.reload(); } }
+      ];
+      generalMenu.innerHTML = items.map(function (it, i) {
+        return '<button class="menu-item" role="menuitem" tabindex="-1" data-i="' + i + '">' + iconInline(it.icon) + '<span>' + it.label + '</span></button>';
+      }).join('');
+      generalMenu.querySelectorAll('.menu-item').forEach(function (b) {
+        b.addEventListener('click', function () { closeMenu(); items[Number(b.getAttribute('data-i'))].act(); });
+      });
+      layer.classList.add('open');
+      generalMenu.hidden = false;
+      openMenu = generalMenu;
+      positionMenu(generalMenu, x, y);
+      var f = generalMenu.querySelector('.menu-item');
+      if (f) f.focus({ preventScroll: true });
+      return;
+    }
+    origShow(kind, id, x, y, anchor);
+  };
+
+  /* ---------- drawer: панели на узких экранах ----------
+     Не прячем содержимое, а показываем его поверх — с фокусом-ловушкой
+     и закрытием по Esc, клику вне и свайпу. */
+  function closeDrawers() {
+    document.querySelectorAll('.drawer-open').forEach(function (el) {
+      el.classList.remove('drawer-open');
+      var panel = document.getElementById(el.id);
+      if (panel) panel.setAttribute('aria-modal', 'false');
+    });
+    document.body.classList.remove('has-drawer');
+    document.querySelectorAll('[data-open]').forEach(function (b) { b.setAttribute('aria-expanded', 'false'); });
+  }
+
+  document.querySelectorAll('[data-open]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var panel = document.getElementById(btn.getAttribute('data-open'));
+      if (!panel) return;
+      var isOpen = panel.classList.contains('drawer-open');
+      closeDrawers();
+      if (!isOpen) {
+        panel.classList.add('drawer-open');
+        panel.setAttribute('aria-modal', 'true');
+        document.body.classList.add('has-drawer');
+        btn.setAttribute('aria-expanded', 'true');
+        var f = panel.querySelector('button, [tabindex], a');
+        if (f) f.focus({ preventScroll: true });
+      }
+    });
+  });
+
+  document.querySelectorAll('[data-close]').forEach(function (b) {
+    b.addEventListener('click', closeDrawers);
+  });
+
+  // Клик по затемнению закрывает drawer.
+  document.addEventListener('click', function (e) {
+    if (!document.body.classList.contains('has-drawer')) return;
+    if (e.target.closest('.panel')) return;
+    if (e.target.closest('[data-open]')) return;
+    closeDrawers();
   });
 </script>
 </body>

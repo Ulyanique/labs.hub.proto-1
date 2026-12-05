@@ -279,6 +279,12 @@ tr[tabindex]:focus-visible {
   font: inherit;
 }
 
+.row {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+}
+
 .row:hover { background: var(--lab-color-raise); }
 
 .row[aria-current="true"] {
@@ -286,10 +292,27 @@ tr[tabindex]:focus-visible {
   box-shadow: inset 2px 0 0 var(--lab-color-accent);
 }
 
+.row-main {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+.row-sub {
+  display: flex;
+  padding-bottom: 4px;
+}
+
 .row .id {
   font-family: var(--lab-font-mono);
   font-size: var(--lab-text-small);
   color: var(--lab-color-ink-strong);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .row .n {
@@ -330,12 +353,27 @@ tr[tabindex]:focus-visible {
 
 svg { display: block; max-width: 100%; height: auto; }
 
+/* Карта шире экрана — не сжимается в нечитаемое, а прокручивается. */
+.map-scroll { overflow-x: auto; overscroll-behavior-x: contain; }
+.map-scroll > svg { min-width: 720px; }
+
 /* ---------- таблица ---------- */
 table {
   width: 100%;
   border-collapse: collapse;
   font-size: var(--lab-text-small);
   font-variant-numeric: tabular-nums;
+  /* Ячейка не должна рвать значения: P-0003 переносится по границе, а не внутри. */
+  table-layout: auto;
+}
+
+table code {
+  white-space: nowrap;
+}
+
+table th, table td {
+  overflow-wrap: anywhere;
+  hyphens: none;
 }
 
 th {
@@ -436,14 +474,71 @@ code {
 .bad-text { color: var(--lab-color-danger); }
 
 /* ---------- адаптив ---------- */
+/* ---------- адаптивность: панели перестраиваются, а не исчезают ----------
+   Правило LABS: интерфейс адаптирован под все размеры и типы экранов.
+   Поэтому на узких экранах каталог и инспектор становятся drawer —
+   содержимое остаётся доступным, а не пропадает. */
+.panel-toggle { display: none; }
+.drawer-only { display: none; }
+.icon-only { padding: 0; width: var(--lab-size-control); justify-content: center; }
+.drawer-close { display: none; }
+
 @media (max-width: 1023px) {
   .frame { grid-template-columns: var(--lab-size-panel-start-lg) minmax(0, 1fr); }
-  .panel-end { display: none; }
+  .panel-end {
+    position: fixed;
+    top: var(--lab-size-header);
+    right: 0;
+    bottom: 0;
+    width: min(var(--lab-size-drawer-max), 92vw);
+    transform: translateX(100%);
+    transition: transform var(--lab-duration-drawer) ease-out;
+    z-index: var(--lab-z-drawer);
+    border-left: 1px solid var(--lab-color-line);
+    visibility: hidden;
+  }
+  .panel-end.drawer-open { transform: none; visibility: visible; }
+  .panel-toggle[data-open="panel-end"] { display: inline-flex; }
+  .drawer-only { display: flex; }
+  .drawer-close { display: inline-flex; }
 }
 
 @media (max-width: 767px) {
   .frame { grid-template-columns: minmax(0, 1fr); }
-  .panel-start { display: none; }
+  .panel-start {
+    position: fixed;
+    top: var(--lab-size-header);
+    left: 0;
+    bottom: 0;
+    width: min(var(--lab-size-drawer-max), 92vw);
+    transform: translateX(-100%);
+    transition: transform var(--lab-duration-drawer) ease-out;
+    z-index: var(--lab-z-drawer);
+    visibility: hidden;
+  }
+  .panel-start.drawer-open { transform: none; visibility: visible; }
+  .panel-toggle[data-open="panel-start"] { display: inline-flex; }
+  /* Затемнение под drawer: касанием закрывается. */
+  body.has-drawer::before {
+    content: '';
+    position: fixed;
+    inset: var(--lab-size-header) 0 0 0;
+    background: var(--lab-color-bg);
+    opacity: 0.72;
+    z-index: var(--lab-z-overlay);
+  }
+  .work { padding: 8px; gap: 8px; }
+  .header { gap: 4px; padding: 0 8px; }
+  .header .sub { display: none; }
+  .btn-text { display: none; }
+}
+
+/* Сенсорные экраны: цели не меньше 44px, независимо от ширины окна. */
+@media (pointer: coarse) {
+  .row { min-height: var(--lab-size-touch); justify-content: center; }
+  .btn { min-height: var(--lab-size-touch); min-width: var(--lab-size-control); }
+  .menu-item { min-height: var(--lab-size-touch); }
+  .panel-head { min-height: var(--lab-size-touch); }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -480,3 +575,57 @@ table.meters td.num { text-align: right; font-family: var(--lab-font-mono); font
 .meter > i.bad { background: var(--lab-color-danger); }
 
 td .hint { display: block; max-width: 42ch; }
+
+/* ---------- контекстные меню ---------- */
+.menu-layer {
+  position: fixed;
+  inset: 0;
+  z-index: var(--lab-z-modal);
+  pointer-events: none;
+}
+
+.menu-layer.open { pointer-events: auto; }
+
+.menu {
+  position: fixed;
+  left: var(--menu-x, 0);
+  top: var(--menu-y, 0);
+  min-width: 200px;
+  max-width: min(320px, 92vw);
+  padding: 4px;
+  background: var(--lab-color-raise);
+  border: 1px solid var(--lab-color-line);
+  border-radius: var(--lab-radius-control);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.menu[hidden] { display: none; }
+
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: var(--lab-size-control);
+  padding: 4px 8px;
+  background: transparent;
+  border: 0;
+  color: var(--lab-color-ink);
+  font: inherit;
+  font-size: var(--lab-text-small);
+  text-align: left;
+  cursor: pointer;
+}
+
+.menu-item:hover { background: var(--lab-color-panel); }
+.menu-item:focus-visible { outline: 2px solid var(--lab-color-accent); outline-offset: -2px; }
+.menu-item[aria-disabled="true"] { color: var(--lab-color-ink-faint); cursor: default; }
+.menu-item .icon { flex: none; color: var(--lab-color-ink-muted); }
+
+/* Строка, на которую пришли по ссылке #pattern-… */
+tr.target {
+  background: var(--lab-color-raise);
+  box-shadow: inset 2px 0 0 var(--lab-color-accent);
+}

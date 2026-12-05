@@ -645,3 +645,92 @@ test('libraries: пакет без версии помечается', () => {
   const src = fs.readFileSync(path.join(ROOT, 'scripts', 'orchestrator.mjs'), 'utf8');
   assert.match(src, /PACKAGE_UNVERSIONED/, 'нет проверки версии копии');
 });
+
+// --- строгий адаптивный интерфейс: меню, drawer, тач ----------------------
+// Правило LABS: адаптация под все размеры и типы экранов, включая сенсорные.
+// Проверяем не намерение, а артефакт: панели не должны ИСЧЕЗАТЬ на узких экранах.
+
+const css = fs.readFileSync(path.join(ROOT, 'catalog', 'catalog.css'), 'utf8');
+const page = fs.readFileSync(path.join(ROOT, 'catalog', 'index.html'), 'utf8');
+
+test('адаптив: панели не прячутся, а становятся drawer', () => {
+  assert.equal(/\.panel-end\s*\{\s*display:\s*none/.test(css), false, 'инспектор исчезает на узком экране');
+  assert.equal(/\.panel-start\s*\{\s*display:\s*none/.test(css), false, 'каталог исчезает на узком экране');
+  assert.match(css, /\.panel-end\.drawer-open/, 'нет открытия инспектора как drawer');
+  assert.match(css, /\.panel-start\.drawer-open/, 'нет открытия каталога как drawer');
+  // Модель drawer уже есть в стандарте — используем токены, а не свои значения.
+  assert.match(css, /--lab-size-drawer-max/, 'ширина drawer не из токенов');
+  assert.match(css, /--lab-z-drawer/, 'слой drawer не из токенов');
+});
+
+test('адаптив: кнопки открытия панелей есть в шапке', () => {
+  assert.match(page, /data-open="panel-start"/, 'нет кнопки каталога');
+  assert.match(page, /data-open="panel-end"/, 'нет кнопки инспектора');
+  assert.match(page, /aria-expanded="false"/, 'нет состояния раскрытия');
+  assert.match(page, /id="panel-start"/, 'панель каталога без id');
+  assert.match(page, /id="panel-end"/, 'инспектор без id');
+});
+
+test('адаптив: сенсорные цели не меньше 44px', () => {
+  assert.match(css, /@media \(pointer: coarse\)/, 'нет ветки для сенсорных экранов');
+  const coarse = css.slice(css.indexOf('@media (pointer: coarse)'));
+  assert.match(coarse.slice(0, 600), /--lab-size-touch/, 'тач-цели не из токена 44px');
+  assert.match(coarse.slice(0, 600), /\.menu-item/, 'пункты меню не увеличены на сенсоре');
+});
+
+test('контекстные меню: есть меню, пункты и роли', () => {
+  assert.match(page, /role="menu"/, 'нет меню с ролью menu');
+  assert.match(page, /role="menuitem"/, 'нет пунктов menuitem');
+  assert.match(page, /aria-haspopup="menu"/, 'строки не объявляют меню');
+  assert.match(page, /contextmenu/, 'нет обработки правого клика');
+  assert.match(page, /touchstart/, 'нет долгого нажатия для касания');
+  assert.match(page, /F10/, 'нет доступа с клавиатуры (Shift+F10)');
+  assert.match(page, /Escape/, 'меню не закрывается по Esc');
+});
+
+test('контекстные меню: меню не обрезается за краем экрана', () => {
+  assert.match(page, /r\.right > vw/, 'нет подстройки по правому краю');
+  assert.match(page, /r\.bottom > vh/, 'нет подстройки по нижнему краю');
+});
+
+test('адаптив: граф прокручивается, а не сжимается в нечитаемое', () => {
+  assert.match(css, /\.map-scroll/, 'нет обёртки прокрутки карты');
+  assert.match(css, /min-width: 720px/, 'карта сжимается без предела');
+});
+
+test('адаптив: строки списка не наезжают друг на друга', () => {
+  assert.match(css, /\.row-main/, 'нет двухстрочной раскладки строки');
+  assert.match(page, /row-main/, 'разметка строки не использует row-main');
+  // Ни одна ячейка таблицы не должна рвать код посреди значения.
+  assert.match(css, /table code \{\s*white-space: nowrap/, 'код в таблице рвётся');
+});
+
+test('стили: все переменные --lab-* определены в стандарте', () => {
+  // Опечатка в имени токена молча отключает свойство — ловим её здесь.
+  const tokensCss = fs.readFileSync(path.join(ROOT, 'standards', 'tokens', 'tokens.css'), 'utf8');
+  const defined = new Set([...tokensCss.matchAll(/(--lab-[a-z0-9-]+)\s*:/g)].map((m) => m[1]));
+  const used = new Set([...css.matchAll(/var\((--lab-[a-z0-9-]+)/g)].map((m) => m[1]));
+  const missing = [...used].filter((t) => !defined.has(t));
+  assert.deepEqual(missing, [], `неизвестные токены: ${missing.join(', ')}`);
+});
+
+test('контекстные меню: каждый переход ведёт в существующий якорь', () => {
+  // Пункт меню, ведущий в пустоту, хуже отсутствующего пункта.
+  // Статические якоря — в разметке; динамический #pattern-<id> строится из id строки.
+  const anchors = [...page.matchAll(/hash = '#([a-z-]+)'/g)].map((m) => m[1]).filter((a) => !a.endsWith('-'));
+  assert.ok(anchors.length, 'меню не использует якоря');
+  for (const a of new Set(anchors)) {
+    assert.ok(page.includes(`id="${a}"`), `нет цели #${a}`);
+  }
+  // Динамический якорь обязан иметь реальные id у строк паттернов.
+  assert.match(page, /id="pattern-P-\d{4}"/, 'нет id у строк паттернов');
+});
+
+test('контекстные меню: паттерн не выдаёт себя за лабораторию', () => {
+  // ?sel= выбирает лабораторию — для паттерна это неверное действие.
+  const block = page.slice(page.indexOf('function menuItems'), page.indexOf('function copy'));
+  const from = block.indexOf("if (kind === 'pattern')");
+  const patternPart = block.slice(from, block.indexOf('];', from));
+  assert.equal(/searchParams\.set\('sel'/.test(patternPart), false, 'меню паттерна выбирает лабораторию');
+  assert.match(patternPart, /Показать в реестре/, 'нет перехода к паттернам');
+});
