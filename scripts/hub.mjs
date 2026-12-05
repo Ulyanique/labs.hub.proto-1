@@ -832,6 +832,38 @@ export function renderCatalog(graph, options = {}) {
         }
       }
 
+      // --- полнота реестра: 6 из 22 собственных репозиториев ---
+      let orgBlock = '';
+      const orgPath = path.join(DIRS.catalog, 'org.json');
+      if (fs.existsSync(orgPath)) {
+        try {
+          const org = readJson(orgPath);
+          const known = org.own.length - org.unregistered.length;
+          const pct = org.own.length ? Math.round((known / org.own.length) * 100) : 0;
+          const bucket = [0, 17, 33, 50, 67, 83, 100].reduce((best, v) =>
+            Math.abs(v - pct) < Math.abs(best - pct) ? v : best, 0);
+          const fam = (org.families || [])
+            .map(
+              (f) =>
+                `<tr><td>${esc(f.name)}</td><td class="num">${f.kind === 'family' ? f.protos.length : '—'}</td><td><span class="hint">${esc(f.protos?.map((x) => `proto-${x.proto}`).join(' → ') || 'отдельный')}</span></td></tr>`
+            )
+            .join('');
+          orgBlock = `<div class="section-head"><span class="label">${icon('package')}полнота реестра</span><span class="spacer"></span><span class="count">${known}/${org.own.length} собственных</span></div>
+    <div class="body">
+      <table class="meters"><tbody>
+        <tr><td>описано в реестре</td><td><span class="meter m-${bucket}"><i class="${known === org.own.length ? 'ok' : 'warn'}"></i></span></td><td class="num">${known}/${org.own.length}</td></tr>
+      </tbody></table>
+      <p class="hint">В организации ${esc(org.total)} репозиториев: собственных ${esc(org.own.length)}, форков ${esc(org.forks.length)}. Форки — референсы из REPOSITORIES-USED, в аудит не входят. Вне реестра — ${esc(org.unregistered.length)}.</p>
+      <table class="spaced">
+        <thead><tr><th>семья</th><th>версий</th><th>линия</th></tr></thead>
+        <tbody>${fam}</tbody>
+      </table>
+    </div>`;
+        } catch {
+          orgBlock = '';
+        }
+      }
+
       orchestratorPanel = `<section class="section">
   <div class="section-head"><span class="label">${icon('network')}оркестратор</span><span class="spacer"></span><span class="count">план от ${esc((plan.generatedAt || '').slice(0, 16).replace('T', ' '))}</span></div>
   <div class="body">
@@ -842,6 +874,7 @@ export function renderCatalog(graph, options = {}) {
     </table>
   </div>
   ${integrityBlock}
+  ${orgBlock}
 </section>`;
     } catch {
       orchestratorPanel = '';

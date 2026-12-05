@@ -486,3 +486,27 @@ test('org: код команды присутствует и в CLI, и в ор�
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   assert.equal(pkg.scripts.org, 'node scripts/hub.mjs org');
 });
+
+test('org: панель полноты реестра видна в каталоге', () => {
+  const orgPath = path.join(ROOT, 'catalog', 'org.json');
+  if (!fs.existsSync(orgPath)) return;
+  const org = JSON.parse(fs.readFileSync(orgPath, 'utf8'));
+  const html = fs.readFileSync(path.join(ROOT, 'catalog', 'index.html'), 'utf8');
+
+  assert.match(html, /полнота реестра/, 'панель не построена');
+
+  const known = org.own.length - org.unregistered.length;
+  assert.ok(html.includes(`${known}/${org.own.length}`), `счётчик ${known}/${org.own.length} не найден`);
+
+  // Семьи предков должны быть показаны как линии, а не как отдельные лаборатории.
+  for (const f of org.families.filter((x) => x.kind === 'family').slice(0, 2)) {
+    assert.ok(html.includes(f.name), `семья ${f.name} не показана`);
+  }
+});
+
+test('org: в панели нет inline-стилей (UI-01)', () => {
+  const orgPath = path.join(ROOT, 'catalog', 'org.json');
+  if (!fs.existsSync(orgPath)) return;
+  const html = fs.readFileSync(path.join(ROOT, 'catalog', 'index.html'), 'utf8');
+  assert.equal((html.match(/\sstyle="/g) || []).length, 0, 'inline-стили появились в разметке');
+});
