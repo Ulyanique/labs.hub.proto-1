@@ -651,8 +651,10 @@ export function renderCatalog(graph, options = {}) {
         .map(([name, n, total]) => {
           const pct = total ? Math.round((n / total) * 100) : 0;
           const cls = n === total ? 'ok' : n === 0 ? 'bad' : 'warn';
-          // Ширина — через CSS-переменную на контейнере, без inline-стилей (UI-01).
-          return `<tr><td>${esc(name)}</td><td><span class="meter" data-pct="${pct}"><i class="${cls}"></i></span></td><td class="num">${n}/${total}</td></tr>`;
+          // Ширина — дискретным классом, без inline-стилей (UI-01).
+          const bucket = [0, 17, 33, 50, 67, 83, 100].reduce((best, v) =>
+            Math.abs(v - pct) < Math.abs(best - pct) ? v : best, 0);
+          return `<tr><td>${esc(name)}</td><td><span class="meter m-${bucket}"><i class="${cls}"></i></span></td><td class="num">${n}/${total}</td></tr>`;
         })
         .join('');
       const actionRows = (plan.actions || [])

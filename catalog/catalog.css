@@ -450,10 +450,13 @@ table.meters td.num { text-align: right; font-family: var(--lab-font-mono); font
 }
 
 .meter > i { display: block; height: 100%; }
-.meter[data-pct="0"] > i { width: 0%; }
-.meter[data-pct="12"] > i, .meter[data-pct="17"] > i, .meter[data-pct="33"] > i, .meter[data-pct="50"] > i,
-.meter[data-pct="67"] > i, .meter[data-pct="83"] > i, .meter[data-pct="100"] > i { height: 100%; }
-.meter > i { width: var(--meter-fill, 0%); }
+.meter.m-0 > i { width: 0; }
+.meter.m-17 > i { width: 17%; }
+.meter.m-33 > i { width: 33%; }
+.meter.m-50 > i { width: 50%; }
+.meter.m-67 > i { width: 67%; }
+.meter.m-83 > i { width: 83%; }
+.meter.m-100 > i { width: 100%; }
 .meter > i.ok { background: var(--lab-color-ok); }
 .meter > i.warn { background: var(--lab-color-warn); }
 .meter > i.bad { background: var(--lab-color-danger); }
