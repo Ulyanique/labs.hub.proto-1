@@ -1,6 +1,6 @@
 {
   "schema": "labs.org-scan/1",
-  "scannedAt": "2026-12-05T13:46:49.700Z",
+  "scannedAt": "2026-12-05T14:03:48.324Z",
   "owner": "Ulyanique",
   "total": 44,
   "own": [
@@ -20,7 +20,7 @@
       "fork": false,
       "parent": null,
       "pushedAt": "2026-12-05",
-      "size": 0,
+      "size": 396,
       "archived": false,
       "description": ""
     },
@@ -30,7 +30,7 @@
       "fork": false,
       "parent": null,
       "pushedAt": "2026-12-05",
-      "size": 0,
+      "size": 456,
       "archived": false,
       "description": ""
     },
@@ -464,7 +464,7 @@
       "fork": false,
       "parent": null,
       "pushedAt": "2026-12-05",
-      "size": 0,
+      "size": 456,
       "archived": false,
       "description": ""
     },
@@ -609,14 +609,14 @@
       "description": "Менеджер портативных embeddable Python для Windows"
     }
   ],
-  "families": [
+  "ideas": [
     {
       "name": "labs.hub",
-      "kind": "family",
-      "protos": [
+      "kind": "idea",
+      "versions": [
         {
           "repo": "labs.hub.proto-1",
-          "proto": 1,
+          "version": 1,
           "pushedAt": "2026-12-05",
           "size": 941
         }
@@ -624,23 +624,23 @@
     },
     {
       "name": "organ.lab",
-      "kind": "family",
-      "protos": [
+      "kind": "idea",
+      "versions": [
         {
           "repo": "organ.lab.proto-1",
-          "proto": 1,
+          "version": 1,
           "pushedAt": "2026-12-05",
-          "size": 0
+          "size": 456
         }
       ]
     },
     {
       "name": "fx.lab",
-      "kind": "family",
-      "protos": [
+      "kind": "idea",
+      "versions": [
         {
           "repo": "fx.lab.proto-1",
-          "proto": 1,
+          "version": 1,
           "pushedAt": "2026-12-04",
           "size": 443
         }
@@ -648,11 +648,11 @@
     },
     {
       "name": "mat.lab",
-      "kind": "family",
-      "protos": [
+      "kind": "idea",
+      "versions": [
         {
           "repo": "mat.lab.proto-1",
-          "proto": 1,
+          "version": 1,
           "pushedAt": "2026-12-04",
           "size": 830
         }
@@ -660,23 +660,23 @@
     },
     {
       "name": "parts.lab",
-      "kind": "family",
-      "protos": [
+      "kind": "idea",
+      "versions": [
         {
           "repo": "parts.lab.proto-1",
-          "proto": 1,
+          "version": 1,
           "pushedAt": "2026-12-04",
           "size": 778
         },
         {
           "repo": "parts.lab.proto-2",
-          "proto": 2,
+          "version": 2,
           "pushedAt": "2026-12-04",
           "size": 4891
         },
         {
           "repo": "parts.lab.proto-3",
-          "proto": 3,
+          "version": 3,
           "pushedAt": "2026-12-04",
           "size": 2291
         }
@@ -684,11 +684,11 @@
     },
     {
       "name": "archon.lab",
-      "kind": "family",
-      "protos": [
+      "kind": "idea",
+      "versions": [
         {
           "repo": "archon.lab.proto-1",
-          "proto": 1,
+          "version": 1,
           "pushedAt": "2026-11-24",
           "size": 2155
         }
@@ -696,35 +696,35 @@
     },
     {
       "name": "cinematic.lab",
-      "kind": "family",
-      "protos": [
+      "kind": "idea",
+      "versions": [
         {
           "repo": "cinematic.lab.proto-1",
-          "proto": 1,
+          "version": 1,
           "pushedAt": "2026-11-18",
           "size": 111122
         },
         {
           "repo": "cinematic.lab.proto-2",
-          "proto": 2,
+          "version": 2,
           "pushedAt": "2026-11-17",
           "size": 475
         },
         {
           "repo": "cinematic.lab.proto-3",
-          "proto": 3,
+          "version": 3,
           "pushedAt": "2026-11-16",
           "size": 726
         },
         {
           "repo": "cinematic.lab.proto-4",
-          "proto": 4,
+          "version": 4,
           "pushedAt": "2026-11-16",
           "size": 161
         },
         {
           "repo": "cinematic.lab.proto-5",
-          "proto": 5,
+          "version": 5,
           "pushedAt": "2026-11-17",
           "size": 413
         }
@@ -732,17 +732,17 @@
     },
     {
       "name": "circle.animaation",
-      "kind": "family",
-      "protos": [
+      "kind": "idea",
+      "versions": [
         {
           "repo": "circle.animaation.proto-1",
-          "proto": 1,
+          "version": 1,
           "pushedAt": "2026-11-18",
           "size": 17451
         },
         {
           "repo": "circle.animaation.proto-2",
-          "proto": 2,
+          "version": 2,
           "pushedAt": "2026-11-18",
           "size": 194623
         }
@@ -751,7 +751,73 @@
     {
       "name": "PythonManager",
       "kind": "standalone",
-      "protos": []
+      "versions": []
+    }
+  ],
+  "history": [
+    {
+      "name": "organ.lab",
+      "versions": [
+        "organ.lab.proto-1"
+      ]
+    },
+    {
+      "name": "fx.lab",
+      "versions": [
+        "fx.lab.proto-1"
+      ]
+    },
+    {
+      "name": "mat.lab",
+      "versions": [
+        "mat.lab.proto-1"
+      ]
+    },
+    {
+      "name": "parts.lab",
+      "versions": [
+        "parts.lab.proto-1",
+        "parts.lab.proto-2",
+        "parts.lab.proto-3"
+      ]
+    },
+    {
+      "name": "archon.lab",
+      "versions": [
+        "archon.lab.proto-1"
+      ]
+    },
+    {
+      "name": "cinematic.lab",
+      "versions": [
+        "cinematic.lab.proto-1",
+        "cinematic.lab.proto-2",
+        "cinematic.lab.proto-3",
+        "cinematic.lab.proto-4",
+        "cinematic.lab.proto-5"
+      ]
+    }
+  ],
+  "pending": [
+    {
+      "name": "labs.hub",
+      "kind": "idea",
+      "versions": [
+        "labs.hub.proto-1"
+      ]
+    },
+    {
+      "name": "circle.animaation",
+      "kind": "idea",
+      "versions": [
+        "circle.animaation.proto-1",
+        "circle.animaation.proto-2"
+      ]
+    },
+    {
+      "name": "PythonManager",
+      "kind": "standalone",
+      "versions": []
     }
   ],
   "orphans": []

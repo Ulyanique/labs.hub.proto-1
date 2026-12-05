@@ -17,6 +17,7 @@ import {
   executePlan,
   scanOrganization,
   classifyUnregistered,
+  summarizeIdeas,
 } from './orchestrator.mjs';
 import { buildSyncPlan, normalizeSnapshot, validateSnapshot, exitCodeFor } from './sync-plan.mjs';
 
@@ -842,7 +843,7 @@ ${selected.active === false && selected.activeReason ? `<div class="field"><span
         }
       }
 
-      // --- полнота реестра: 6 из 22 собственных репозиториев ---
+      // --- полнота реестра: идеи, а не репозитории ---
       let orgBlock = '';
       const orgPath = path.join(DIRS.catalog, 'org.json');
       if (fs.existsSync(orgPath)) {
@@ -852,22 +853,37 @@ ${selected.active === false && selected.activeReason ? `<div class="field"><span
           const pct = org.own.length ? Math.round((known / org.own.length) * 100) : 0;
           const bucket = [0, 17, 33, 50, 67, 83, 100].reduce((best, v) =>
             Math.abs(v - pct) < Math.abs(best - pct) ? v : best, 0);
-          const fam = (org.families || [])
-            .map(
-              (f) =>
-                `<tr><td>${esc(f.name)}</td><td class="num">${f.kind === 'family' ? f.protos.length : '—'}</td><td><span class="hint">${esc(f.protos?.map((x) => `proto-${x.proto}`).join(' → ') || 'отдельный')}</span></td></tr>`
-            )
+          // В реестре шесть идей; версии proto-N — история, не пробел.
+          const hist = (org.history || [])
+            .map((h) => `<tr><td>${esc(h.name)}</td><td class="num">${h.versions.length}</td><td><span class="hint">${esc(h.versions.map((r) => r.replace(/^.*\.proto-/, 'v')).join(' → '))}</span></td></tr>`)
             .join('');
-          orgBlock = `<div class="section-head"><span class="label">${icon('package')}полнота реестра</span><span class="spacer"></span><span class="count">${known}/${org.own.length} собственных</span></div>
+          const pend = (org.pending || [])
+            .map((p2) => `<tr><td>${esc(p2.name)}</td><td class="num">${p2.kind === 'idea' ? p2.versions.length : '—'}</td><td><span class="chip warn">${iconStatus('warn')}решение владельца</span></td></tr>`)
+            .join('');
+          orgBlock = `<div class="section-head"><span class="label">${icon('package')}полнота реестра</span><span class="spacer"></span><span class="count">${known}/${org.own.length} собственных репозиториев</span></div>
     <div class="body">
       <table class="meters"><tbody>
-        <tr><td>описано в реестре</td><td><span class="meter m-${bucket}"><i class="${known === org.own.length ? 'ok' : 'warn'}"></i></span></td><td class="num">${known}/${org.own.length}</td></tr>
+        <tr><td>идеи в реестре</td><td><span class="meter m-${bucket}"><i class="${known === org.own.length ? 'ok' : 'warn'}"></i></span></td><td class="num">${known}/${org.own.length}</td></tr>
       </tbody></table>
-      <p class="hint">В организации ${esc(org.total)} репозиториев: собственных ${esc(org.own.length)}, форков ${esc(org.forks.length)}. Форки — референсы из REPOSITORIES-USED, в аудит не входят. Вне реестра — ${esc(org.unregistered.length)}.</p>
+      <p class="hint">В организации ${esc(org.total)} репозиториев: собственных ${esc(org.own.length)}, форков ${esc(org.forks.length)}. Форки — референсы из REPOSITORIES-USED, в аудит не входят. <code>proto-N</code> — версии одной идеи, а не отдельные лаборатории.</p>
+      ${
+        hist
+          ? `<div class="section-head"><span class="spacer"></span><span class="count">история · ${(org.history || []).length} идей</span></div>
       <table class="spaced">
-        <thead><tr><th>семья</th><th>версий</th><th>линия</th></tr></thead>
-        <tbody>${fam}</tbody>
-      </table>
+        <thead><tr><th>идея</th><th>версий</th><th>версии</th></tr></thead>
+        <tbody>${hist}</tbody>
+      </table>`
+          : ''
+      }
+      ${
+        pend
+          ? `<div class="section-head"><span class="spacer"></span><span class="count">требуют решения · ${(org.pending || []).length}</span></div>
+      <table class="spaced">
+        <thead><tr><th>идея</th><th>версий</th><th>статус</th></tr></thead>
+        <tbody>${pend}</tbody>
+      </table>`
+          : ''
+      }
     </div>`;
         } catch {
           orgBlock = '';
@@ -1368,30 +1384,41 @@ function cmdOrg() {
   const known = labs.map((l) => l.doc?.metadata?.links?.repo || '').filter(Boolean);
 
   const scan = scanOrganization(owner, known);
-  const families = classifyUnregistered(scan.unregistered);
+  const ideas = classifyUnregistered(scan.unregistered);
+  const { pending, history } = summarizeIdeas(ideas, labs.map((l) => l.doc?.metadata?.id).filter(Boolean));
 
   console.log(`\n${C.bold('Организация')} ${owner} · репозиториев ${scan.total}`);
   console.log(`  собственных ${scan.own.length} · форков ${scan.forks.length}`);
-  console.log(`  в реестре ${scan.own.length - scan.unregistered.length} · вне реестра ${C.yellow(String(scan.unregistered.length))}`);
+  console.log(
+    `  идей в реестре ${C.green(String(scan.own.length - scan.unregistered.length))} · версий-истории ${history.reduce((n, i) => n + i.versions.length, 0)} · требуют решения ${C.yellow(String(pending.length))}`
+  );
 
   if (scan.orphans.length) {
     console.log(`\n${C.red('Реестр ссылается на несуществующее:')}`);
     for (const o of scan.orphans) console.log(`  ${C.red('ERR')} ${o}`);
   }
 
-  if (families.length) {
-    console.log(`\n${C.bold('Вне реестра')}`);
-    for (const f of families) {
-      if (f.kind === 'family') {
-        const protos = f.protos.map((p) => `proto-${p.proto}`).join(' → ');
-        const live = f.protos[f.protos.length - 1];
-        console.log(`  ${f.name.padEnd(26)} ${protos}   ${C.dim(`свежий ${live.pushedAt}, ${live.size} КБ`)}`);
+  if (history.length) {
+    console.log(`\n${C.bold('История')} ${C.dim('версии уже зарегистрированных идей — не долг')}`);
+    for (const i of history) {
+      const vs = i.versions.map((v) => `proto-${v.version}`).join(' → ');
+      console.log(`  ${i.name.padEnd(26)} ${C.dim(`${vs}  · идея в реестре`)}`);
+    }
+  }
+
+  if (pending.length) {
+    console.log(`\n${C.bold('Требуют решения')}`);
+    for (const f of pending) {
+      if (f.kind === 'idea') {
+        const vs = f.versions.map((v) => `proto-${v.version}`).join(' → ');
+        const live = f.versions[f.versions.length - 1];
+        console.log(`  ${f.name.padEnd(26)} ${vs}   ${C.dim(`свежая ${live.pushedAt}, ${live.size} КБ`)}`);
       } else {
         console.log(`  ${f.name.padEnd(26)} ${C.dim('отдельный репозиторий')}`);
       }
     }
-    console.log(C.dim('\n  proto-N — предки: та же линия, ранняя версия. Не мусор, но и не то,'))
-    console.log(C.dim('  за чем хаб обещает наблюдать. Решение о регистрации — за владельцем.'));
+    console.log(C.dim('\n  proto-N — версии одной идеи, а не отдельные лаборатории. Идея регистрируется'))
+    console.log(C.dim('  один раз (карточкой последней версии); ранние версии остаются историей.'));
   }
 
   // Форки — не лаборатории, но и не мусор: это взятые для изучения чужие
@@ -1431,7 +1458,9 @@ function cmdOrg() {
         own: scan.own,
         forks: scan.forks,
         unregistered: scan.unregistered,
-        families,
+        ideas,
+        history: history.map((i) => ({ name: i.name, versions: i.versions.map((v) => v.repo) })),
+        pending: pending.map((i) => ({ name: i.name, kind: i.kind, versions: i.versions.map((v) => v.repo) })),
         orphans: scan.orphans,
       },
       null,

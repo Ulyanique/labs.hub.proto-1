@@ -1,34 +1,34 @@
 {
-  "generatedAt": "2026-12-05T14:02:20.480Z",
+  "generatedAt": "2026-12-05T14:06:50.906Z",
   "source": "GitHub API",
   "health": {
-    "labs": 3,
+    "labs": 4,
     "composition": {
       "active": [
         "fx",
+        "mat",
         "organ",
         "parts"
       ],
       "deferred": [
         "archon",
-        "cinematic",
-        "mat"
+        "cinematic"
       ],
-      "deferredLabs": 3
+      "deferredLabs": 2
     },
-    "reachable": 3,
+    "reachable": 4,
     "withStandardsMirror": 1,
-    "withTests": 3,
-    "withCi": 3,
+    "withTests": 4,
+    "withCi": 4,
     "findingsByCode": {
-      "WORK_NOT_MERGED": 3,
-      "NO_STANDARDS_MIRROR": 2,
+      "WORK_NOT_MERGED": 4,
+      "NO_STANDARDS_MIRROR": 3,
       "EMOJI_AS_ICON": 1,
-      "RNG_PRESENT": 2,
-      "NO_LAB_TOKENS": 3,
+      "RNG_PRESENT": 3,
+      "NO_LAB_TOKENS": 4,
       "HARDCODED_COLORS": 1,
-      "MATH_RANDOM_ADVISORY": 1,
-      "AGENT_CLAIM_UNBACKED": 1
+      "MATH_RANDOM_ADVISORY": 2,
+      "AGENT_CLAIM_UNBACKED": 2
     },
     "actions": {
       "P0": 0,
@@ -39,7 +39,7 @@
   "actions": [
     {
       "priority": "P1",
-      "target": "3 лабораторий",
+      "target": "4 лабораторий",
       "code": "ADOPT_LAB_TOKENS",
       "title": "перевести стили на токены LABS (UI-01)",
       "why": "UI есть (7 файл(ов)), но токены LABS не используются — единый язык нарушен (UI-01)",
@@ -48,31 +48,35 @@
       "id": "A-001",
       "targets": [
         "fx",
+        "mat",
         "organ",
         "parts"
       ],
       "scope": [
         "fx",
+        "mat",
         "organ",
         "parts"
       ]
     },
     {
       "priority": "P1",
-      "target": "3 лабораторий",
+      "target": "4 лабораторий",
       "code": "MERGE_WORK_BRANCH",
       "title": "вливать рабочую ветку в main",
-      "why": "работа на arena/47708829-organ-lab-proto-2 (150 файлов), main — 27: достижения не влиты и не видны потребителям",
+      "why": "работа на arena/47708829-organ-lab-proto-2 (158 файлов), main — 27: достижения не влиты и не видны потребителям",
       "kind": "process",
       "effort": "S",
       "id": "A-002",
       "targets": [
         "fx",
+        "mat",
         "organ",
         "parts"
       ],
       "scope": [
         "fx",
+        "mat",
         "organ",
         "parts"
       ]
@@ -99,8 +103,8 @@
       "priority": "P1",
       "target": "Ulyanique",
       "code": "REGISTER_MISSING_REPOS",
-      "title": "внести в реестр 16 репозиториев или явно исключить",
-      "why": "в организации 44: собственных 22, форков 22; реестр знает 6. Вне реестра: labs.hub (1), organ.lab (1), fx.lab (1), mat.lab (1), parts.lab (3)…",
+      "title": "внести в реестр 3 идей или явно исключить",
+      "why": "в организации 44: собственных 22, форков 22; реестр знает 6. Не зарегистрированы: labs.hub (1 версий), circle.animaation (2 версий), PythonManager",
       "kind": "registry",
       "effort": "M",
       "id": "A-004",
@@ -113,7 +117,7 @@
     },
     {
       "priority": "P1",
-      "target": "2 лабораторий",
+      "target": "3 лабораторий",
       "code": "SYNC_STANDARDS",
       "title": "скопировать standards/ в лаборатории (PR-14)",
       "why": "стандарт заявляет одинаковую папку во всех репозиториях — сейчас это неправда",
@@ -122,26 +126,30 @@
       "id": "A-005",
       "targets": [
         "fx",
+        "mat",
         "organ"
       ],
       "scope": [
         "fx",
+        "mat",
         "organ"
       ]
     },
     {
       "priority": "P2",
-      "target": "organ",
+      "target": "2 лабораторий",
       "code": "OFFER_RNG",
       "title": "предложить seeded-генератор (P-0004)",
-      "why": "Math.random() — 1 вызовов в 1 файлах: воспроизводимость недостижима (P-0004 не заявлен)",
+      "why": "Math.random() — 2 вызовов в 2 файлах: воспроизводимость недостижима (P-0004 не заявлен)",
       "kind": "strategy",
       "effort": "M",
       "id": "A-006",
       "targets": [
+        "mat",
         "organ"
       ],
       "scope": [
+        "mat",
         "organ"
       ]
     },
@@ -286,40 +294,34 @@
       "reachable": true,
       "findings": [
         {
-          "level": "info",
+          "level": "warn",
           "code": "WORK_NOT_MERGED",
-          "text": "работа на arena/0a4cc008-mat-lab-proto-2 (381 файлов), main — 36: достижения не влиты и не видны потребителям",
-          "deferred": true
+          "text": "работа на arena/0a4cc008-mat-lab-proto-2 (381 файлов), main — 36: достижения не влиты и не видны потребителям"
         },
         {
-          "level": "info",
+          "level": "warn",
           "code": "NO_STANDARDS_MIRROR",
-          "text": "нет дословной копии стандарта (shared/ или standards/) — PR-14 не выполнен",
-          "deferred": true
+          "text": "нет дословной копии стандарта (shared/ или standards/) — PR-14 не выполнен"
         },
         {
           "level": "info",
           "code": "MATH_RANDOM_ADVISORY",
-          "text": "Math.random() — 2 вызовов в 2 файлах: воспроизводимость недостижима (P-0004 не заявлен)",
-          "deferred": true
+          "text": "Math.random() — 2 вызовов в 2 файлах: воспроизводимость недостижима (P-0004 не заявлен)"
         },
         {
           "level": "info",
           "code": "RNG_PRESENT",
-          "text": "детерминированный генератор найден в 2 файл(ах)",
-          "deferred": true
+          "text": "детерминированный генератор найден в 2 файл(ах)"
         },
         {
-          "level": "info",
+          "level": "warn",
           "code": "NO_LAB_TOKENS",
-          "text": "UI есть (4 файл(ов)), но токены LABS не используются — единый язык нарушен (UI-01)",
-          "deferred": true
+          "text": "UI есть (4 файл(ов)), но токены LABS не используются — единый язык нарушен (UI-01)"
         },
         {
-          "level": "info",
+          "level": "warn",
           "code": "AGENT_CLAIM_UNBACKED",
-          "text": "заявлено «готов к агентам», но в репозитории нет lab.yaml",
-          "deferred": true
+          "text": "заявлено «готов к агентам», но в репозитории нет lab.yaml"
         }
       ]
     },
@@ -331,7 +333,7 @@
         {
           "level": "warn",
           "code": "WORK_NOT_MERGED",
-          "text": "работа на arena/47708829-organ-lab-proto-2 (150 файлов), main — 27: достижения не влиты и не видны потребителям"
+          "text": "работа на arena/47708829-organ-lab-proto-2 (158 файлов), main — 27: достижения не влиты и не видны потребителям"
         },
         {
           "level": "warn",

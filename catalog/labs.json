@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-05T14:02:23.794Z",
+  "generatedAt": "2026-12-05T14:08:14.042Z",
   "labs": [
     {
       "id": "archon",
@@ -124,8 +124,8 @@
         "lab.catalog.updated"
       ],
       "agentReady": true,
-      "active": false,
-      "activeReason": "отложена владельцем 2026-12-05; единственный поставщик labs-rng, labs-visual и P-0002 — её пакеты нужны активным лабораториям, поэтому карточка сохраняется"
+      "active": true,
+      "activeReason": null
     },
     {
       "id": "organ",

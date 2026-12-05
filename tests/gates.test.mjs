@@ -465,15 +465,22 @@ test('org: снимок организации согласован по чис�
   for (const r of o.own) assert.notEqual(r.fork, true, `${r.name}: собственный репозиторий помечен форком`);
 });
 
-test('org: proto-N распознаются как предки одной линии', () => {
+test('org: proto-N — версии одной идеи, а не отдельные сущности', () => {
   const p = path.join(ROOT, 'catalog', 'org.json');
   if (!fs.existsSync(p)) return;
   const o = JSON.parse(fs.readFileSync(p, 'utf8'));
-  const parts = o.families.find((f) => f.name === 'parts.lab');
-  assert.ok(parts, 'parts.lab должен быть среди предков');
-  assert.equal(parts.kind, 'family');
-  const protos = parts.protos.map((x) => x.proto);
-  assert.deepEqual(protos, [...protos].sort((a, b) => a - b), 'прототипы должны быть по возрастанию');
+
+  // parts.lab.proto-1..3 — та же идея parts, уже в реестре → история.
+  const parts = (o.history || []).find((h) => h.name === 'parts.lab');
+  assert.ok(parts, 'versions parts.lab должны попадать в историю, а не в пробелы');
+  assert.ok(parts.versions.length >= 1);
+
+  // Ни одна версия зарегистрированной идеи не должна требовать решения.
+  const knownNames = ['parts', 'fx', 'organ', 'mat'];
+  for (const p2 of o.pending || []) {
+    const base = p2.name.replace(/\.lab$/, '');
+    assert.equal(knownNames.includes(base), false, `${p2.name}: версия известной идеи попала в долг`);
+  }
 });
 
 test('org: код команды присутствует и в CLI, и в оркестраторе', () => {
@@ -488,6 +495,31 @@ test('org: код команды присутствует и в CLI, и в ор�
   assert.equal(pkg.scripts.org, 'node scripts/hub.mjs org');
 });
 
+test('org: версия идеи — не долг, а история', async () => {
+  const { classifyUnregistered, summarizeIdeas, normalizeIdeaName } = await import('../scripts/orchestrator.mjs');
+
+  const repos = [
+    { name: 'parts.lab.proto-1', pushedAt: '2026-12-04', size: 1 },
+    { name: 'parts.lab.proto-3', pushedAt: '2026-12-04', size: 1 },
+    { name: 'circle.animaation.proto-2', pushedAt: '2026-11-18', size: 1 },
+  ];
+  const ideas = classifyUnregistered(repos);
+
+  const parts = ideas.find((i) => i.name === 'parts.lab');
+  assert.equal(parts.kind, 'idea', 'версии одной идеи должны группироваться');
+  assert.deepEqual(parts.versions.map((v) => v.version), [1, 3]);
+
+  // Идея parts зарегистрирована → её версии история, а не пробел.
+  const { pending, history } = summarizeIdeas(ideas, ['parts', 'fx', 'organ', 'mat']);
+  assert.equal(history.length, 1, 'parts.lab должна попасть в историю');
+  assert.equal(pending.length, 1, 'незарегистрированная идея требует решения');
+  assert.equal(pending[0].name, 'circle.animaation');
+
+  // Суффикс .lab не делает идею другой.
+  assert.equal(normalizeIdeaName('mat.lab'), 'mat');
+  assert.equal(normalizeIdeaName('parts'), 'parts');
+});
+
 test('org: панель полноты реестра видна в каталоге', () => {
   const orgPath = path.join(ROOT, 'catalog', 'org.json');
   if (!fs.existsSync(orgPath)) return;
@@ -499,9 +531,10 @@ test('org: панель полноты реестра видна в катало
   const known = org.own.length - org.unregistered.length;
   assert.ok(html.includes(`${known}/${org.own.length}`), `счётчик ${known}/${org.own.length} не найден`);
 
-  // Семьи предков должны быть показаны как линии, а не как отдельные лаборатории.
-  for (const f of org.families.filter((x) => x.kind === 'family').slice(0, 2)) {
-    assert.ok(html.includes(f.name), `семья ${f.name} не показана`);
+  // История версий показывается отдельно от «требуют решения».
+  assert.match(html, /история · \d+ идей|история · \d+ идеи/, 'нет блока истории версий');
+  for (const h of (org.history || []).slice(0, 2)) {
+    assert.ok(html.includes(h.name), `идея ${h.name} не показана`);
   }
 });
 
@@ -516,11 +549,11 @@ test('org: в панели нет inline-стилей (UI-01)', () => {
 // «Отложить» ≠ «удалить»: отложенная лаборатория известна, её пакеты и паттерны
 // учитываются, но обязательств соответствия с неё нет.
 
-test('состав: активны parts, fx, organ; остальные отложены', () => {
+test('состав: активны parts, fx, organ, mat; остальные отложены', () => {
   const { loadLabs } = hub;
   const labs = loadLabs().map((l) => l.doc?.metadata).filter(Boolean);
   const active = labs.filter((m) => m.active !== false).map((m) => m.id).sort();
-  assert.deepEqual(active, ['fx', 'organ', 'parts'], `активный состав изменился: ${active.join(', ')}`);
+  assert.deepEqual(active, ['fx', 'mat', 'organ', 'parts'], `активный состав изменился: ${active.join(', ')}`);
 
   for (const m of labs.filter((x) => x.active === false)) {
     assert.ok(m.active_reason, `${m.id}: отложена без причины — владельцу нечего будет вспомнить`);
@@ -555,7 +588,7 @@ test('состав: у отложенной находки понижены, н�
 
 test('состав: каталог показывает состав и причину отложенности', () => {
   const html = fs.readFileSync(path.join(ROOT, 'catalog', 'index.html'), 'utf8');
-  assert.match(html, /3 в составе · 6 всего/, 'в шапке нет разделения состава');
+  assert.match(html, /4 в составе · 6 всего/, 'в шапке нет разделения состава');
   assert.match(html, /вне состава/, 'нет пометки у отложенных');
   assert.equal((html.match(/\sstyle="/g) || []).length, 0, 'inline-стили (UI-01)');
 });

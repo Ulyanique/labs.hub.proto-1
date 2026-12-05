@@ -6,8 +6,7 @@ metadata:
   mission: Библиотека процедурных материалов PBR и обмен appearance-данными между лабораториями.
   domain: media
   stage: beta
-  active: false
-  active_reason: "отложена владельцем 2026-12-05; единственный поставщик labs-rng, labs-visual и P-0002 — её пакеты нужны активным лабораториям, поэтому карточка сохраняется"
+  active: true
   created: 2026-12-04
   review_by: 2027-03-01
   owners: [Ulyanique]

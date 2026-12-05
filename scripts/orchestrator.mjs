@@ -579,24 +579,34 @@ export function buildPlan({ audit, validateResult, labs, graph, org = null }) {
     }
   }
 
-  // Полнота реестра. Это не косметика: пока 16 репозиториев вне реестра,
-  // хаб наблюдает за частью системы, а заявляет — про всю.
+  // Полнота реестра. Но «вне реестра» ≠ «пробел»: версии идеи, которая уже
+  // зарегистрирована, — это история, а не долг. parts.lab.proto-1..3 не требуют
+  // трёх карточек, у идеи parts.lab уже есть одна.
   const orgScan = org || null;
   if (orgScan?.unregistered?.length) {
-    const families = classifyUnregistered(orgScan.unregistered);
-    const preview = families
-      .slice(0, 5)
-      .map((f) => (f.kind === 'family' ? `${f.name} (${f.protos.length})` : f.name))
-      .join(', ');
-    push({
-      priority: 'P1',
-      target: orgScan.owner,
-      code: 'REGISTER_MISSING_REPOS',
-      title: `внести в реестр ${orgScan.unregistered.length} репозиториев или явно исключить`,
-      why: `в организации ${orgScan.total}: собственных ${orgScan.own.length}, форков ${orgScan.forks.length}; реестр знает 6. Вне реестра: ${preview}${families.length > 5 ? '…' : ''}`,
-      kind: 'registry',
-      effort: 'M',
-    });
+    const ideas = classifyUnregistered(orgScan.unregistered);
+    const registeredIds = (labs || []).map((l) => l.id);
+    const { pending, history } = summarizeIdeas(ideas, registeredIds);
+
+    if (pending.length) {
+      const preview = pending
+        .slice(0, 5)
+        .map((i) => (i.kind === 'idea' ? `${i.name} (${i.versions.length} версий)` : i.name))
+        .join(', ');
+      push({
+        priority: 'P1',
+        target: orgScan.owner,
+        code: 'REGISTER_MISSING_REPOS',
+        title: `внести в реестр ${pending.length} идей или явно исключить`,
+        why: `в организации ${orgScan.total}: собственных ${orgScan.own.length}, форков ${orgScan.forks.length}; реестр знает ${labs?.length ?? '?'}. Не зарегистрированы: ${preview}${pending.length > 5 ? '…' : ''}`,
+        kind: 'registry',
+        effort: 'M',
+      });
+    }
+    if (history.length) {
+      // Не задача, а знание: старые версии не забыты и не мешают.
+      orgScan.historyIdeas = history.map((i) => ({ name: i.name, versions: i.versions.length }));
+    }
   }
   if (orgScan?.orphans?.length) {
     push({
@@ -768,24 +778,50 @@ export function scanOrganization(owner, knownRepos = [], snapshot = null) {
 }
 
 /**
- * Похоже ли репозиторий на прототип-предок: тот же корневой сегмент имени,
- * более ранний proto-N. Это не мусор — это история, но реестр её не описывает.
+ * Группировка по идее, а не по имени репозитория.
+ *
+ * `parts.lab.proto-1 → proto-2 → proto-3 → proto-4` — это НЕ четыре сущности
+ * и не «линия»: это четыре версии одной идеи parts.lab. В реестре такой идее
+ * соответствует одна карточка (последняя версия); ранние версии — история.
+ *
+ * Поэтому proto-N не считаются отдельными лабораториями и не требуют
+ * регистрации: идея уже зарегистрирована.
  */
 export function classifyUnregistered(unregistered = []) {
-  const families = new Map();
+  const ideas = new Map();
   for (const r of unregistered) {
-    // parts.lab.proto-1 → parts.lab
+    // parts.lab.proto-3 → идея parts.lab, версия 3
     const m = r.name.match(/^(.+?)\.proto-(\d+)$/i);
     if (!m) {
-      families.set(r.name, { name: r.name, kind: 'standalone', protos: [] });
+      ideas.set(r.name, { name: r.name, kind: 'standalone', versions: [] });
       continue;
     }
-    const family = m[1];
-    if (!families.has(family)) families.set(family, { name: family, kind: 'family', protos: [] });
-    families.get(family).protos.push({ repo: r.name, proto: Number(m[2]), pushedAt: r.pushedAt, size: r.size });
+    const idea = m[1];
+    if (!ideas.has(idea)) ideas.set(idea, { name: idea, kind: 'idea', versions: [] });
+    ideas.get(idea).versions.push({ repo: r.name, version: Number(m[2]), pushedAt: r.pushedAt, size: r.size });
   }
-  for (const f of families.values()) f.protos.sort((a, b) => a.proto - b.proto);
-  return [...families.values()];
+  for (const i of ideas.values()) i.versions.sort((a, b) => a.version - b.version);
+  return [...ideas.values()];
+}
+
+/**
+ * Сводит найденные идеи к тому, что реально требует решения владельца.
+ * Версия, идея которой уже в реестре, — не пробел, а история.
+ */
+/** `mat.lab` и `mat` — одна идея: суффикс .lab не делает её другой. */
+export function normalizeIdeaName(name) {
+  return String(name).toLowerCase().replace(/\.lab$/, '');
+}
+
+export function summarizeIdeas(ideas = [], registeredIds = []) {
+  const known = new Set(registeredIds.map(normalizeIdeaName));
+  const pending = [];
+  const history = [];
+  for (const idea of ideas) {
+    if (idea.kind === 'idea' && known.has(normalizeIdeaName(idea.name))) history.push(idea);
+    else pending.push(idea);
+  }
+  return { pending, history };
 }
 
 export function healthSummary({ audit, actions }) {
