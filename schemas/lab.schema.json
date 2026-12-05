@@ -33,6 +33,14 @@
           "enum": ["idea", "spike", "mvp", "beta", "stable", "sunset"],
           "description": "Стадия жизненного цикла; гейты — docs/contracts.md."
         },
+        "active": {
+          "type": "boolean", "default": true,
+          "description": "Входит ли в текущий состав экосистемы. false — лаборатория известна (её пакеты и паттерны учитываются), но хаб за ней не наблюдает и не требует соответствия. Это не sunset: код жив, решение обратимо. Состав ведёт владелец."
+        },
+        "active_reason": {
+          "type": "string", "maxLength": 300,
+          "description": "Почему лаборатория не входит в текущий состав. Ведёт владелец; при active=true не нужна."
+        },
         "created": { "type": "string", "format": "date" },
         "review_by": {
           "type": "string",

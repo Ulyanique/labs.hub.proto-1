@@ -380,6 +380,8 @@ function buildGraph(labs, patterns, adopters, providers) {
         publishes: l.doc.spec?.interfaces?.events?.publishes || [],
         subscribes: l.doc.spec?.interfaces?.events?.subscribes || [],
         agentReady: !!l.doc.spec?.ai?.agent_ready,
+        active: l.doc.metadata.active !== false,
+        activeReason: l.doc.metadata.active_reason || null,
       })),
     patterns: patterns
       .filter((p) => p.data?.id)
@@ -620,7 +622,14 @@ export function renderCatalog(graph, options = {}) {
    * Стили — catalog/catalog.css (токены --lab-*), значений в разметке нет.
    */
   const stages = ['idea', 'spike', 'mvp', 'beta', 'stable', 'sunset'];
-  const labList = [...graph.labs].sort((a, b) => stages.indexOf(a.stage) - stages.indexOf(b.stage) || a.id.localeCompare(b.id));
+  // Активный состав — впереди, отложенные — ниже и с пометкой: каталог должен
+  // показывать, за чем хаб отвечает, а не свалку из шести карточек.
+  const labList = [...graph.labs].sort(
+    (a, b) =>
+      Number(a.active === false) - Number(b.active === false) ||
+      stages.indexOf(a.stage) - stages.indexOf(b.stage) ||
+      a.id.localeCompare(b.id)
+  );
   const patList = [...graph.patterns].sort((a, b) => a.id.localeCompare(b.id));
 
   const today = new Date().toISOString().slice(0, 10);
@@ -711,7 +720,7 @@ export function renderCatalog(graph, options = {}) {
   ${items
     .map(
       (l) => `<button class="row" data-lab="${esc(l.id)}" aria-current="${options.selected === l.id ? 'true' : 'false'}">
-    <span class="id">${esc(l.id)}</span>
+    <span class="id">${esc(l.id)}${l.active === false ? ' <span class="chip warn">вне состава</span>' : ''}</span>
     <span class="n${l.usesPatterns.length ? '' : ' bad'}">${l.usesPatterns.length || '—'}</span>
   </button>`
     )
@@ -725,7 +734,7 @@ export function renderCatalog(graph, options = {}) {
     .map(
       (l) => `<tr tabindex="0" data-lab="${esc(l.id)}" aria-selected="${options.selected === l.id ? 'true' : 'false'}">
   <td><code>${esc(l.id)}</code></td>
-  <td>${esc(l.name)}</td>
+  <td>${esc(l.name)}${l.active === false ? ` <span class="chip warn">${iconStatus('warn', 'вне состава')}вне состава</span>` : ''}</td>
   <td>${esc(l.domain)}</td>
   <td>${esc(l.stage)}</td>
   <td>${l.usesPatterns.map((x) => `<code>${esc(x)}</code>`).join(' ') || '<span class="hint">—</span>'}</td>
@@ -753,7 +762,8 @@ export function renderCatalog(graph, options = {}) {
   const inspector = selected
     ? `<div class="field"><span class="label">лаборатория</span><p class="title">${esc(selected.name)}</p></div>
 <div class="field"><span class="label">миссия</span><span class="v wrap">${esc(selected.mission)}</span></div>
-<div class="field"><span class="label">стадия</span><span class="v">${esc(selected.stage)}</span></div>
+<div class="field"><span class="label">стадия</span><span class="v">${esc(selected.stage)}${selected.active === false ? ` <span class="chip warn">${iconStatus('warn')}вне состава</span>` : ''}</span></div>
+${selected.active === false && selected.activeReason ? `<div class="field"><span class="label">почему отложена</span><span class="v wrap">${esc(selected.activeReason)}</span></div>` : ''}
 <div class="field"><span class="label">домен</span><span class="v">${esc(selected.domain)}</span></div>
 <div class="field"><span class="label">использует паттерны</span><div class="chips">${selected.usesPatterns.map((x) => `<span class="chip">${esc(x)}</span>`).join('') || '<span class="hint">нет</span>'}</div></div>
 <div class="field"><span class="label">предоставляет</span><div class="chips">${[...selected.providesPatterns, ...selected.providesPackages].map((x) => `<span class="chip">${esc(x)}</span>`).join('') || '<span class="hint">нет</span>'}</div></div>
@@ -942,7 +952,7 @@ export function renderCatalog(graph, options = {}) {
     </section>
 
     <section class="section">
-      <div class="section-head"><span class="label">реестр лабораторий</span><span class="spacer"></span><span class="count">${labList.length}</span></div>
+      <div class="section-head"><span class="label">реестр лабораторий</span><span class="spacer"></span><span class="count">${labList.filter((l) => l.active !== false).length} в составе · ${labList.length} всего</span></div>
       <div class="body body-flush">
         <table>
           <thead><tr><th>id</th><th>название</th><th>домен</th><th>стадия</th><th>берёт</th><th>агент</th><th>ревью</th></tr></thead>
@@ -969,7 +979,7 @@ export function renderCatalog(graph, options = {}) {
 </div>
 
 <footer class="statusbar">
-  <span>${labList.length} лабораторий</span>
+  <span>${labList.filter((l) => l.active !== false).length}/${labList.length} в составе</span>
   <span>${patList.length} паттернов</span>
   <span>${graph.edges.length} связей</span>
   <span class="spacer"></span>
@@ -1452,6 +1462,14 @@ function cmdHealth() {
   console.log(`  тесты                      ${bar(h.withTests, h.labs)}`);
   console.log(`  CI                         ${bar(h.withCi, h.labs)}`);
   console.log('');
+  if (h.composition) {
+    const c = h.composition;
+    console.log(`  ${C.bold('состав')} ${c.active.join(' · ')}`);
+    if (c.deferred.length) {
+      console.log(`  ${C.dim(`отложены ${c.deferred.join(' · ')} — известны, но обязательств нет`)}`);
+    }
+    console.log('');
+  }
   console.log(`  ${C.bold('готовность к агентам')}: ${(r.graph.labs || []).filter((l) => l.agentReady).length}/${h.labs}`);
   console.log(`  ${C.bold('паттерны с кодом')}: ${(r.graph.patterns || []).filter((p) => p.providers.length).length}/${(r.graph.patterns || []).length}`);
   console.log('');

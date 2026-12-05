@@ -73,11 +73,54 @@ function treeFileCount(ref, branch) {
   return t.data.tree.filter((n) => n.type === 'blob').length;
 }
 
+
+/**
+ * Состав экосистемы отделён от знания о ней.
+ *
+ * Владелец ведёт состав сам. Пока состав — parts, fx, organ; archon, cinematic
+ * и mat известны, но отложены: за ними не наблюдают и соответствия не требуют.
+ *
+ * Разделение важно потому, что у отложенных есть зависимости: mat — единственный
+ * поставщик labs-rng, labs-visual и P-0002. Если бы «убрать из состава» означало
+ * «забыть»، активные лаборатории остались бы без общего пакета.
+ *
+ * Поэтому: active определяет ОБЯЗАТЕЛЬСТВА, а не существование.
+ */
+export const COMPLIANCE = {
+  active: 'обязан соответствовать стандарту: дрейф — дефект, его видно в отчёте',
+  inactive: 'известен, но вне состава: дрейф — сведения, не дефект',
+};
+
+/** Обязан ли хаб требовать соответствия от лаборатории. По умолчанию — да. */
+export function mustComply(lab) {
+  return lab?.active !== false;
+}
+
+/**
+ * Переопределение уровня находки для отложенных лабораторий.
+ * Отложенная не хуже активной — она просто не в текущем составе.
+ */
+export function levelFor(lab, level) {
+  if (mustComply(lab)) return level;
+  return level === 'error' ? 'warn' : 'info';
+}
+
+/** Группировка аудита: сначала то, за что отвечаем, потом остальное. */
+export function splitByComposition(audit = []) {
+  const active = [];
+  const deferred = [];
+  for (const a of audit) (mustComply({ active: a.active }) ? active : deferred).push(a);
+  return { active, deferred };
+}
+
 export function auditLab(lab, { mirrorManifest } = {}) {
   const ref = parseRepoUrl(lab.repo);
   const facts = {
     id: lab.id,
     repo: lab.repo,
+    // Состав ведёт владелец: отложенная лаборатория известна, но не входит
+    // в текущую экосистему — обязательств соответствия с неё нет.
+    active: lab.active !== false,
     reachable: false,
     defaultBranch: null,
     hasSharedMirror: false,
@@ -254,6 +297,8 @@ export function auditLab(lab, { mirrorManifest } = {}) {
   }
 
   // --- правила дрейфа ---
+  // Уровни собираются с учётом состава: у отложенной лаборатории дефект
+  // остаётся сведением, а не обвинением. Приведение — в конце аудита.
   if (!facts.hasSharedMirror) {
     facts.findings.push({
       level: 'warn',
@@ -350,6 +395,17 @@ export function auditLab(lab, { mirrorManifest } = {}) {
     });
   }
 
+  // Состав: отложенная лаборатория не обязана соответствовать стандарту.
+  // Её дефекты остаются в отчёте как сведения — чтобы не потерять знание,
+  // но не считаются провалом экосистемы.
+  if (!facts.active) {
+    facts.findings = facts.findings.map((f) => ({
+      ...f,
+      level: f.level === 'error' ? 'warn' : 'info',
+      deferred: true,
+    }));
+  }
+
   return facts;
 }
 
@@ -361,7 +417,12 @@ export function buildPlan({ audit, validateResult, labs, graph, org = null }) {
   const actions = [];
   const push = (a) => actions.push({ ...a, id: `A-${String(actions.length + 1).padStart(3, '0')}` });
 
+  // Действия планируются только по активному составу. Отложенная лаборатория
+  // может быть недоступна, не иметь тестов или нарушать стандарт — это её дело
+  // и знание хаба, но не задача экосистемы. Владелец вернёт её в состав — задачи
+  // появятся сами.
   for (const f of audit) {
+    if (!mustComply(f)) continue;
     if (f.findings.some((x) => x.code === 'UNREACHABLE' || x.code === 'NO_REPO')) {
       push({
         priority: 'P0',
@@ -380,6 +441,7 @@ export function buildPlan({ audit, validateResult, labs, graph, org = null }) {
   for (const lab of labs) {
     const f = byId.get(lab.id);
     if (!f?.reachable) continue;
+    if (!mustComply(f)) continue;
     const uses = Array.isArray(lab.usesPatterns) ? lab.usesPatterns : [];
     const frameworks = Array.isArray(f.frameworks) ? f.frameworks : [];
     const deps = Array.isArray(f.deps) ? f.deps : [];
@@ -727,16 +789,27 @@ export function classifyUnregistered(unregistered = []) {
 }
 
 export function healthSummary({ audit, actions }) {
-  const reachable = audit.filter((a) => a.reachable).length;
-  const withMirror = audit.filter((a) => a.hasSharedMirror).length;
-  const withTests = audit.filter((a) => a.hasTests).length;
-  const withCi = audit.filter((a) => a.hasCi).length;
-  const findings = audit.flatMap((a) => a.findings);
+  // Считать по всем шести — значит описывать не экосистему, а архив.
+  // Основные метрики — по активному составу; отложенные — отдельной строкой,
+  // чтобы знание не терялось, но и не выдавалось за состояние системы.
+  const active = audit.filter((a) => mustComply(a));
+  const deferred = audit.filter((a) => !mustComply(a));
+
+  const reachable = active.filter((a) => a.reachable).length;
+  const withMirror = active.filter((a) => a.hasSharedMirror).length;
+  const withTests = active.filter((a) => a.hasTests).length;
+  const withCi = active.filter((a) => a.hasCi).length;
+  const findings = active.flatMap((a) => a.findings);
   const byCode = {};
   for (const f of findings) byCode[f.code] = (byCode[f.code] || 0) + 1;
 
   return {
-    labs: audit.length,
+    labs: active.length,
+    composition: {
+      active: active.map((a) => a.id),
+      deferred: deferred.map((a) => a.id),
+      deferredLabs: deferred.length,
+    },
     reachable,
     withStandardsMirror: withMirror,
     withTests,

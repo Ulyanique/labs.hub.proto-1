@@ -6,6 +6,7 @@ metadata:
   mission: Генераторы стандартных деталей — инженерные библиотеки, спецификации и экспорт в машиностроительные форматы.
   domain: devtools
   stage: beta
+  active: true
   created: 2026-12-03
   review_by: 2027-03-01
   owners: [Ulyanique]

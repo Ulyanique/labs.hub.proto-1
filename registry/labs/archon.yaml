@@ -6,6 +6,8 @@ metadata:
   mission: Мир Archon — игровые системы, правила и симуляция в общей вселенной.
   domain: experimental
   stage: mvp
+  active: false
+  active_reason: "отложена владельцем 2026-12-05; заявка P-0004 не подтверждена кодом (59× Math.random), состав ведёт владелец"
   created: 2026-11-24
   review_by: 2027-02-15
   owners: [Ulyanique]

@@ -6,6 +6,7 @@ metadata:
   mission: Визуальные эффекты и процедурная графика для продуктов экосистемы.
   domain: media
   stage: spike
+  active: true
   created: 2026-12-04
   review_by: 2027-03-01
   owners: [Ulyanique]

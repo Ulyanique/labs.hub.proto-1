@@ -6,6 +6,7 @@ metadata:
   mission: Организация и визуальный порядок — раскладки, каталоги, навигация для разнородных продуктов.
   domain: devtools
   stage: spike
+  active: true
   created: 2026-12-05
   review_by: 2027-04-01
   owners: [Ulyanique]

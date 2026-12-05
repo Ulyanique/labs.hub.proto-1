@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-05T13:51:13.224Z",
+  "generatedAt": "2026-12-05T14:02:23.794Z",
   "labs": [
     {
       "id": "archon",
@@ -26,7 +26,9 @@
       "providesPackages": [],
       "publishes": [],
       "subscribes": [],
-      "agentReady": false
+      "agentReady": false,
+      "active": false,
+      "activeReason": "отложена владельцем 2026-12-05; заявка P-0004 не подтверждена кодом (59× Math.random), состав ведёт владелец"
     },
     {
       "id": "cinematic",
@@ -50,7 +52,9 @@
       "providesPackages": [],
       "publishes": [],
       "subscribes": [],
-      "agentReady": false
+      "agentReady": false,
+      "active": false,
+      "activeReason": "отложена владельцем 2026-12-05; карточка сохранена: у линии шесть прототипов, решение о консолидации за владельцем"
     },
     {
       "id": "fx",
@@ -76,7 +80,9 @@
       "providesPackages": [],
       "publishes": [],
       "subscribes": [],
-      "agentReady": false
+      "agentReady": false,
+      "active": true,
+      "activeReason": null
     },
     {
       "id": "mat",
@@ -117,7 +123,9 @@
       "subscribes": [
         "lab.catalog.updated"
       ],
-      "agentReady": true
+      "agentReady": true,
+      "active": false,
+      "activeReason": "отложена владельцем 2026-12-05; единственный поставщик labs-rng, labs-visual и P-0002 — её пакеты нужны активным лабораториям, поэтому карточка сохраняется"
     },
     {
       "id": "organ",
@@ -147,7 +155,9 @@
       "providesPackages": [],
       "publishes": [],
       "subscribes": [],
-      "agentReady": false
+      "agentReady": false,
+      "active": true,
+      "activeReason": null
     },
     {
       "id": "parts",
@@ -183,7 +193,9 @@
         "lab.catalog.updated"
       ],
       "subscribes": [],
-      "agentReady": true
+      "agentReady": true,
+      "active": true,
+      "activeReason": null
     }
   ],
   "patterns": [

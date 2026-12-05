@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import * as hub from '../scripts/hub.mjs';
 import { validate, splitFrontMatter, loadLabs, loadPatterns } from '../scripts/hub.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -509,4 +510,60 @@ test('org: в панели нет inline-стилей (UI-01)', () => {
   if (!fs.existsSync(orgPath)) return;
   const html = fs.readFileSync(path.join(ROOT, 'catalog', 'index.html'), 'utf8');
   assert.equal((html.match(/\sstyle="/g) || []).length, 0, 'inline-стили появились в разметке');
+});
+
+// --- состав экосистемы ведёт владелец --------------------------------------
+// «Отложить» ≠ «удалить»: отложенная лаборатория известна, её пакеты и паттерны
+// учитываются, но обязательств соответствия с неё нет.
+
+test('состав: активны parts, fx, organ; остальные отложены', () => {
+  const { loadLabs } = hub;
+  const labs = loadLabs().map((l) => l.doc?.metadata).filter(Boolean);
+  const active = labs.filter((m) => m.active !== false).map((m) => m.id).sort();
+  assert.deepEqual(active, ['fx', 'organ', 'parts'], `активный состав изменился: ${active.join(', ')}`);
+
+  for (const m of labs.filter((x) => x.active === false)) {
+    assert.ok(m.active_reason, `${m.id}: отложена без причины — владельцу нечего будет вспомнить`);
+  }
+});
+
+test('состав: отложенная не удаляется из графа зависимостей', () => {
+  const { loadLabs, loadPatterns } = hub;
+  const labs = loadLabs().map((l) => l.doc).filter(Boolean);
+  const mat = labs.find((l) => l.metadata.id === 'mat');
+  assert.ok(mat, 'mat исчезла из реестра — потеряны labs-rng/labs-visual/P-0002');
+
+  const providers = labs.flatMap((l) => l.spec?.provides?.packages || []);
+  assert.ok(providers.includes('labs-rng'), 'labs-rng осталась без поставщика');
+
+  // P-0002 поставляется отложенной mat — паттерн не должен «осиротеть».
+  const patterns = loadPatterns();
+  const p2 = patterns.find((p) => p.data?.id === 'P-0002');
+  assert.ok(p2, 'P-0002 исчез из реестра паттернов');
+});
+
+test('состав: у отложенной находки понижены, но не потеряны', async () => {
+  const { levelFor, mustComply } = await import('../scripts/orchestrator.mjs');
+  assert.equal(mustComply({ active: true }), true);
+  assert.equal(mustComply({ active: false }), false);
+  assert.equal(mustComply({}), true, 'по умолчанию лаборатория обязана соответствовать');
+
+  assert.equal(levelFor({ active: true }, 'error'), 'error');
+  assert.equal(levelFor({ active: false }, 'error'), 'warn', 'дефект отложенной — сведение, а не провал');
+  assert.equal(levelFor({ active: false }, 'info'), 'info');
+});
+
+test('состав: каталог показывает состав и причину отложенности', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'catalog', 'index.html'), 'utf8');
+  assert.match(html, /3 в составе · 6 всего/, 'в шапке нет разделения состава');
+  assert.match(html, /вне состава/, 'нет пометки у отложенных');
+  assert.equal((html.match(/\sstyle="/g) || []).length, 0, 'inline-стили (UI-01)');
+});
+
+test('состав: схема реестра допускает active и active_reason', () => {
+  const s = JSON.parse(fs.readFileSync(path.join(ROOT, 'schemas', 'lab.schema.json'), 'utf8'));
+  const meta = s.properties.metadata.properties;
+  assert.equal(meta.active.type, 'boolean');
+  assert.equal(meta.active.default, true);
+  assert.ok(meta.active_reason, 'нет поля для причины — она окажется в недопустимом месте');
 });
