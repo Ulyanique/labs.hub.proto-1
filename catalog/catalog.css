@@ -601,7 +601,15 @@ td .hint { display: block; max-width: 42ch; }
   gap: 1px;
 }
 
-.menu[hidden] { display: none; }
+.menu[hidden],
+.menu-layer:not(.open) .menu {
+  display: none !important;
+}
+
+/* Пока меню закрыто, слой не должен ловить клики и занимать место в потоке. */
+.menu-layer:not(.open) {
+  display: none;
+}
 
 .menu-item {
   display: flex;

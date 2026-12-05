@@ -496,6 +496,9 @@
      ни одно из них не доступно только одним способом ввода. */
   var layer = document.getElementById('menu-layer');
   var openMenu = null;
+  // После touchstart браузер шлёт синтетический click. Без этой отметки он
+  // закрывал бы меню в том же кадре — на касании меню мигало и исчезало.
+  var openedAt = 0;
 
   function menuItems(kind, id) {
     var sel = new URL(location.href).searchParams.get('sel');
@@ -503,6 +506,15 @@
     href.searchParams.delete('sel');
     href.hash = '';
     var link = href.toString();
+    if (kind === 'general') {
+      // Меню пустого места: то, что не привязано к строке.
+      return [
+        { label: 'Тёмная тема', icon: 'info', act: function () { applyTheme('dark'); } },
+        { label: 'Светлая тема', icon: 'info', act: function () { applyTheme('light'); } },
+        { label: 'Системная тема', icon: 'info', act: function () { applyTheme('system'); } },
+        { label: 'Перезагрузить', icon: 'terminal', act: function () { location.reload(); } }
+      ];
+    }
     if (kind === 'pattern') {
       // Паттерн — не лаборатория: «выбрать» к нему неприменимо.
       return [
@@ -573,6 +585,7 @@
     });
     layer.classList.add('open');
     openMenu = menu;
+    openedAt = Date.now();
     if (anchor) anchor.setAttribute('aria-expanded', 'true');
     positionMenu(menu, x, y);
     var first = menu.querySelector('.menu-item:not([aria-disabled="true"])');
@@ -598,13 +611,25 @@
     });
     // Долгое нажатие: касание без отдельной кнопки «меню».
     var timer = null;
+    var start = null;
     el.addEventListener('touchstart', function (e) {
       var t = e.touches[0];
+      start = { x: t.clientX, y: t.clientY };
       timer = setTimeout(function () {
         timer = null;
         showMenu(kind, id, t.clientX, t.clientY, el);
         if (navigator.vibrate) navigator.vibrate(8);
       }, 520);
+    }, { passive: true });
+    // Заметный сдвиг пальца — это прокрутка списка, а не удержание.
+    el.addEventListener('touchmove', function (e) {
+      if (!start) return;
+      var t = e.touches[0];
+      // Порог дрожания пальца: половина минимальной сенсорной цели из стандарта.
+      var tol = 22;
+      if (Math.abs(t.clientX - start.x) > tol || Math.abs(t.clientY - start.y) > tol) {
+        if (timer) { clearTimeout(timer); timer = null; }
+      }
     }, { passive: true });
     var cancel = function () { if (timer) { clearTimeout(timer); timer = null; } };
     el.addEventListener('touchend', cancel);
@@ -639,39 +664,14 @@
   window.addEventListener('hashchange', highlightHash);
   highlightHash();
 
-  document.addEventListener('click', function (e) { if (!e.target.closest('.menu')) closeMenu(); });
+  document.addEventListener('click', function (e) {
+    // Эхо-клик сразу после открытия касанием — не считаем его «кликом мимо».
+    if (Date.now() - openedAt < 350) return;
+    if (!e.target.closest('.menu')) closeMenu();
+  });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { closeMenu(); closeDrawers(); } });
   window.addEventListener('resize', closeMenu);
   window.addEventListener('scroll', closeMenu, true);
-
-  // Меню общего вида: тема и переходы — доступны и без выделения строки.
-  var generalMenu = document.getElementById('menu-general');
-  var origShow = showMenu;
-  showMenu = function (kind, id, x, y, anchor) {
-    if (kind === 'general') {
-      closeMenu();
-      var items = [
-        { label: 'Тёмная тема', icon: 'info', act: function () { applyTheme('dark'); } },
-        { label: 'Светлая тема', icon: 'info', act: function () { applyTheme('light'); } },
-        { label: 'Системная тема', icon: 'info', act: function () { applyTheme('system'); } },
-        { label: 'Перезагрузить', icon: 'terminal', act: function () { location.reload(); } }
-      ];
-      generalMenu.innerHTML = items.map(function (it, i) {
-        return '<button class="menu-item" role="menuitem" tabindex="-1" data-i="' + i + '">' + iconInline(it.icon) + '<span>' + it.label + '</span></button>';
-      }).join('');
-      generalMenu.querySelectorAll('.menu-item').forEach(function (b) {
-        b.addEventListener('click', function () { closeMenu(); items[Number(b.getAttribute('data-i'))].act(); });
-      });
-      layer.classList.add('open');
-      generalMenu.hidden = false;
-      openMenu = generalMenu;
-      positionMenu(generalMenu, x, y);
-      var f = generalMenu.querySelector('.menu-item');
-      if (f) f.focus({ preventScroll: true });
-      return;
-    }
-    origShow(kind, id, x, y, anchor);
-  };
 
   /* ---------- drawer: панели на узких экранах ----------
      Не прячем содержимое, а показываем его поверх — с фокусом-ловушкой

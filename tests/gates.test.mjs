@@ -734,3 +734,36 @@ test('контекстные меню: паттерн не выдаёт себя
   assert.equal(/searchParams\.set\('sel'/.test(patternPart), false, 'меню паттерна выбирает лабораторию');
   assert.match(patternPart, /Показать в реестре/, 'нет перехода к паттернам');
 });
+
+test('сервер: HTML и CSS не расходятся по кэшу', () => {
+  // Новый HTML со старым CSS = меню без стилей и голый текст в потоке.
+  const src = fs.readFileSync(path.join(ROOT, 'scripts', 'hub.mjs'), 'utf8');
+  const serve = src.slice(src.indexOf('function cmdServe'));
+  for (const [label, anchor] of [
+    ['index.html', "url.pathname === '/'"],
+    ['catalog.css', "url.pathname === '/catalog.css'"],
+    ['tokens.css', "url.pathname === '/tokens.css'"]
+  ]) {
+    const start = serve.indexOf(anchor);
+    assert.ok(start > 0, `нет маршрута ${label}`);
+    const block = serve.slice(start, start + 700);
+    assert.match(block, /no-store/, `${label} отдаётся с кэшем — правки не увидят`);
+  }
+});
+
+test('контекстные меню: синтетический click после касания не закрывает меню', () => {
+  // touchstart → click-эхо: без защиты меню открывается и тут же закрывается.
+  assert.match(page, /openedAt = Date\.now\(\)/, 'нет отметки открытия');
+  assert.match(page, /Date\.now\(\) - openedAt < 350/, 'эхо-клик не отсекается');
+});
+
+test('контекстные меню: прокрутка не превращается в долгое нажатие', () => {
+  assert.match(page, /Math\.abs\(t\.clientX - start\.x\) > tol/, 'сдвиг пальца не отменяет удержание');
+  assert.match(page, /touchmove/, 'нет обработки движения пальца');
+});
+
+test('контекстные меню: закрытое меню не занимает место в потоке', () => {
+  // Если [hidden] перебит display:flex, пункты меню вываливаются внизу страницы.
+  assert.match(css, /\.menu-layer:not\(\.open\)\s*\{\s*display: none/, 'слой меню не скрыт по умолчанию');
+  assert.match(css, /\.menu\[hidden\][\s\S]{0,80}display: none !important/, 'нет жёсткого скрытия меню');
+});
