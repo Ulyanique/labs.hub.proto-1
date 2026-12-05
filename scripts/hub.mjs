@@ -967,7 +967,12 @@ ${selected.active === false && selected.activeReason ? `<div class="field"><span
 
 <div class="frame">
   <nav class="panel panel-start" id="panel-start" aria-label="Каталог лабораторий">
-    <div class="panel-head"><span class="label">лаборатории</span><span class="count">${labList.length}</span></div>
+    <div class="panel-head">
+      <span class="label">лаборатории</span>
+      <span class="spacer"></span>
+      <span class="count">${labList.filter((l) => l.active !== false).length} в составе · ${labList.length} всего</span>
+      <button class="btn icon-only drawer-close" type="button" data-close aria-label="Закрыть каталог">${icon('x')}</button>
+    </div>
     ${groups}
   </nav>
 
@@ -1027,13 +1032,13 @@ ${selected.active === false && selected.activeReason ? `<div class="field"><span
 </footer>
 
 <!-- Иконки для меню: те же lucide, встроенные в документ (без сети). -->
-<template id="icon-package">${iconRaw('package') || ''}</template>
-<template id="icon-file-text">${iconRaw('file-text') || ''}</template>
-<template id="icon-check">${iconRaw('check') || ''}</template>
-<template id="icon-arrow-up-right">${iconRaw('arrow-up-right') || ''}</template>
-<template id="icon-info">${iconRaw('info') || ''}</template>
-<template id="icon-terminal">${iconRaw('terminal') || ''}</template>
-<template id="icon-layers">${iconRaw('layers') || ''}</template>
+<template id="icon-package">${icon('package', { size: 14 })}</template>
+<template id="icon-file-text">${icon('file-text', { size: 14 })}</template>
+<template id="icon-check">${icon('check', { size: 14 })}</template>
+<template id="icon-arrow-up-right">${icon('arrow-up-right', { size: 14 })}</template>
+<template id="icon-info">${icon('info', { size: 14 })}</template>
+<template id="icon-terminal">${icon('terminal', { size: 14 })}</template>
+<template id="icon-layers">${icon('layers', { size: 14 })}</template>
 
 <div class="menu-layer" id="menu-layer" role="presentation">
   <div class="menu" id="menu-lab" role="menu" aria-label="Действия с лабораторией" hidden></div>
@@ -1287,6 +1292,18 @@ ${selected.active === false && selected.activeReason ? `<div class="field"><span
 
   document.querySelectorAll('[data-close]').forEach(function (b) {
     b.addEventListener('click', closeDrawers);
+  });
+
+  // Ловушка фокуса: пока drawer открыт, Tab не должен уводить в затемнённую страницу.
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Tab') return;
+    var open = document.querySelector('.drawer-open');
+    if (!open) return;
+    var focusables = open.querySelectorAll('button, [href], input, [tabindex]:not([tabindex="-1"])');
+    if (!focusables.length) return;
+    var first = focusables[0], last = focusables[focusables.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
   });
 
   // Клик по затемнению закрывает drawer.
