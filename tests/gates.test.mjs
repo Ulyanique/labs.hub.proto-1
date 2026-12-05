@@ -600,3 +600,33 @@ test('состав: схема реестра допускает active и activ
   assert.equal(meta.active.default, true);
   assert.ok(meta.active_reason, 'нет поля для причины — она окажется в недопустимом месте');
 });
+
+// --- заявка на переиспользование против факта -----------------------------
+// Главный вывод итерации: «15 общих пакетов» в реестре — намерение, а не факт.
+// Проверка делает разрыв видимым и не даёт ему тихо исчезнуть.
+
+test('reuse: заявка на пакет сравнивается с package.json', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'scripts', 'orchestrator.mjs'), 'utf8');
+  assert.match(src, /USES_UNBACKED/, 'нет находки о неподключённом пакете');
+  assert.match(src, /facts\.packages = \{/, 'нет структуры claimed/installed/unbacked');
+  assert.match(src, /unbacked:/, 'не считается разница заявки и подключения');
+  assert.match(src, /LINK_OR_DROP_PACKAGES: \{/, 'нет действия для плана');
+});
+
+test('reuse: метрика переиспользования считается по активному составу', async () => {
+  const { healthSummary } = await import('../scripts/orchestrator.mjs');
+  const audit = [
+    { id: 'a', active: true, reachable: true, findings: [], packages: { claimed: ['x', 'y'], installed: ['x'], unbacked: ['y'] } },
+    { id: 'b', active: false, reachable: true, findings: [], packages: { claimed: ['z'], installed: [], unbacked: ['z'] } },
+  ];
+  const h = healthSummary({ audit, actions: [] });
+  assert.equal(h.reuse.packagesClaimed, 2, 'отложенная не должна попадать в знаменатель');
+  assert.equal(h.reuse.packagesInstalled, 1);
+  assert.equal(h.reuse.ratio, 50);
+});
+
+test('reuse: каталог показывает переиспользование отдельной строкой', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'catalog', 'index.html'), 'utf8');
+  assert.match(html, /переиспользование пакетов/, 'метрики нет в панели');
+  assert.match(html, /0\/\d+/, 'нет честного нуля');
+});

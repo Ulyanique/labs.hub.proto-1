@@ -1,8 +1,13 @@
 {
-  "generatedAt": "2026-12-05T14:06:50.906Z",
+  "generatedAt": "2026-12-05T14:15:03.587Z",
   "source": "GitHub API",
   "health": {
     "labs": 4,
+    "reuse": {
+      "packagesClaimed": 12,
+      "packagesInstalled": 0,
+      "ratio": 0
+    },
     "composition": {
       "active": [
         "fx",
@@ -27,13 +32,14 @@
       "RNG_PRESENT": 3,
       "NO_LAB_TOKENS": 4,
       "HARDCODED_COLORS": 1,
+      "USES_UNBACKED": 4,
       "MATH_RANDOM_ADVISORY": 2,
       "AGENT_CLAIM_UNBACKED": 2
     },
     "actions": {
       "P0": 0,
       "P1": 5,
-      "P2": 2
+      "P2": 3
     }
   },
   "actions": [
@@ -64,7 +70,7 @@
       "target": "4 лабораторий",
       "code": "MERGE_WORK_BRANCH",
       "title": "вливать рабочую ветку в main",
-      "why": "работа на arena/47708829-organ-lab-proto-2 (158 файлов), main — 27: достижения не влиты и не видны потребителям",
+      "why": "работа на arena/47708829-organ-lab-proto-2 (162 файлов), main — 27: достижения не влиты и не видны потребителям",
       "kind": "process",
       "effort": "S",
       "id": "A-002",
@@ -137,13 +143,35 @@
     },
     {
       "priority": "P2",
+      "target": "4 лабораторий",
+      "code": "LINK_OR_DROP_PACKAGES",
+      "title": "подключить заявленные пакеты или снять заявку",
+      "why": "заявлено использование пакетов без подключения: labs-rng, labs-ui-tokens, labs-visual, labs-export, labs-template — в package.json их нет",
+      "kind": "registry",
+      "effort": "S",
+      "id": "A-006",
+      "targets": [
+        "fx",
+        "mat",
+        "organ",
+        "parts"
+      ],
+      "scope": [
+        "fx",
+        "mat",
+        "organ",
+        "parts"
+      ]
+    },
+    {
+      "priority": "P2",
       "target": "2 лабораторий",
       "code": "OFFER_RNG",
       "title": "предложить seeded-генератор (P-0004)",
       "why": "Math.random() — 2 вызовов в 2 файлах: воспроизводимость недостижима (P-0004 не заявлен)",
       "kind": "strategy",
       "effort": "M",
-      "id": "A-006",
+      "id": "A-007",
       "targets": [
         "mat",
         "organ"
@@ -161,7 +189,7 @@
       "why": "2 эмодзи в UI-файлах — иконки заменяются на lucide (ICON-01)",
       "kind": "code",
       "effort": "S",
-      "id": "A-007",
+      "id": "A-008",
       "targets": [
         "fx"
       ],
@@ -217,6 +245,12 @@
           "code": "HARDCODED_COLORS",
           "text": "разовые цвета в 2 UI-файлах — нарушение UI-01",
           "deferred": true
+        },
+        {
+          "level": "info",
+          "code": "USES_UNBACKED",
+          "text": "заявлено использование пакетов без подключения: labs-ui-tokens, labs-rng — в package.json их нет",
+          "deferred": true
         }
       ]
     },
@@ -247,6 +281,12 @@
           "level": "info",
           "code": "NO_LAB_TOKENS",
           "text": "UI есть (1 файл(ов)), но токены LABS не используются — единый язык нарушен (UI-01)",
+          "deferred": true
+        },
+        {
+          "level": "info",
+          "code": "USES_UNBACKED",
+          "text": "заявлено использование пакетов без подключения: labs-ui-tokens — в package.json их нет",
           "deferred": true
         }
       ]
@@ -285,6 +325,11 @@
           "level": "warn",
           "code": "HARDCODED_COLORS",
           "text": "разовые цвета в 2 UI-файлах — нарушение UI-01"
+        },
+        {
+          "level": "warn",
+          "code": "USES_UNBACKED",
+          "text": "заявлено использование пакетов без подключения: labs-ui-tokens, labs-rng — в package.json их нет"
         }
       ]
     },
@@ -322,6 +367,11 @@
           "level": "warn",
           "code": "AGENT_CLAIM_UNBACKED",
           "text": "заявлено «готов к агентам», но в репозитории нет lab.yaml"
+        },
+        {
+          "level": "warn",
+          "code": "USES_UNBACKED",
+          "text": "заявлено использование пакетов без подключения: labs-rng, labs-ui-tokens, labs-visual, labs-export, labs-template — в package.json их нет"
         }
       ]
     },
@@ -333,7 +383,7 @@
         {
           "level": "warn",
           "code": "WORK_NOT_MERGED",
-          "text": "работа на arena/47708829-organ-lab-proto-2 (158 файлов), main — 27: достижения не влиты и не видны потребителям"
+          "text": "работа на arena/47708829-organ-lab-proto-2 (162 файлов), main — 27: достижения не влиты и не видны потребителям"
         },
         {
           "level": "warn",
@@ -354,6 +404,11 @@
           "level": "warn",
           "code": "NO_LAB_TOKENS",
           "text": "UI есть (1 файл(ов)), но токены LABS не используются — единый язык нарушен (UI-01)"
+        },
+        {
+          "level": "warn",
+          "code": "USES_UNBACKED",
+          "text": "заявлено использование пакетов без подключения: labs-ui-tokens, labs-template — в package.json их нет"
         }
       ]
     },
@@ -376,6 +431,11 @@
           "level": "warn",
           "code": "AGENT_CLAIM_UNBACKED",
           "text": "заявлено «готов к агентам», но в репозитории нет lab.yaml"
+        },
+        {
+          "level": "warn",
+          "code": "USES_UNBACKED",
+          "text": "заявлено использование пакетов без подключения: labs-rng, labs-ui-tokens, labs-template — в package.json их нет"
         }
       ]
     }

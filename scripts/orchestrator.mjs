@@ -395,6 +395,25 @@ export function auditLab(lab, { mirrorManifest } = {}) {
     });
   }
 
+  // Заявка на общий пакет против факта подключения.
+  // uses.packages говорит «беру отсюда», package.json говорит, что взято.
+  // Пока это не сравнивается, фраза «15 общих пакетов» остаётся намерением:
+  // сейчас в экосистеме 15 заявок и 0 импортов.
+  const claimed = Array.isArray(lab.usesPackages) ? lab.usesPackages : [];
+  const installed = new Set(facts.deps || []);
+  facts.packages = {
+    claimed,
+    installed: claimed.filter((p) => installed.has(p)),
+    unbacked: claimed.filter((p) => !installed.has(p)),
+  };
+  if (facts.packages.unbacked.length) {
+    facts.findings.push({
+      level: 'warn',
+      code: 'USES_UNBACKED',
+      text: `заявлено использование пакетов без подключения: ${facts.packages.unbacked.join(', ')} — в package.json их нет`,
+    });
+  }
+
   // Состав: отложенная лаборатория не обязана соответствовать стандарту.
   // Её дефекты остаются в отчёте как сведения — чтобы не потерять знание,
   // но не считаются провалом экосистемы.
@@ -500,6 +519,17 @@ export function buildPlan({ audit, validateResult, labs, graph, org = null }) {
           title: 'обновить копию стандарта в лабораториях',
           why: finding.text,
           kind: 'sync',
+          effort: 'S',
+        });
+      }
+      if (finding.code === 'USES_UNBACKED') {
+        push({
+          priority: 'P2',
+          target: lab.id,
+          code: 'LINK_OR_DROP_PACKAGES',
+          title: 'подключить заявленные пакеты или снять заявку',
+          why: finding.text,
+          kind: 'registry',
           effort: 'S',
         });
       }
@@ -839,8 +869,18 @@ export function healthSummary({ audit, actions }) {
   const byCode = {};
   for (const f of findings) byCode[f.code] = (byCode[f.code] || 0) + 1;
 
+  // Переиспользование — главная метрика, которой не было: размер экосистемы
+  // ничего не говорит о её связности.
+  const pkgClaimed = active.reduce((n, a) => n + (a.packages?.claimed?.length || 0), 0);
+  const pkgInstalled = active.reduce((n, a) => n + (a.packages?.installed?.length || 0), 0);
+
   return {
     labs: active.length,
+    reuse: {
+      packagesClaimed: pkgClaimed,
+      packagesInstalled: pkgInstalled,
+      ratio: pkgClaimed ? Math.round((pkgInstalled / pkgClaimed) * 100) : null,
+    },
     composition: {
       active: active.map((a) => a.id),
       deferred: deferred.map((a) => a.id),
@@ -879,6 +919,10 @@ export const ACTION_RUNNERS = {
       const list = (a.scope || [a.target]).join(', ');
       return `для ${list}: подключить standards/tokens/tokens.css, заменить разовые цвета на --lab-*, проверить npm run contrast`;
     },
+    apply: null,
+  },
+  LINK_OR_DROP_PACKAGES: {
+    dry: (a) => `для ${a.target}: либо добавить labs-пакет в dependencies, либо убрать его из uses.packages — заявка без подключения вводит в заблуждение`,
     apply: null,
   },
   REPLACE_EMOJI: {

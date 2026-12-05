@@ -787,6 +787,9 @@ ${selected.active === false && selected.activeReason ? `<div class="field"><span
         ['тесты', h.withTests, h.labs],
         ['CI', h.withCi, h.labs],
       ];
+      // Переиспользование — отдельная строка: 0/12 означает, что общие пакеты
+      // существуют как заявка, а не как зависимости. Это честнее, чем «15 общих».
+      if (h.reuse) bars.push(['переиспользование пакетов', h.reuse.packagesInstalled, h.reuse.packagesClaimed]);
       const barRows = bars
         .map(([name, n, total]) => {
           const pct = total ? Math.round((n / total) * 100) : 0;
@@ -1501,6 +1504,13 @@ function cmdHealth() {
   }
   console.log(`  ${C.bold('готовность к агентам')}: ${(r.graph.labs || []).filter((l) => l.agentReady).length}/${h.labs}`);
   console.log(`  ${C.bold('паттерны с кодом')}: ${(r.graph.patterns || []).filter((p) => p.providers.length).length}/${(r.graph.patterns || []).length}`);
+  if (h.reuse) {
+    const q = h.reuse;
+    const mark = q.packagesInstalled === 0 ? C.red : q.ratio >= 50 ? C.green : C.yellow;
+    console.log(
+      `  ${C.bold('переиспользование пакетов')}: ${mark(`${q.packagesInstalled}/${q.packagesClaimed}`)} ${C.dim('заявлено в реестре → подключено в package.json')}`
+    );
+  }
   console.log('');
   console.log(`  действий ${PRIO.P0} ${h.actions.P0}  ${PRIO.P1} ${h.actions.P1}  ${PRIO.P2} ${h.actions.P2}`);
   const findingsByCode = Object.entries(h.findingsByCode).sort((a, b) => b[1] - a[1]);
