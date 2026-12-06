@@ -824,3 +824,32 @@ test('вес: регистрация репозиториев — вопрос �
   const reg = (plan.actions || []).find((a) => a.code === 'REGISTER_MISSING_REPOS');
   if (reg) assert.equal(reg.ownerAction, true, 'действие на владельца помечено как работа лаборатории');
 });
+
+test('панель: план — карточки, а не таблица из пяти колонок', () => {
+  // В панели 330px пять колонок рвали слова («лаборатори|и») и выдавливали
+  // «охват» за край. Список переносится, а не ломается.
+  assert.match(page, /<ol class="plan">/, 'план не список карточек');
+  assert.equal(page.includes('<th>охват</th>'), false, 'таблица плана вернулась');
+  assert.match(css, /\.action-why/, 'нет стилей карточки плана');
+  assert.match(css, /word-break: normal/, 'слова рвутся посреди значения');
+});
+
+test('таблицы шире четырёх колонок прокручиваются', () => {
+  // Реестр (7 колонок) и паттерны (5) сжимались в узком экране.
+  const tables = [...page.matchAll(/<thead><tr>([\s\S]*?)<\/tr><\/thead>/g)];
+  for (const [, head] of tables) {
+    const cols = (head.match(/<th/g) || []).length;
+    if (cols < 5) continue;
+    const before = page.slice(Math.max(0, page.indexOf(head) - 200), page.indexOf(head));
+    assert.match(before, /table-scroll/, `таблица на ${cols} колонок без прокрутки`);
+  }
+});
+
+test('чип не ломает строку списка', () => {
+  // height:16px при иконке 16px — иконка вылезала и разваливала ряд.
+  const from = css.indexOf('.chip {');
+  const chip = css.slice(from, css.indexOf('}', from) + 1);
+  // min-height допустим (растёт), фиксированный height — нет.
+  assert.equal(/(^|[^-])height:\s*16px/m.test(chip), false, 'у чипа фиксированная высота');
+  assert.match(chip, /min-height/, 'высота чипа не растёт вместе с содержимым');
+});

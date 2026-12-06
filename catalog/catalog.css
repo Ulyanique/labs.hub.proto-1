@@ -235,7 +235,7 @@ tr[tabindex]:focus-visible {
 }
 
 /* Внутри чипа иконка делит цвет с текстом чипа. */
-.chip .icon { margin-right: 4px; vertical-align: -0.2em; }
+.chip .icon { flex: none; width: 12px; height: 12px; margin-right: 2px; vertical-align: -0.2em; }
 
 /* Тема: солнце/луна — те же иконки lucide, что и везде. */
 .theme-toggle .icon { display: block; }
@@ -358,6 +358,14 @@ svg { display: block; max-width: 100%; height: auto; }
 .map-scroll > svg { min-width: 720px; }
 
 /* ---------- таблица ---------- */
+/* Широкая таблица в узком месте прокручивается, а не рвёт слова.
+   Прокрутка — на обёртке, потому что position:sticky в thin-контейнере ломается. */
+.table-scroll {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
 table {
   width: 100%;
   border-collapse: collapse;
@@ -434,8 +442,11 @@ code {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 16px;
-  padding: 0 6px;
+  /* Не фиксированная высота: иконка 16px внутри 16px-контейнера вылезала
+     и ломала строку списка. min-height растёт вместе с содержимым. */
+  min-height: 16px;
+  padding: 1px 6px;
+  line-height: 1;
   border: 1px solid var(--lab-color-line-strong);
   border-radius: var(--lab-radius-control);
   font-family: var(--lab-font-mono);
@@ -636,4 +647,78 @@ td .hint { display: block; max-width: 42ch; }
 tr.target {
   background: var(--lab-color-raise);
   box-shadow: inset 2px 0 0 var(--lab-color-accent);
+}
+
+/* ---------- план оркестратора: карточки, а не таблица ---------- */
+.plan {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.action {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  background: var(--lab-color-panel);
+  /* Длинное слово переносится только если совсем не влезает. */
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
+.action-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.action-id {
+  font-family: var(--lab-font-mono);
+  font-size: var(--lab-text-label);
+  color: var(--lab-color-ink-faint);
+  white-space: nowrap;
+}
+
+.action-title {
+  flex: 1 1 140px;
+  min-width: 0;
+  font-size: var(--lab-text-small);
+  color: var(--lab-color-ink-strong);
+}
+
+.action-why {
+  margin: 0;
+  font-size: var(--lab-text-label);
+  line-height: 1.5;
+  color: var(--lab-color-ink-faint);
+  overflow-wrap: break-word;
+}
+
+.action-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-family: var(--lab-font-mono);
+  font-size: var(--lab-text-label);
+  color: var(--lab-color-ink-faint);
+}
+
+.action-meta .who {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.action-meta .effort {
+  margin-left: auto;
+  border: 1px solid var(--lab-color-line);
+  border-radius: var(--lab-radius-control);
+  padding: 0 4px;
 }

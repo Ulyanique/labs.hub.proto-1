@@ -105,58 +105,103 @@
   <div class="section-head"><span class="label"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="16" y="16" width="6" height="6" rx="1" /> <rect x="2" y="16" width="6" height="6" rx="1" /> <rect x="9" y="2" width="6" height="6" rx="1" /> <path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3" /> <path d="M12 12V8" /></svg>оркестратор</span><span class="spacer"></span><span class="count">план от 2026-12-05 20:30</span></div>
   <div class="body">
     <table class="meters"><tbody><tr><td>доступность</td><td><span class="meter m-100"><i class="ok"></i></span></td><td class="num">4/4</td></tr><tr><td>стандарт</td><td><span class="meter m-17"><i class="warn"></i></span></td><td class="num">1/4</td></tr><tr><td>тесты</td><td><span class="meter m-100"><i class="ok"></i></span></td><td class="num">4/4</td></tr><tr><td>CI</td><td><span class="meter m-100"><i class="ok"></i></span></td><td class="num">4/4</td></tr><tr><td>переиспользование пакетов</td><td><span class="meter m-0"><i class="bad"></i></span></td><td class="num">0/12</td></tr></tbody></table>
-    <table class="spaced">
-      <thead><tr><th>приоритет</th><th>#</th><th>действие</th><th>почему</th><th>охват</th></tr></thead>
-      <tbody><tr>
-  <td><span class="chip warn"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /> <path d="M12 9v4" /> <path d="M12 17h.01" /></svg>P1</span></td>
-  <td><code>A-001</code></td>
-  <td>перевести стили на токены LABS (UI-01)</td>
-  <td><span class="hint">UI есть (7 файл(ов)), но токены LABS не используются — единый язык нарушен (UI-01)</span></td>
-  <td>4 лабораторий</td>
-</tr><tr>
-  <td><span class="chip warn"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /> <path d="M12 9v4" /> <path d="M12 17h.01" /></svg>P1</span></td>
-  <td><code>A-002</code></td>
-  <td>вливать рабочую ветку в main</td>
-  <td><span class="hint">работа на arena/47708829-organ-lab-proto-2 (182 файлов), main — 27: достижения не влиты и не видны потребителям</span></td>
-  <td>4 лабораторий</td>
-</tr><tr>
-  <td><span class="chip warn"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /> <path d="M12 9v4" /> <path d="M12 17h.01" /></svg>P1</span></td>
-  <td><code>A-003</code></td>
-  <td>внести в реестр 3 идей или явно исключить</td>
-  <td><span class="hint">в организации 44: собственных 22, форков 22; реестр знает 6. Не зарегистрированы: labs.hub (1 версий), circle.animaation (2 версий), PythonManager</span></td>
-  <td>Ulyanique</td>
-</tr><tr>
-  <td><span class="chip warn"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /> <path d="M12 9v4" /> <path d="M12 17h.01" /></svg>P1</span></td>
-  <td><code>A-004</code></td>
-  <td>скопировать standards/ в лаборатории (PR-14)</td>
-  <td><span class="hint">стандарт заявляет одинаковую папку во всех репозиториях — сейчас это неправда</span></td>
-  <td>3 лабораторий</td>
-</tr><tr>
-  <td><span class="chip "><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /> <path d="M12 16v-4" /> <path d="M12 8h.01" /></svg>P2</span></td>
-  <td><code>A-005</code></td>
-  <td>подключить заявленные пакеты или снять заявку</td>
-  <td><span class="hint">заявлено использование пакетов без подключения: labs-rng, labs-ui-tokens, labs-visual, labs-export, labs-template — в package.json их нет</span></td>
-  <td>4 лабораторий</td>
-</tr><tr>
-  <td><span class="chip "><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /> <path d="M12 16v-4" /> <path d="M12 8h.01" /></svg>P2</span></td>
-  <td><code>A-006</code></td>
-  <td>предложить seeded-генератор (P-0004)</td>
-  <td><span class="hint">Math.random() — 2 вызовов в 2 файлах: воспроизводимость недостижима (P-0004 не заявлен)</span></td>
-  <td>2 лабораторий</td>
-</tr><tr>
-  <td><span class="chip "><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /> <path d="M12 16v-4" /> <path d="M12 8h.01" /></svg>P2</span></td>
-  <td><code>A-007</code></td>
-  <td>дать P-0004 код или понизить статус</td>
-  <td><span class="hint">принятый паттерн без реализации — обещание, которое нельзя проверить</span></td>
-  <td>2 лабораторий</td>
-</tr><tr>
-  <td><span class="chip "><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /> <path d="M12 16v-4" /> <path d="M12 8h.01" /></svg>P2</span></td>
-  <td><code>A-008</code></td>
-  <td>заменить эмодзи на иконки lucide (ICON-01)</td>
-  <td><span class="hint">2 эмодзи в UI-файлах — иконки заменяются на lucide (ICON-01)</span></td>
-  <td>fx</td>
-</tr></tbody>
-    </table>
+    <ol class="plan"><li class="action">
+  <div class="action-head">
+    <span class="chip warn"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /> <path d="M12 9v4" /> <path d="M12 17h.01" /></svg>P1</span>
+    <code class="action-id">A-001</code>
+    <span class="action-title">перевести стили на токены LABS (UI-01)</span>
+  </div>
+  <p class="action-why">UI есть (7 файл(ов)), но токены LABS не используются — единый язык нарушен (UI-01)</p>
+  <div class="action-meta">
+    <span class="who">4 лабораторий</span>
+    
+    <span class="effort">M</span>
+  </div>
+</li><li class="action">
+  <div class="action-head">
+    <span class="chip warn"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /> <path d="M12 9v4" /> <path d="M12 17h.01" /></svg>P1</span>
+    <code class="action-id">A-002</code>
+    <span class="action-title">вливать рабочую ветку в main</span>
+  </div>
+  <p class="action-why">работа на arena/47708829-organ-lab-proto-2 (182 файлов), main — 27: достижения не влиты и не видны потребителям</p>
+  <div class="action-meta">
+    <span class="who">4 лабораторий</span>
+    
+    <span class="effort">S</span>
+  </div>
+</li><li class="action">
+  <div class="action-head">
+    <span class="chip warn"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /> <path d="M12 9v4" /> <path d="M12 17h.01" /></svg>P1</span>
+    <code class="action-id">A-003</code>
+    <span class="action-title">внести в реестр 3 идей или явно исключить</span>
+  </div>
+  <p class="action-why">в организации 44: собственных 22, форков 22; реестр знает 6. Не зарегистрированы: labs.hub (1 версий), circle.animaation (2 версий), PythonManager</p>
+  <div class="action-meta">
+    <span class="who">Ulyanique</span>
+    <span class="chip">решение владельца</span>
+    <span class="effort">M</span>
+  </div>
+</li><li class="action">
+  <div class="action-head">
+    <span class="chip warn"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /> <path d="M12 9v4" /> <path d="M12 17h.01" /></svg>P1</span>
+    <code class="action-id">A-004</code>
+    <span class="action-title">скопировать standards/ в лаборатории (PR-14)</span>
+  </div>
+  <p class="action-why">стандарт заявляет одинаковую папку во всех репозиториях — сейчас это неправда</p>
+  <div class="action-meta">
+    <span class="who">3 лабораторий</span>
+    
+    <span class="effort">M</span>
+  </div>
+</li><li class="action">
+  <div class="action-head">
+    <span class="chip "><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /> <path d="M12 16v-4" /> <path d="M12 8h.01" /></svg>P2</span>
+    <code class="action-id">A-005</code>
+    <span class="action-title">подключить заявленные пакеты или снять заявку</span>
+  </div>
+  <p class="action-why">заявлено использование пакетов без подключения: labs-rng, labs-ui-tokens, labs-visual, labs-export, labs-template — в package.json их нет</p>
+  <div class="action-meta">
+    <span class="who">4 лабораторий</span>
+    
+    <span class="effort">S</span>
+  </div>
+</li><li class="action">
+  <div class="action-head">
+    <span class="chip "><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /> <path d="M12 16v-4" /> <path d="M12 8h.01" /></svg>P2</span>
+    <code class="action-id">A-006</code>
+    <span class="action-title">предложить seeded-генератор (P-0004)</span>
+  </div>
+  <p class="action-why">Math.random() — 2 вызовов в 2 файлах: воспроизводимость недостижима (P-0004 не заявлен)</p>
+  <div class="action-meta">
+    <span class="who">2 лабораторий</span>
+    
+    <span class="effort">M</span>
+  </div>
+</li><li class="action">
+  <div class="action-head">
+    <span class="chip "><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /> <path d="M12 16v-4" /> <path d="M12 8h.01" /></svg>P2</span>
+    <code class="action-id">A-007</code>
+    <span class="action-title">дать P-0004 код или понизить статус</span>
+  </div>
+  <p class="action-why">принятый паттерн без реализации — обещание, которое нельзя проверить</p>
+  <div class="action-meta">
+    <span class="who">2 лабораторий</span>
+    
+    <span class="effort">M</span>
+  </div>
+</li><li class="action">
+  <div class="action-head">
+    <span class="chip "><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /> <path d="M12 16v-4" /> <path d="M12 8h.01" /></svg>P2</span>
+    <code class="action-id">A-008</code>
+    <span class="action-title">заменить эмодзи на иконки lucide (ICON-01)</span>
+  </div>
+  <p class="action-why">2 эмодзи в UI-файлах — иконки заменяются на lucide (ICON-01)</p>
+  <div class="action-meta">
+    <span class="who">fx</span>
+    
+    <span class="effort">S</span>
+  </div>
+</li></ol>
   </div>
   <div class="section-head"><span class="label"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" /> <path d="m9 12 2 2 4-4" /></svg>целостность стандарта</span><span class="spacer"></span><span class="count">33/33 сверено с Drive</span></div>
     <div class="body">
@@ -317,7 +362,7 @@
 
     <section class="section" id="labs">
       <div class="section-head"><span class="label">реестр лабораторий</span><span class="spacer"></span><span class="count">4 в составе · 6 всего</span></div>
-      <div class="body body-flush">
+      <div class="body body-flush table-scroll">
         <table>
           <thead><tr><th>id</th><th>название</th><th>домен</th><th>стадия</th><th>берёт</th><th>агент</th><th>ревью</th></tr></thead>
           <tbody><tr tabindex="0" data-lab="fx" aria-selected="false">
@@ -380,7 +425,7 @@
 
     <section class="section" id="patterns">
       <div class="section-head"><span class="label">паттерны</span><span class="spacer"></span><span class="count">5</span></div>
-      <div class="body body-flush">
+      <div class="body body-flush table-scroll">
         <table>
           <thead><tr><th>id</th><th>паттерн</th><th>статус</th><th>зрелость</th><th>adopters</th></tr></thead>
           <tbody><tr data-pattern="P-0001" id="pattern-P-0001">

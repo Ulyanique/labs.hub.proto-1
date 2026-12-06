@@ -812,15 +812,24 @@ ${selected.active === false && selected.activeReason ? `<div class="field"><span
           return `<tr><td>${esc(name)}</td><td><span class="meter m-${bucket}"><i class="${cls}"></i></span></td><td class="num">${n}/${total}</td></tr>`;
         })
         .join('');
+      // План — не таблица. Пять колонок в панели 330px рвали слова
+      // («лаборатори|и») и выдавливали «охват» за край. Карточка
+      // переносится, а не ломается: при любой ширине она читается.
       const actionRows = (plan.actions || [])
         .map(
-          (a) => `<tr>
-  <td><span class="chip ${a.priority === 'P0' ? 'bad' : a.priority === 'P1' ? 'warn' : ''}">${a.priority === 'P0' ? iconStatus('bad') : a.priority === 'P1' ? iconStatus('warn') : iconStatus('info')}${esc(a.priority)}</span></td>
-  <td><code>${esc(a.id)}</code></td>
-  <td>${esc(a.title)}</td>
-  <td><span class="hint">${esc(a.why)}</span></td>
-  <td>${esc(a.target)}</td>
-</tr>`
+          (a) => `<li class="action">
+  <div class="action-head">
+    <span class="chip ${a.priority === 'P0' ? 'bad' : a.priority === 'P1' ? 'warn' : ''}">${a.priority === 'P0' ? iconStatus('bad') : a.priority === 'P1' ? iconStatus('warn') : iconStatus('info')}${esc(a.priority)}</span>
+    <code class="action-id">${esc(a.id)}</code>
+    <span class="action-title">${esc(a.title)}</span>
+  </div>
+  <p class="action-why">${esc(a.why)}</p>
+  <div class="action-meta">
+    <span class="who">${esc(a.target)}</span>
+    ${a.ownerAction ? '<span class="chip">решение владельца</span>' : ''}
+    ${a.effort ? `<span class="effort">${esc(a.effort)}</span>` : ''}
+  </div>
+</li>`
         )
         .join('');
       // --- целостность копии стандарта: сверка с фактическим Drive по MD5 ---
@@ -909,10 +918,7 @@ ${selected.active === false && selected.activeReason ? `<div class="field"><span
   <div class="section-head"><span class="label">${icon('network')}оркестратор</span><span class="spacer"></span><span class="count">план от ${esc((plan.generatedAt || '').slice(0, 16).replace('T', ' '))}</span></div>
   <div class="body">
     <table class="meters"><tbody>${barRows}</tbody></table>
-    <table class="spaced">
-      <thead><tr><th>приоритет</th><th>#</th><th>действие</th><th>почему</th><th>охват</th></tr></thead>
-      <tbody>${actionRows}</tbody>
-    </table>
+    <ol class="plan">${actionRows}</ol>
   </div>
   ${integrityBlock}
   ${orgBlock}
@@ -996,7 +1002,7 @@ ${selected.active === false && selected.activeReason ? `<div class="field"><span
 
     <section class="section" id="labs">
       <div class="section-head"><span class="label">реестр лабораторий</span><span class="spacer"></span><span class="count">${labList.filter((l) => l.active !== false).length} в составе · ${labList.length} всего</span></div>
-      <div class="body body-flush">
+      <div class="body body-flush table-scroll">
         <table>
           <thead><tr><th>id</th><th>название</th><th>домен</th><th>стадия</th><th>берёт</th><th>агент</th><th>ревью</th></tr></thead>
           <tbody>${labRows}</tbody>
@@ -1006,7 +1012,7 @@ ${selected.active === false && selected.activeReason ? `<div class="field"><span
 
     <section class="section" id="patterns">
       <div class="section-head"><span class="label">паттерны</span><span class="spacer"></span><span class="count">${patList.length}</span></div>
-      <div class="body body-flush">
+      <div class="body body-flush table-scroll">
         <table>
           <thead><tr><th>id</th><th>паттерн</th><th>статус</th><th>зрелость</th><th>adopters</th></tr></thead>
           <tbody>${patRows}</tbody>
