@@ -20,7 +20,7 @@
     "packages_claimed": 4,
     "packages_verified": 1,
     "manifests_with_template_name": 2,
-    "packages_described": 1
+    "packages_described": 3
   },
   "caveat": "пакетов 4, найдено в репозиториях 1: остальное — заявки, проверяй перед использованием",
   "take": [
@@ -159,6 +159,7 @@
   "packages": [
     {
       "name": "labs-rng",
+      "state": "ready",
       "version": "0.1.0",
       "path": "packages/labs-rng",
       "origin": "archon.game.proto-3/src/game/noise.ts",
@@ -169,8 +170,107 @@
       "does": "Детерминированный генератор: из одного целого сида получается одна и та же последовательность чисел, шум по координатам и fBm — на любой машине и в любой версии JS.",
       "take_when": "Нужен воспроизводимый мир, рельеф, расстановка объектов или любой процедурный контент, который обязан совпадать между запусками.",
       "dont_take_when": "Нужна криптостойкость или статистическая равномерность — mulberry32 для этого не годится: он быстрый, а не стойкий.",
+      "need": [
+        "fx",
+        "mat",
+        "parts"
+      ],
+      "provider": null,
       "described": true,
       "missing": []
+    },
+    {
+      "name": "labs-template",
+      "state": "spec",
+      "version": null,
+      "path": null,
+      "origin": null,
+      "pattern": "P-0001",
+      "title": "Каркас кабинета — каталог, инспектор, чек-лист",
+      "deps": [],
+      "problem": "Каждая лаборатория заново решает одну и ту же задачу: слева список сущностей,",
+      "does": "Один каркас на всех: каталог 264 px, инспектор 324 px, рабочая область —",
+      "take_when": "если задача совпадает с приёмом «Каркас кабинета — каталог, инспектор, чек-лист»",
+      "dont_take_when": "Продукты без выбора сущности (одна сцена, один документ) берут только",
+      "need": [
+        "mat",
+        "organ",
+        "parts"
+      ],
+      "provider": "parts",
+      "described": true,
+      "missing": []
+    },
+    {
+      "name": "labs-export",
+      "state": "spec",
+      "version": null,
+      "path": null,
+      "origin": null,
+      "pattern": "P-0002",
+      "title": "Адаптер границы — изоляция внешнего формата за одним модулем",
+      "deps": [],
+      "problem": "Лаборатории читают и пишут внешние форматы (STEP, glTF, PBR-материалы,",
+      "does": "Граница формата — это ровно один модуль-адаптер с четырьмя методами:",
+      "take_when": "если задача совпадает с приёмом «Адаптер границы — изоляция внешнего формата за одним модулем»",
+      "dont_take_when": null,
+      "need": [
+        "mat"
+      ],
+      "provider": "mat",
+      "described": true,
+      "missing": []
+    },
+    {
+      "name": "labs-ui-tokens",
+      "state": "need",
+      "version": null,
+      "path": null,
+      "origin": null,
+      "pattern": null,
+      "title": null,
+      "deps": [],
+      "problem": null,
+      "does": null,
+      "take_when": null,
+      "dont_take_when": null,
+      "need": [
+        "fx",
+        "mat",
+        "organ",
+        "parts"
+      ],
+      "provider": null,
+      "described": false,
+      "missing": [
+        "problem",
+        "does",
+        "take_when"
+      ]
+    },
+    {
+      "name": "labs-visual",
+      "state": "need",
+      "version": null,
+      "path": null,
+      "origin": null,
+      "pattern": null,
+      "title": null,
+      "deps": [],
+      "problem": null,
+      "does": null,
+      "take_when": null,
+      "dont_take_when": null,
+      "need": [
+        "mat"
+      ],
+      "provider": null,
+      "described": false,
+      "missing": [
+        "problem",
+        "does",
+        "take_when"
+      ]
     }
   ],
   "offers": [

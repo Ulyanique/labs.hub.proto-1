@@ -199,7 +199,10 @@
           "take_when",
           "dont_take_when",
           "described",
-          "missing"
+          "missing",
+          "state",
+          "need",
+          "provider"
         ],
         "additionalProperties": false,
         "description": "Пакет как предложение: какую проблему решает, что делает и когда его брать. described=false означает неполное описание — такой пакет предлагать опасно.",
@@ -214,15 +217,16 @@
             ]
           },
           "path": {
-            "type": "string",
-            "description": "Где лежит код в хабе. Путь — не обещание, а адрес."
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "origin": {
             "type": [
               "string",
               "null"
-            ],
-            "description": "Откуда код взят. Вторая реализация — расхождение, а не пакет."
+            ]
           },
           "pattern": {
             "type": [
@@ -279,10 +283,32 @@
             "items": {
               "type": "string"
             }
+          },
+          "state": {
+            "enum": [
+              "ready",
+              "spec",
+              "need"
+            ],
+            "description": "ready — код есть и проверен; spec — заявлен и описан, кода нет; need — просят, владельца нет."
+          },
+          "need": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Кто просит пакет, но не получает. Пусто — никто не просит."
+          },
+          "provider": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Кто заявил, что даёт. null — никто: адреса реализации нет."
           }
         }
       },
-      "description": "Пакеты хаба — то, что можно подключить прямо сейчас, с описанием проблемы и условий."
+      "description": "Пакеты как предложения. state разделяет готовое, заявленное и нехватку: смешивать нельзя, иначе «заявлено» прочтут как «готово»."
     },
     "offers": {
       "type": "array",

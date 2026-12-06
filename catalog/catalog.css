@@ -946,6 +946,13 @@ tr.target {
   font-size: 10.5px;
 }
 
+/* Нехватка — не предложение: её нельзя взять. Отличаем цветной линией слева
+   (border, не тень: тени запрещены UI-06), чтобы список не читался как
+   «всё это доступно». */
+.pkg-need { border-left: 2px solid var(--lab-color-warn); }
+.pkg-spec { border-left: 2px solid var(--lab-color-line-strong); }
+.pkg-ready { border-left: 2px solid var(--lab-color-ok); }
+
 /* На узком экране подпись поля уходит над значением: 96px от 320px — много. */
 @media (max-width: 560px) {
   .pkg-field { grid-template-columns: 1fr; gap: 1px; }

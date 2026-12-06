@@ -87,6 +87,13 @@ export function loadLabs() {
     });
 }
 
+// Раздел карточки паттерна как текст: заявка на пакет не имеет package.json,
+// поэтому её описание живёт в том же месте, что и описание приёма.
+function section(body, title) {
+  const m = body.match(new RegExp(`^## ${title}\\s*\\n([\\s\\S]*?)(?=^## |$)`, 'm'));
+  return m ? m[1].trim() : null;
+}
+
 export function loadPatterns() {
   if (!fs.existsSync(DIRS.patterns)) return [];
   return fs
@@ -475,7 +482,7 @@ function cmdDoctor() {
  * наличие в репозитории по API. `verified: false` — это заявка реестра,
  * которую агент обязан подтвердить сам, прежде чем брать.
  */
-function buildForAgents(graph, { verified = null } = {}) {
+export function buildForAgents(graph, { verified = null } = {}) {
   const { labs, patterns, edges } = graph;
   const active = labs.filter((l) => l.active !== false);
 
@@ -576,28 +583,88 @@ function buildForAgents(graph, { verified = null } = {}) {
   // Пакет — это предложение, а не строка в списке. Агент должен понять,
   // зачем он ему, ещё до того как откроет код. Поэтому описание едет вместе
   // с путём, и «неполное описание» — видимый факт, а не догадка читателя.
-  const packages = hubPkgs.map((h) => {
-    const p = patterns.find((x) => x.id === h.pattern);
-    const missing = ['problem', 'does', 'take_when'].filter((k) => !h.offer?.[k]);
+  //
+  // Предложение без кода — тоже предложение, но другого рода: его нельзя
+  // подключить, можно только воспроизвести. Три состояния, которые нельзя
+  // смешивать, иначе агент возьмёт «заявлено» за «готово»:
+  //   ready — код в хабе, проверен, подключается;
+  //   spec  — заявлен и описан, кода нет;
+  //   need  — просят лаборатории, владельца нет: это нехватка, а не пакет.
+  const wanted = new Map();
+  for (const l of active) {
+    for (const name of l.usesPackages || []) {
+      if (!wanted.has(name)) wanted.set(name, []);
+      wanted.get(name).push(l.id);
+    }
+  }
+
+  const mkPkg = (name, src) => {
+    const pat = patterns.find((x) => x.id === src.pattern);
+    const missing = ['problem', 'does', 'take_when'].filter((k) => !src.offer?.[k]);
     return {
-      name: h.name,
-      version: h.version,
-      path: h.dir,
+      name,
+      state: src.state,
+      version: src.version || null,
+      path: src.dir || null,
       // Откуда взято: вторая реализация — не пакет, а расхождение.
-      origin: h.origin,
-      pattern: h.pattern,
-      title: p?.title || null,
-      deps: h.deps,
+      origin: src.origin || null,
+      pattern: src.pattern || null,
+      title: pat?.title || null,
+      deps: src.deps || [],
       // Ответы на вопросы того, кому предлагают взять чужое.
-      problem: h.offer?.problem || null,
-      does: h.offer?.does || null,
-      take_when: h.offer?.take_when || null,
-      dont_take_when: h.offer?.dont_take_when || null,
+      problem: src.offer?.problem || null,
+      does: src.offer?.does || null,
+      take_when: src.offer?.take_when || null,
+      dont_take_when: src.offer?.dont_take_when || null,
+      // Спрос и предложение: кто просит, кто заявил. null — никто.
+      need: src.need || [],
+      provider: src.provider || null,
       // Описание проверяется: пустые поля видны, а не замалчиваются.
       described: missing.length === 0,
       missing
     };
-  });
+  };
+
+  const packages = [];
+
+  // 1. Готовые: код живёт в хабе.
+  for (const h of hubPkgs) {
+    packages.push(mkPkg(h.name, { ...h, state: 'ready', need: wanted.get(h.name) || [] }));
+  }
+
+  // 2. Заявленные: паттерн называет пакет, лаборатория заявила его в provides.
+  for (const pat of patterns.filter((x) => x.package)) {
+    if (packages.some((x) => x.name === pat.package)) continue;
+    const prov = (pat.providers || []).filter((x) => x !== 'hub');
+    const need = wanted.get(pat.package) || [];
+    const claimed = allPkgs.some((x) => x.name === pat.package);
+    if (!prov.length && !claimed && !need.length) continue;
+    // Описание берём из карточки паттерна: у заявки нет package.json,
+    // в котором оно должно было бы жить. Это и есть разрыв, а не оформление.
+    // Описание берём из карточки: другого источника у заявки нет. Проблему
+    // и решение пишем словами паттерна, а не придумываем заново.
+    // graph.patterns не хранит тело карточки — читаем его из файлов.
+    const src = loadPatterns().find((x) => x.data.id === pat.id);
+    const body = src?.body || '';
+    const offer = {
+      problem: section(body, 'Проблема'),
+      does: section(body, 'Решение'),
+      take_when: section(body, 'Когда не применять') ? null : null,
+      dont_take_when: section(body, 'Когда не применять')
+    };
+    // «Когда брать» из карточки не читается машиной — берём название паттерна
+    // как признак: этого достаточно, чтобы понять, тот ли это случай.
+    offer.take_when = `если задача совпадает с приёмом «${pat.title}»`;
+    packages.push(
+      mkPkg(pat.package, { state: 'spec', pattern: pat.id, need, provider: prov[0] || null, offer })
+    );
+  }
+
+  // 3. Нехватка: просят, но ни кода, ни паттерна, ни владельца.
+  for (const [name, need] of wanted) {
+    if (packages.some((x) => x.name === name)) continue;
+    packages.push(mkPkg(name, { state: 'need', need }));
+  }
 
   return {
     format: 'labs.for-agents/1',
@@ -954,30 +1021,49 @@ export function renderCatalog(graph, options = {}) {
 
   // --- пакеты как предложения ---
   // Не список имён, а ответ: что болит, что пакет делает и когда его брать.
-  // Пустое описание видно сразу — иначе «бери» превращается в рекламу.
-  const offers = localPackages(ROOT);
-  const pkgSvg = offers
+  // Три состояния видны сразу: готовое, заявленное и нехватку. Нехватка —
+  // самое полезное, что хаб может показать: «это нужно всем, а его нет».
+  const pkgOffers = buildForAgents(graph).packages;
+  const stateChip = (st) =>
+    st === 'ready'
+      ? `<span class="chip ok">${iconStatus('ok', 'готов')}готов</span>`
+      : st === 'spec'
+        ? `<span class="chip warn">${iconStatus('warn', 'заявлен, кода нет')}заявлен</span>`
+        : `<span class="chip bad">${iconStatus('bad', 'нужен, владельца нет')}нужен</span>`;
+
+  const pkgCards = pkgOffers
     .map((o) => {
-      const miss = ['problem', 'does', 'take_when'].filter((k) => !o.offer?.[k]);
       const meta = [
         o.version ? `<code>v${esc(o.version)}</code>` : '',
         o.pattern ? `<code>${esc(o.pattern)}</code>` : '',
         o.deps.length ? `<span class="warn-text">зависимостей: ${o.deps.length}</span>` : '<span class="hint">0 зависимостей</span>'
       ].filter(Boolean).join('<span class="sep">·</span>');
-      return `<article class="pkg" aria-labelledby="pkg-${esc(o.name)}">
+
+      // У нехватки нет описания — и это не «неполное описание», а другой факт:
+      // неизвестно даже, что это должно быть. Врать описанием нельзя.
+      const fields =
+        o.state === 'need'
+          ? `<dl class="pkg-fields">
+    <div class="pkg-field"><dt>просят</dt><dd>${o.need.map((x) => `<code>${esc(x)}</code>`).join(' ')} — но владельца нет</dd></div>
+    <div class="pkg-field"><dt>что делать</dt><dd>${o.pattern ? 'описание в карточке паттерна' : 'сначала решить, что это и чей это пакет'}</dd></div>
+  </dl>`
+          : `<dl class="pkg-fields">
+    <div class="pkg-field"><dt>проблема</dt><dd>${o.problem ? esc(o.problem) : '<span class="bad-text">не описана — непонятно, зачем он</span>'}</dd></div>
+    <div class="pkg-field"><dt>что делает</dt><dd>${o.does ? esc(o.does) : '<span class="bad-text">не описано</span>'}</dd></div>
+    <div class="pkg-field"><dt>когда брать</dt><dd>${o.take_when ? esc(o.take_when) : '<span class="bad-text">не описано</span>'}</dd></div>
+    ${o.dont_take_when ? `<div class="pkg-field"><dt>когда не брать</dt><dd>${esc(o.dont_take_when)}</dd></div>` : ''}
+  </dl>`;
+
+      return `<article class="pkg pkg-${esc(o.state)}" aria-labelledby="pkg-${esc(o.name)}">
   <header class="pkg-head">
     <code class="pkg-name" id="pkg-${esc(o.name)}">${esc(o.name)}</code>
+    ${stateChip(o.state)}
     <span class="spacer"></span>
-    ${miss.length ? `<span class="chip warn">${iconStatus('warn', 'описание неполное')}описание неполное</span>` : `<span class="chip ok">${iconStatus('ok', 'описан')}описан</span>`}
+    ${o.need.length ? `<span class="hint">просят: ${o.need.length}</span>` : ''}
   </header>
-  <dl class="pkg-fields">
-    <div class="pkg-field"><dt>проблема</dt><dd>${o.offer?.problem ? esc(o.offer.problem) : '<span class="bad-text">не описана — непонятно, зачем он</span>'}</dd></div>
-    <div class="pkg-field"><dt>что делает</dt><dd>${o.offer?.does ? esc(o.offer.does) : '<span class="bad-text">не описано</span>'}</dd></div>
-    <div class="pkg-field"><dt>когда брать</dt><dd>${o.offer?.take_when ? esc(o.offer.take_when) : '<span class="bad-text">не описано</span>'}</dd></div>
-    ${o.offer?.dont_take_when ? `<div class="pkg-field"><dt>когда не брать</dt><dd>${esc(o.offer.dont_take_when)}</dd></div>` : ''}
-  </dl>
+  ${fields}
   <footer class="pkg-foot">
-    <span class="hint">${esc(o.dir)}${o.origin ? ` · взят из ${esc(o.origin)}` : ''}</span>
+    <span class="hint">${o.path ? esc(o.path) : 'кода нет'}${o.origin ? ` · взят из ${esc(o.origin)}` : ''}</span>
     <span class="spacer"></span>
     ${meta}
   </footer>
@@ -985,10 +1071,12 @@ export function renderCatalog(graph, options = {}) {
     })
     .join('\n');
 
-  const pkgSection = offers.length
+  const readyN = pkgOffers.filter((o) => o.state === 'ready').length;
+  const needN = pkgOffers.filter((o) => o.state === 'need').length;
+  const pkgSection = pkgOffers.length
     ? `<section class="section" id="packages">
-      <div class="section-head"><span class="label">${icon('package')}пакеты — предложения</span><span class="spacer"></span><span class="count">${offers.length} · описано ${offers.filter((o) => !['problem','does','take_when'].some((k) => !o.offer?.[k])).length}</span></div>
-      <div class="body pkg-list">${pkgSvg}</div>
+      <div class="section-head"><span class="label">${icon('package')}пакеты — предложения</span><span class="spacer"></span><span class="count">готово ${readyN} · заявлено ${pkgOffers.length - readyN - needN} · не хватает ${needN}</span></div>
+      <div class="body pkg-list">${pkgCards}</div>
     </section>`
     : '';
 

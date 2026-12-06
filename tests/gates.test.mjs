@@ -1036,6 +1036,54 @@ test('страница: предложение видно человеку, а �
   for (const p of a.packages) {
     assert.ok(html.includes(p.name), `пакет ${p.name} не показан на странице`);
     // Проблема должна читаться в HTML дословно, а не пересказываться.
+    // У нехватки описания нет — и это не ошибка страницы, а другой факт.
+    if (p.state === 'need') {
+      assert.ok(html.includes(`pkg-${p.name}`), `нехватка ${p.name} не отмечена`);
+      continue;
+    }
+    assert.ok(p.problem, `${p.name}: нет описания проблемы`);
     assert.ok(html.includes(p.problem.slice(0, 40)), `на странице нет проблемы пакета ${p.name}`);
+  }
+});
+
+// --- предложение бывает трёх родов -----------------------------------------
+// «Есть», «заявлено» и «нужно, но нет» — разные факты. Если их смешать,
+// агент возьмёт заявку за готовый код, а человек не увидит главной нехватки.
+
+test('пакеты: три состояния различимы и не смешиваются', () => {
+  const a = JSON.parse(fs.readFileSync(path.join(ROOT, 'catalog', 'for-agents.json'), 'utf8'));
+  const states = new Set(a.packages.map((p) => p.state));
+  for (const s of states) assert.ok(['ready', 'spec', 'need'].includes(s), `неизвестное состояние: ${s}`);
+  // ready обязан иметь код и путь: иначе «готово» — слово без адреса.
+  for (const p of a.packages.filter((x) => x.state === 'ready')) {
+    assert.ok(p.path, `${p.name}: state=ready без пути`);
+    assert.equal(p.described, true, `${p.name}: готовый пакет без полного описания`);
+  }
+  // need не имеет права выглядеть готовым.
+  for (const p of a.packages.filter((x) => x.state === 'need')) {
+    assert.equal(p.path, null, `${p.name}: state=need, но есть путь — значит код есть`);
+  }
+});
+
+test('пакеты: нехватка показывает всех, кто просит', () => {
+  // Спрос — единственное доказательство, что пакет нужен. Он должен быть точным.
+  const graph = JSON.parse(fs.readFileSync(path.join(ROOT, 'catalog', 'labs.json'), 'utf8'));
+  const a = JSON.parse(fs.readFileSync(path.join(ROOT, 'catalog', 'for-agents.json'), 'utf8'));
+  const active = graph.labs.filter((l) => l.active !== false);
+  for (const p of a.packages) {
+    const real = active.filter((l) => (l.usesPackages || []).includes(p.name)).map((l) => l.id).sort();
+    assert.deepEqual([...p.need].sort(), real, `${p.name}: need не совпадает с uses.packages лабораторий`);
+  }
+  // Пакет, который просят, но не предлагают, обязан быть виден.
+  const orphans = active.flatMap((l) => l.usesPackages || []).filter((n) => !a.packages.some((p) => p.name === n));
+  assert.deepEqual(orphans, [], `просят, но в предложениях нет: ${[...new Set(orphans)].join(', ')}`);
+});
+
+test('страница: нехватка видна человеку, а не только агенту', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'catalog', 'index.html'), 'utf8');
+  const a = JSON.parse(fs.readFileSync(path.join(ROOT, 'catalog', 'for-agents.json'), 'utf8'));
+  assert.match(html, /не хватает \d+/, 'нет счётчика нехватки');
+  for (const p of a.packages.filter((x) => x.state === 'need')) {
+    assert.ok(html.includes(`pkg-${p.name}`), `нехватка ${p.name} не показана`);
   }
 });

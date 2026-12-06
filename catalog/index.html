@@ -129,12 +129,13 @@
     </section>
 
     <section class="section" id="packages">
-      <div class="section-head"><span class="label"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z" /> <path d="M12 22V12" /> <polyline points="3.29 7 12 12 20.71 7" /> <path d="m7.5 4.27 9 5.15" /></svg>пакеты — предложения</span><span class="spacer"></span><span class="count">1 · описано 1</span></div>
-      <div class="body pkg-list"><article class="pkg" aria-labelledby="pkg-labs-rng">
+      <div class="section-head"><span class="label"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z" /> <path d="M12 22V12" /> <polyline points="3.29 7 12 12 20.71 7" /> <path d="m7.5 4.27 9 5.15" /></svg>пакеты — предложения</span><span class="spacer"></span><span class="count">готово 1 · заявлено 2 · не хватает 2</span></div>
+      <div class="body pkg-list"><article class="pkg pkg-ready" aria-labelledby="pkg-labs-rng">
   <header class="pkg-head">
     <code class="pkg-name" id="pkg-labs-rng">labs-rng</code>
+    <span class="chip ok"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="готов"><path d="M20 6 9 17l-5-5" /></svg>готов</span>
     <span class="spacer"></span>
-    <span class="chip ok"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="описан"><path d="M20 6 9 17l-5-5" /></svg>описан</span>
+    <span class="hint">просят: 3</span>
   </header>
   <dl class="pkg-fields">
     <div class="pkg-field"><dt>проблема</dt><dd>Процедурный мир без фиксированного сида не воспроизводится: каждый запуск даёт другой мир, поэтому его нельзя ни протестировать, ни показать в баг-репорте, ни сравнить две версии алгоритма.</dd></div>
@@ -146,6 +147,78 @@
     <span class="hint">packages/labs-rng · взят из archon.game.proto-3/src/game/noise.ts</span>
     <span class="spacer"></span>
     <code>v0.1.0</code><span class="sep">·</span><code>P-0004</code><span class="sep">·</span><span class="hint">0 зависимостей</span>
+  </footer>
+</article>
+<article class="pkg pkg-spec" aria-labelledby="pkg-labs-template">
+  <header class="pkg-head">
+    <code class="pkg-name" id="pkg-labs-template">labs-template</code>
+    <span class="chip warn"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="заявлен, кода нет"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /> <path d="M12 9v4" /> <path d="M12 17h.01" /></svg>заявлен</span>
+    <span class="spacer"></span>
+    <span class="hint">просят: 3</span>
+  </header>
+  <dl class="pkg-fields">
+    <div class="pkg-field"><dt>проблема</dt><dd>Каждая лаборатория заново решает одну и ту же задачу: слева список сущностей,</dd></div>
+    <div class="pkg-field"><dt>что делает</dt><dd>Один каркас на всех: каталог 264 px, инспектор 324 px, рабочая область —</dd></div>
+    <div class="pkg-field"><dt>когда брать</dt><dd>если задача совпадает с приёмом «Каркас кабинета — каталог, инспектор, чек-лист»</dd></div>
+    <div class="pkg-field"><dt>когда не брать</dt><dd>Продукты без выбора сущности (одна сцена, один документ) берут только</dd></div>
+  </dl>
+  <footer class="pkg-foot">
+    <span class="hint">кода нет</span>
+    <span class="spacer"></span>
+    <code>P-0001</code><span class="sep">·</span><span class="hint">0 зависимостей</span>
+  </footer>
+</article>
+<article class="pkg pkg-spec" aria-labelledby="pkg-labs-export">
+  <header class="pkg-head">
+    <code class="pkg-name" id="pkg-labs-export">labs-export</code>
+    <span class="chip warn"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="заявлен, кода нет"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /> <path d="M12 9v4" /> <path d="M12 17h.01" /></svg>заявлен</span>
+    <span class="spacer"></span>
+    <span class="hint">просят: 1</span>
+  </header>
+  <dl class="pkg-fields">
+    <div class="pkg-field"><dt>проблема</dt><dd>Лаборатории читают и пишут внешние форматы (STEP, glTF, PBR-материалы,</dd></div>
+    <div class="pkg-field"><dt>что делает</dt><dd>Граница формата — это ровно один модуль-адаптер с четырьмя методами:</dd></div>
+    <div class="pkg-field"><dt>когда брать</dt><dd>если задача совпадает с приёмом «Адаптер границы — изоляция внешнего формата за одним модулем»</dd></div>
+    
+  </dl>
+  <footer class="pkg-foot">
+    <span class="hint">кода нет</span>
+    <span class="spacer"></span>
+    <code>P-0002</code><span class="sep">·</span><span class="hint">0 зависимостей</span>
+  </footer>
+</article>
+<article class="pkg pkg-need" aria-labelledby="pkg-labs-ui-tokens">
+  <header class="pkg-head">
+    <code class="pkg-name" id="pkg-labs-ui-tokens">labs-ui-tokens</code>
+    <span class="chip bad"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="нужен, владельца нет"><circle cx="12" cy="12" r="10" /> <line x1="12" x2="12" y1="8" y2="12" /> <line x1="12" x2="12.01" y1="16" y2="16" /></svg>нужен</span>
+    <span class="spacer"></span>
+    <span class="hint">просят: 4</span>
+  </header>
+  <dl class="pkg-fields">
+    <div class="pkg-field"><dt>просят</dt><dd><code>fx</code> <code>mat</code> <code>organ</code> <code>parts</code> — но владельца нет</dd></div>
+    <div class="pkg-field"><dt>что делать</dt><dd>сначала решить, что это и чей это пакет</dd></div>
+  </dl>
+  <footer class="pkg-foot">
+    <span class="hint">кода нет</span>
+    <span class="spacer"></span>
+    <span class="hint">0 зависимостей</span>
+  </footer>
+</article>
+<article class="pkg pkg-need" aria-labelledby="pkg-labs-visual">
+  <header class="pkg-head">
+    <code class="pkg-name" id="pkg-labs-visual">labs-visual</code>
+    <span class="chip bad"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="нужен, владельца нет"><circle cx="12" cy="12" r="10" /> <line x1="12" x2="12" y1="8" y2="12" /> <line x1="12" x2="12.01" y1="16" y2="16" /></svg>нужен</span>
+    <span class="spacer"></span>
+    <span class="hint">просят: 1</span>
+  </header>
+  <dl class="pkg-fields">
+    <div class="pkg-field"><dt>просят</dt><dd><code>mat</code> — но владельца нет</dd></div>
+    <div class="pkg-field"><dt>что делать</dt><dd>сначала решить, что это и чей это пакет</dd></div>
+  </dl>
+  <footer class="pkg-foot">
+    <span class="hint">кода нет</span>
+    <span class="spacer"></span>
+    <span class="hint">0 зависимостей</span>
   </footer>
 </article></div>
     </section>
