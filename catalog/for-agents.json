@@ -131,7 +131,7 @@
           "package": "labs-rng",
           "verified": true,
           "path": "packages/labs-rng",
-          "note": "пакет хаба packages/labs-rng · v0.1.0"
+          "note": "пакет хаба packages/labs-rng · v0.2.0"
         }
       ],
       "adopted_by": [
@@ -186,14 +186,14 @@
     {
       "name": "labs-rng",
       "state": "ready",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "path": "packages/labs-rng",
-      "origin": "archon.game.proto-3/src/game/noise.ts",
+      "origin": "archon.game.proto-3/src/game/noise.ts (Mulberry32/hash/noise); organ.lab.proto-2@a1fd9abc914e6551ac51ec09d94203bda1558ebf/src/core/random.ts (createRng API)",
       "pattern": "P-0004",
       "title": "Детерминированный генератор — сид на входе, воспроизводимость на выходе",
       "deps": [],
       "problem": "Процедурный мир без фиксированного сида не воспроизводится: каждый запуск даёт другой мир, поэтому его нельзя ни протестировать, ни показать в баг-репорте, ни сравнить две версии алгоритма.",
-      "does": "Детерминированный генератор: из одного целого сида получается одна и та же последовательность чисел, шум по координатам и fBm — на любой машине и в любой версии JS.",
+      "does": "Детерминированный генератор с общим API: один Mulberry32 stream, функции next/range/int/pick/weighted, шум по координатам и fBm — на любой машине и в любой версии JS.",
       "take_when": "Нужен воспроизводимый мир, рельеф, расстановка объектов или любой процедурный контент, который обязан совпадать между запусками.",
       "dont_take_when": "Нужна криптостойкость или статистическая равномерность — mulberry32 для этого не годится: он быстрый, а не стойкий.",
       "need": [

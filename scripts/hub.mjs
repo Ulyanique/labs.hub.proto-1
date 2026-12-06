@@ -715,18 +715,30 @@ export function buildForAgents(graph, { verified = null } = {}) {
   };
 }
 
-function writeCatalog(graph) {
-  fs.mkdirSync(DIRS.catalog, { recursive: true });
-  const json = JSON.stringify(graph, null, 2) + '\n';
-  fs.writeFileSync(path.join(DIRS.catalog, 'labs.json'), json);
-  const agentJson = JSON.stringify(buildForAgents(graph), null, 2) + '\n';
-  fs.writeFileSync(path.join(DIRS.catalog, 'for-agents.json'), agentJson);
-  fs.writeFileSync(path.join(DIRS.catalog, 'index.html'), renderCatalog(graph));
+function renderCatalogFiles(graph) {
   return {
-    'catalog/labs.json': json,
-    'catalog/for-agents.json': agentJson,
-    'catalog/index.html': fs.readFileSync(path.join(DIRS.catalog, 'index.html'), 'utf8'),
+    'catalog/labs.json': JSON.stringify(graph, null, 2) + '\n',
+    'catalog/for-agents.json': JSON.stringify(buildForAgents(graph), null, 2) + '\n',
+    'catalog/index.html': renderCatalog(graph),
   };
+}
+
+function writeCatalogFiles(files) {
+  for (const [rel, content] of Object.entries(files)) {
+    const destination = path.join(ROOT, rel);
+    fs.mkdirSync(path.dirname(destination), { recursive: true });
+    fs.writeFileSync(destination, content);
+  }
+}
+
+export function findCatalogDrift(files, root = ROOT) {
+  return Object.entries(files)
+    .filter(([rel, content]) => {
+      const destination = path.join(root, rel);
+      const current = fs.existsSync(destination) ? fs.readFileSync(destination, 'utf8') : '';
+      return current !== content;
+    })
+    .map(([rel]) => rel);
 }
 
 function cmdBuild({ check = false } = {}) {
@@ -737,22 +749,33 @@ function cmdBuild({ check = false } = {}) {
     process.exitCode = 1;
     return;
   }
-  const files = writeCatalog(graph);
+
+  // generatedAt меняется при сборке, поэтому проверка сохраняет текущее значение
+  // метаданных и сравнивает только содержимое, полученное из актуального реестра.
+  let outputGraph = graph;
   if (check) {
-    // проверяем, что закоммиченный каталог соответствует реестру
-    let drift = false;
-    for (const [rel, content] of Object.entries(files)) {
-      const p = path.join(ROOT, rel);
-      const committed = fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : '';
-      if (committed !== content) {
-        console.error(C.red(`✗ ${rel} устарел — запусти \`npm run build\` и закоммить`));
-        drift = true;
+    try {
+      const current = JSON.parse(fs.readFileSync(path.join(DIRS.catalog, 'labs.json'), 'utf8'));
+      if (typeof current.generatedAt === 'string') {
+        outputGraph = { ...graph, generatedAt: current.generatedAt };
       }
+    } catch {
+      // Отсутствующий или повреждённый файл ниже будет отмечен как drift.
     }
-    if (drift) process.exitCode = 1;
+  }
+  const files = renderCatalogFiles(outputGraph);
+
+  if (check) {
+    const drift = findCatalogDrift(files);
+    for (const rel of drift) {
+      console.error(C.red(`✗ ${rel} устарел — запусти \`npm run build\` и закоммить`));
+    }
+    if (drift.length) process.exitCode = 1;
     else console.log(C.green('✓ каталог соответствует реестру'));
     return;
   }
+
+  writeCatalogFiles(files);
   console.log(C.green(`✓ каталог собран: ${graph.labs.length} лабораторий, ${graph.patterns.length} паттернов, ${graph.edges.length} связей`));
   console.log(C.dim('  catalog/labs.json · catalog/index.html'));
 }

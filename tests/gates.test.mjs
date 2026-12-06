@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as hub from '../scripts/hub.mjs';
-import { validate, splitFrontMatter, loadLabs, loadPatterns } from '../scripts/hub.mjs';
+import { validate, splitFrontMatter, loadLabs, loadPatterns, findCatalogDrift } from '../scripts/hub.mjs';
 import { styleOf } from '../scripts/orchestrator.mjs';
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
@@ -64,6 +65,25 @@ test('каталог закоммичен и соответствует реес
   const catalog = JSON.parse(fs.readFileSync(catalogPath, 'utf8'));
   const { graph } = validate();
   assert.equal(catalog.labs.length, graph.labs.length, 'каталог устарел по числу лабораторий');
+});
+
+test('build --check detects stale generated files without writing to them', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'labs-catalog-check-'));
+  const relative = 'catalog/index.html';
+  const destination = path.join(root, relative);
+  fs.mkdirSync(path.dirname(destination), { recursive: true });
+
+  try {
+    fs.writeFileSync(destination, 'stale artifact');
+    const expected = { [relative]: 'fresh artifact' };
+    assert.deepEqual(findCatalogDrift(expected, root), [relative]);
+    assert.equal(fs.readFileSync(destination, 'utf8'), 'stale artifact', 'check должен быть read-only');
+
+    fs.writeFileSync(destination, 'fresh artifact');
+    assert.deepEqual(findCatalogDrift(expected, root), []);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test('каждый контракт — валидная JSON Schema', () => {
@@ -636,14 +656,17 @@ test('reuse: каталог показывает переиспользован�
   assert.match(html, /0\/\d+/, 'нет честного нуля');
 });
 
-test('libraries: ответ зафиксирован и опирается на критерий LABS', () => {
+test('libraries: политика H-18 задаёт развитие по доказательствам, не по интуиции', () => {
   const doc = fs.readFileSync(path.join(ROOT, 'docs', 'libraries.md'), 'utf8');
-  // Ответ обязан ссылаться на собственный критерий стандарта, а не на вкус.
-  assert.match(doc, /≥2 проектами|≥2 проекта/, 'нет критерия двух потребителей');
-  assert.match(doc, /LABS-015/, 'нет ссылки на запись IDEAS');
-  assert.match(doc, /открытое решение/, 'не назван разрыв версионирования копий');
-  // Ответ не должен быть ни «да, всё», ни «нет, ничего».
-  assert.match(doc, /но не «для всего»|не «для всего»/, 'нет границы применимости');
+  const lifecycle = fs.readFileSync(path.join(ROOT, 'docs', 'package-evolution.md'), 'utf8');
+  const decisions = fs.readFileSync(path.join(ROOT, 'docs', 'decisions.md'), 'utf8');
+  assert.match(doc, /H-18/, 'нет связи с решением владельца');
+  assert.match(doc, /не опубликованы в npm/, 'каталог врёт о доступности пакетов');
+  assert.match(lifecycle, /Два потребителя — сильное доказательство пользы, но \*\*не обязательное ожидание\*\*/,
+    'старый порог двух потребителей ошибочно блокирует уже найденное дублирование');
+  assert.match(lifecycle, /контракт/i, 'отбор пакета не привязан к контракту');
+  assert.match(lifecycle, /SemVer/, 'улучшения пакетов не защищены версионированием');
+  assert.match(decisions, /## H-18\./, 'нет записи решения в журнале');
 });
 
 test('libraries: пакет без версии помечается', () => {
@@ -1144,4 +1167,17 @@ test('аудит стиля считает визуальные сигналы, 
   assert.deepEqual(outOfScale.font_off_scale, ['9px']);
   assert.equal(outOfScale.nonzero_radius_rules, 1);
   assert.equal(outOfScale.shadow_rules, 1);
+});
+
+test('catalog: labs-rng v0.2.0 exposes the improved API with provenance', () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'packages', 'labs-rng', 'package.json'), 'utf8'));
+  const catalog = JSON.parse(fs.readFileSync(path.join(ROOT, 'catalog', 'for-agents.json'), 'utf8'));
+  const offer = catalog.packages.find((pkg) => pkg.name === 'labs-rng');
+  assert.ok(offer, 'labs-rng отсутствует в каталоге предложений');
+  assert.equal(offer.state, 'ready');
+  assert.equal(offer.provider, 'hub');
+  assert.equal(offer.path, 'packages/labs-rng');
+  assert.equal(offer.version, manifest.version, 'версия каталога отстала от package.json');
+  assert.equal(offer.origin, manifest.labs.origin, 'происхождение пакета не дошло до каталога');
+  assert.equal(offer.described, true);
 });
