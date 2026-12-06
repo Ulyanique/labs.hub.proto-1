@@ -595,10 +595,21 @@ export function localPackages(root) {
         dir: `packages/${name}`,
         deps: Object.keys(pkg.dependencies || {}),
         origin: pkg.labs?.origin || null,
-        pattern: pkg.labs?.pattern || null
+        pattern: pkg.labs?.pattern || null,
+        // Пакет — предложение, а не только код. Поля описывают, зачем он
+        // и когда его НЕ надо брать: без этого «бери» — не совет, а реклама.
+        offer: {
+          problem: pkg.labs?.problem || null,
+          does: pkg.labs?.does || null,
+          take_when: pkg.labs?.take_when || null,
+          dont_take_when: pkg.labs?.dont_take_when || null
+        }
       });
     } catch {
-      out.push({ name, version: null, dir: `packages/${name}`, deps: [], origin: null, pattern: null });
+      out.push({
+        name, version: null, dir: `packages/${name}`, deps: [], origin: null, pattern: null,
+        offer: { problem: null, does: null, take_when: null, dont_take_when: null }
+      });
     }
   }
   return out;

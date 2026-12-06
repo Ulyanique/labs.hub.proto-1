@@ -23,9 +23,10 @@
   <span class="sub">каталог экосистемы</span>
   <nav class="toc" aria-label="Разделы">
     <a href="#labs"><span class="toc-n">01</span>лаборатории</a>
-    <a href="#patterns"><span class="toc-n">02</span>паттерны</a>
-    <a href="#map"><span class="toc-n">03</span>карта</a>
-    <a href="#orchestrator"><span class="toc-n">04</span>план</a>
+    <a href="#packages"><span class="toc-n">02</span>пакеты</a>
+    <a href="#patterns"><span class="toc-n">03</span>паттерны</a>
+    <a href="#map"><span class="toc-n">04</span>карта</a>
+    <a href="#orchestrator"><span class="toc-n">05</span>план</a>
   </nav>
   <span class="spacer"></span>
   <!-- На узких экранах панели не прячутся, а открываются как drawer (UI-10). -->
@@ -125,6 +126,28 @@
 </tr></tbody>
         </table>
       </div>
+    </section>
+
+    <section class="section" id="packages">
+      <div class="section-head"><span class="label"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z" /> <path d="M12 22V12" /> <polyline points="3.29 7 12 12 20.71 7" /> <path d="m7.5 4.27 9 5.15" /></svg>пакеты — предложения</span><span class="spacer"></span><span class="count">1 · описано 1</span></div>
+      <div class="body pkg-list"><article class="pkg" aria-labelledby="pkg-labs-rng">
+  <header class="pkg-head">
+    <code class="pkg-name" id="pkg-labs-rng">labs-rng</code>
+    <span class="spacer"></span>
+    <span class="chip ok"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="описан"><path d="M20 6 9 17l-5-5" /></svg>описан</span>
+  </header>
+  <dl class="pkg-fields">
+    <div class="pkg-field"><dt>проблема</dt><dd>Процедурный мир без фиксированного сида не воспроизводится: каждый запуск даёт другой мир, поэтому его нельзя ни протестировать, ни показать в баг-репорте, ни сравнить две версии алгоритма.</dd></div>
+    <div class="pkg-field"><dt>что делает</dt><dd>Детерминированный генератор: из одного целого сида получается одна и та же последовательность чисел, шум по координатам и fBm — на любой машине и в любой версии JS.</dd></div>
+    <div class="pkg-field"><dt>когда брать</dt><dd>Нужен воспроизводимый мир, рельеф, расстановка объектов или любой процедурный контент, который обязан совпадать между запусками.</dd></div>
+    <div class="pkg-field"><dt>когда не брать</dt><dd>Нужна криптостойкость или статистическая равномерность — mulberry32 для этого не годится: он быстрый, а не стойкий.</dd></div>
+  </dl>
+  <footer class="pkg-foot">
+    <span class="hint">packages/labs-rng · взят из archon.game.proto-3/src/game/noise.ts</span>
+    <span class="spacer"></span>
+    <code>v0.1.0</code><span class="sep">·</span><code>P-0004</code><span class="sep">·</span><span class="hint">0 зависимостей</span>
+  </footer>
+</article></div>
     </section>
 
     <section class="section" id="patterns">

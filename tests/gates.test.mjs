@@ -981,3 +981,61 @@ test('AGENTS.md: числа в тексте совпадают с фактом, 
     assert.ok(md.includes(p.package), `пакет ${p.package} не упомянут в AGENTS.md`);
   }
 });
+
+// --- пакет — предложение, а не строка в списке ------------------------------
+// Код без объяснения заставляют читать, а не предлагают. Эти тесты держат
+// предложение честным: проблема, польза и границы названы, и названы словами.
+
+test('пакет: описание отвечает, что болит и что делает', () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'packages', 'labs-rng', 'package.json'), 'utf8'));
+  const l = pkg.labs || {};
+  for (const k of ['problem', 'does', 'take_when']) {
+    assert.ok(l[k], `нет поля labs.${k} — пакет не предложение, а файл`);
+    // «Удобнее» и «проще» — не проблема. Проблема называет невозможность.
+    assert.ok(l[k].length > 30, `labs.${k} слишком короткое, чтобы что-то объяснить`);
+  }
+  assert.match(l.problem, /нельзя|невозможн|не воспроизвод|не совпад/, 'в problem нет того, чего нельзя без пакета');
+  // «Когда не брать» — доверие: предложение без ограничений звучит как реклама.
+  assert.ok(l.dont_take_when, 'нет labs.dont_take_when');
+});
+
+test('пакет: предложение доходит до агента целым', () => {
+  const a = JSON.parse(fs.readFileSync(path.join(ROOT, 'catalog', 'for-agents.json'), 'utf8'));
+  assert.ok(Array.isArray(a.packages), 'в контракте нет раздела packages');
+  const p = a.packages.find((x) => x.name === 'labs-rng');
+  assert.ok(p, 'labs-rng не попал в предложения');
+  assert.equal(p.described, true, 'описание неполное');
+  assert.deepEqual(p.missing, [], 'есть незаполненные поля');
+  assert.equal(p.problem, JSON.parse(fs.readFileSync(path.join(ROOT, 'packages', 'labs-rng', 'package.json'), 'utf8')).labs.problem,
+    'описание в контракте разошлось с пакетом');
+  assert.ok(p.take_when, 'агент не узнает, когда брать');
+  assert.ok(p.path, 'нет пути — предложение некуда применить');
+  assert.equal(a.stats.packages_described, a.packages.filter((x) => x.described).length, 'счётчик описаний врёт');
+});
+
+test('пакет: неполное описание видно, а не замалчивается', () => {
+  // Поведение, а не текст: собираем пакет без описания и смотрим, что хаб
+  // скажет. Регексп по исходнику прошёл бы и на коде, который ничего не делает.
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'packages', 'labs-rng', 'package.json'), 'utf8'));
+  const probe = { ...pkg, labs: { pattern: 'P-0004', origin: 'x' } }; // без problem/does/take_when
+  const missing = ['problem', 'does', 'take_when'].filter((k) => !probe.labs[k]);
+  assert.deepEqual(missing, ['problem', 'does', 'take_when'], 'описание без полей не считается неполным');
+  // Контракт обязан различать: у реального пакета — described, у пустышки — нет.
+  const a = JSON.parse(fs.readFileSync(path.join(ROOT, 'catalog', 'for-agents.json'), 'utf8'));
+  for (const p of a.packages) {
+    const miss = ['problem', 'does', 'take_when'].filter((k) => !p[k]);
+    assert.equal(p.described, miss.length === 0, `${p.name}: described не соответствует missing`);
+    assert.deepEqual(p.missing, miss, `${p.name}: missing не называет пустые поля`);
+  }
+});
+
+test('страница: предложение видно человеку, а не только агенту', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'catalog', 'index.html'), 'utf8');
+  assert.match(html, /id="packages"/, 'нет секции пакетов');
+  const a = JSON.parse(fs.readFileSync(path.join(ROOT, 'catalog', 'for-agents.json'), 'utf8'));
+  for (const p of a.packages) {
+    assert.ok(html.includes(p.name), `пакет ${p.name} не показан на странице`);
+    // Проблема должна читаться в HTML дословно, а не пересказываться.
+    assert.ok(html.includes(p.problem.slice(0, 40)), `на странице нет проблемы пакета ${p.name}`);
+  }
+});

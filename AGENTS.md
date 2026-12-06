@@ -27,6 +27,7 @@ http://localhost:4173/for-agents.json
 
 | раздел | что внутри |
 | --- | --- |
+| `packages` | **пакеты как предложения**: `problem`, `does`, `take_when`, `dont_take_when` |
 | `take` | паттерны: `tags`, `take_from[].repo`, `adopted_by`, `proof` |
 | `offers` | что даёт каждая лаборатория: `patterns`, `packages`, `borrows`, `manifest` |
 | `stats` | сколько всего и сколько проверено |
@@ -34,6 +35,11 @@ http://localhost:4173/for-agents.json
 | `glossary` | что значат `provides`, `uses`, `adopted_by` |
 
 ## Как этим пользоваться
+
+0. **Начни с `packages`.** У каждого пакета есть `problem` — что болит без него,
+   `does` — что он делает, `take_when` — признак в твоей задаче, `dont_take_when` —
+   когда он не подходит. Если проблема не совпадает с твоей, не бери.
+   `described: false` значит, что описание неполное: такой пакет не предлагается.
 
 1. **Найди паттерн** по `tags` или `title` в `take`.
 2. **Проверь `verified`.** `true` — хаб нашёл пакет в репозитории по API.

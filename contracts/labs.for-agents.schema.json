@@ -11,6 +11,7 @@
     "stats",
     "caveat",
     "take",
+    "packages",
     "offers"
   ],
   "additionalProperties": false,
@@ -41,7 +42,8 @@
         "patterns_with_code",
         "packages_claimed",
         "packages_verified",
-        "manifests_with_template_name"
+        "manifests_with_template_name",
+        "packages_described"
       ],
       "additionalProperties": false,
       "properties": {
@@ -72,6 +74,11 @@
         "manifests_with_template_name": {
           "type": "integer",
           "minimum": 0
+        },
+        "packages_described": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Сколько пакетов описано полностью: problem, does, take_when. Описание — часть предложения, а не примечание."
         }
       }
     },
@@ -176,6 +183,106 @@
           }
         }
       }
+    },
+    "packages": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "version",
+          "path",
+          "pattern",
+          "deps",
+          "problem",
+          "does",
+          "take_when",
+          "dont_take_when",
+          "described",
+          "missing"
+        ],
+        "additionalProperties": false,
+        "description": "Пакет как предложение: какую проблему решает, что делает и когда его брать. described=false означает неполное описание — такой пакет предлагать опасно.",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "path": {
+            "type": "string",
+            "description": "Где лежит код в хабе. Путь — не обещание, а адрес."
+          },
+          "origin": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Откуда код взят. Вторая реализация — расхождение, а не пакет."
+          },
+          "pattern": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "deps": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Зависимостей должно быть ноль: пакет не должен тянуть за собой чужой код."
+          },
+          "problem": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Что болит без этого пакета. Конкретно, а не «удобнее»."
+          },
+          "does": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Что пакет делает. Проверяемо по коду."
+          },
+          "take_when": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Когда брать: признак в задаче, а не в пакете."
+          },
+          "dont_take_when": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Когда НЕ брать. Честное ограничение повышает доверие ко всему остальному."
+          },
+          "described": {
+            "type": "boolean"
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "description": "Пакеты хаба — то, что можно подключить прямо сейчас, с описанием проблемы и условий."
     },
     "offers": {
       "type": "array",

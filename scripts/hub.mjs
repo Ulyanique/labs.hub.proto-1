@@ -573,6 +573,32 @@ function buildForAgents(graph, { verified = null } = {}) {
   const allPkgs = check.flatMap((c) => c.packages);
   const verifiedPkgs = allPkgs.filter((p) => p.verified).length;
 
+  // Пакет — это предложение, а не строка в списке. Агент должен понять,
+  // зачем он ему, ещё до того как откроет код. Поэтому описание едет вместе
+  // с путём, и «неполное описание» — видимый факт, а не догадка читателя.
+  const packages = hubPkgs.map((h) => {
+    const p = patterns.find((x) => x.id === h.pattern);
+    const missing = ['problem', 'does', 'take_when'].filter((k) => !h.offer?.[k]);
+    return {
+      name: h.name,
+      version: h.version,
+      path: h.dir,
+      // Откуда взято: вторая реализация — не пакет, а расхождение.
+      origin: h.origin,
+      pattern: h.pattern,
+      title: p?.title || null,
+      deps: h.deps,
+      // Ответы на вопросы того, кому предлагают взять чужое.
+      problem: h.offer?.problem || null,
+      does: h.offer?.does || null,
+      take_when: h.offer?.take_when || null,
+      dont_take_when: h.offer?.dont_take_when || null,
+      // Описание проверяется: пустые поля видны, а не замалчиваются.
+      described: missing.length === 0,
+      missing
+    };
+  });
+
   return {
     format: 'labs.for-agents/1',
     purposes: [
@@ -581,7 +607,8 @@ function buildForAgents(graph, { verified = null } = {}) {
       'увидеть, какие соглашения приняты и где они нарушены'
     ],
     how_to_use: [
-      'шаг 1: найди паттерн по tags или title в разделе take',
+      'шаг 1: посмотри packages — там у каждого пакета problem (что болит), does (что он делает) и take_when (когда брать)',
+      'шаг 1б: найди паттерн по tags или title в разделе take',
       'шаг 2: возьми take_from[].repo и проверь, что ref существует в репозитории',
       'шаг 3: если verified=false — считай это заявкой, а не фактом',
       'шаг 4: чтобы предложить своё решение, добавь provides в registry/labs/<id>.yaml'
@@ -595,7 +622,9 @@ function buildForAgents(graph, { verified = null } = {}) {
       packages_verified: verifiedPkgs,
       manifests_with_template_name: offers.filter(
         (o) => o.manifest?.name && !/^labs[-.]/.test(o.manifest.name)
-      ).length
+      ).length,
+      // Сколько предложений описано так, что их можно брать осознанно.
+      packages_described: packages.filter((p) => p.described).length
     },
     // Честная оговорка: агент должен знать, что именно проверено.
     caveat:
@@ -605,6 +634,9 @@ function buildForAgents(graph, { verified = null } = {}) {
           ? `все ${allPkgs.length} пакетов найдены в репозиториях`
           : `пакетов ${allPkgs.length}, найдено в репозиториях ${verifiedPkgs}: остальное — заявки, проверяй перед использованием`,
     take,
+    // Пакеты: что это, какую проблему решает и когда его брать.
+    // Пусто только если пакетов нет — тогда и предлагать нечего.
+    packages,
     offers,
     glossary: {
       pattern: 'приём с описанием и владельцем; можно скопировать или подключить пакетом',
@@ -920,6 +952,46 @@ export function renderCatalog(graph, options = {}) {
     )
     .join('\n');
 
+  // --- пакеты как предложения ---
+  // Не список имён, а ответ: что болит, что пакет делает и когда его брать.
+  // Пустое описание видно сразу — иначе «бери» превращается в рекламу.
+  const offers = localPackages(ROOT);
+  const pkgSvg = offers
+    .map((o) => {
+      const miss = ['problem', 'does', 'take_when'].filter((k) => !o.offer?.[k]);
+      const meta = [
+        o.version ? `<code>v${esc(o.version)}</code>` : '',
+        o.pattern ? `<code>${esc(o.pattern)}</code>` : '',
+        o.deps.length ? `<span class="warn-text">зависимостей: ${o.deps.length}</span>` : '<span class="hint">0 зависимостей</span>'
+      ].filter(Boolean).join('<span class="sep">·</span>');
+      return `<article class="pkg" aria-labelledby="pkg-${esc(o.name)}">
+  <header class="pkg-head">
+    <code class="pkg-name" id="pkg-${esc(o.name)}">${esc(o.name)}</code>
+    <span class="spacer"></span>
+    ${miss.length ? `<span class="chip warn">${iconStatus('warn', 'описание неполное')}описание неполное</span>` : `<span class="chip ok">${iconStatus('ok', 'описан')}описан</span>`}
+  </header>
+  <dl class="pkg-fields">
+    <div class="pkg-field"><dt>проблема</dt><dd>${o.offer?.problem ? esc(o.offer.problem) : '<span class="bad-text">не описана — непонятно, зачем он</span>'}</dd></div>
+    <div class="pkg-field"><dt>что делает</dt><dd>${o.offer?.does ? esc(o.offer.does) : '<span class="bad-text">не описано</span>'}</dd></div>
+    <div class="pkg-field"><dt>когда брать</dt><dd>${o.offer?.take_when ? esc(o.offer.take_when) : '<span class="bad-text">не описано</span>'}</dd></div>
+    ${o.offer?.dont_take_when ? `<div class="pkg-field"><dt>когда не брать</dt><dd>${esc(o.offer.dont_take_when)}</dd></div>` : ''}
+  </dl>
+  <footer class="pkg-foot">
+    <span class="hint">${esc(o.dir)}${o.origin ? ` · взят из ${esc(o.origin)}` : ''}</span>
+    <span class="spacer"></span>
+    ${meta}
+  </footer>
+</article>`;
+    })
+    .join('\n');
+
+  const pkgSection = offers.length
+    ? `<section class="section" id="packages">
+      <div class="section-head"><span class="label">${icon('package')}пакеты — предложения</span><span class="spacer"></span><span class="count">${offers.length} · описано ${offers.filter((o) => !['problem','does','take_when'].some((k) => !o.offer?.[k])).length}</span></div>
+      <div class="body pkg-list">${pkgSvg}</div>
+    </section>`
+    : '';
+
   const patRows = patList
     .map((p) => {
       const n = adopters(p.id).length;
@@ -1185,9 +1257,10 @@ ${selected.active === false && selected.activeReason ? `<div class="field"><span
   <span class="sub">каталог экосистемы</span>
   <nav class="toc" aria-label="Разделы">
     <a href="#labs"><span class="toc-n">01</span>лаборатории</a>
-    <a href="#patterns"><span class="toc-n">02</span>паттерны</a>
-    <a href="#map"><span class="toc-n">03</span>карта</a>
-    <a href="#orchestrator"><span class="toc-n">04</span>план</a>
+    <a href="#packages"><span class="toc-n">02</span>пакеты</a>
+    <a href="#patterns"><span class="toc-n">03</span>паттерны</a>
+    <a href="#map"><span class="toc-n">04</span>карта</a>
+    <a href="#orchestrator"><span class="toc-n">05</span>план</a>
   </nav>
   <span class="spacer"></span>
   <!-- На узких экранах панели не прячутся, а открываются как drawer (UI-10). -->
@@ -1214,6 +1287,8 @@ ${selected.active === false && selected.activeReason ? `<div class="field"><span
         </table>
       </div>
     </section>
+
+    ${pkgSection}
 
     <section class="section" id="patterns">
       <div class="section-head"><span class="label">паттерны</span><span class="spacer"></span><span class="count">${patList.length}</span></div>
