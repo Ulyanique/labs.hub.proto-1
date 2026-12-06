@@ -19,6 +19,7 @@ import {
   classifyUnregistered,
   summarizeIdeas,
   verifyProvides,
+  auditStyles,
   localPackages,
 } from './orchestrator.mjs';
 import { buildSyncPlan, normalizeSnapshot, validateSnapshot, exitCodeFor } from './sync-plan.mjs';
@@ -2335,6 +2336,54 @@ function cmdHealth() {
   if (h.actions.P0) process.exitCode = 1;
 }
 
+function cmdUi() {
+  const { errors, graph } = validate();
+  if (errors.length) {
+    console.error(C.red('Реестр невалиден — аудит стиля остановлен.'));
+    for (const e of errors) console.error(`  ${TAG.error} ${e}`);
+    process.exitCode = 1;
+    return;
+  }
+
+  console.log(`\n${C.bold('LABS · стиль интерфейса')}\n`);
+  console.log(`  ${C.dim('Статическая инвентаризация src/index.css ветки по умолчанию; компоновка не измеряется.')}`);
+
+  let mirrorOk = true;
+  for (const file of ['tokens.css', 'tailwind.css']) {
+    const source = path.join(DIRS.standards, 'tokens', file);
+    const mirror = path.join(ROOT, 'packages', 'labs-ui-tokens', file);
+    const equal = fs.existsSync(source) && fs.existsSync(mirror)
+      && fs.readFileSync(source).equals(fs.readFileSync(mirror));
+    mirrorOk = mirrorOk && equal;
+    console.log(`  токены ${file.padEnd(12)} ${equal ? C.green('совпадают со стандартом') : C.red('РАСХОЖДЕНИЕ')}`);
+  }
+
+  const active = graph.labs.filter((lab) => lab.active !== false);
+  for (const result of auditStyles(active)) {
+    if (!result.ok) {
+      console.log(`  ${result.lab.padEnd(10)} ${C.yellow('нет данных')} · ${result.error}`);
+      continue;
+    }
+    const themes = result.theme_data_attribute || result.theme_system_preference
+      ? `${result.theme_data_attribute ? 'data-theme' : ''}${result.theme_data_attribute && result.theme_system_preference ? '+' : ''}${result.theme_system_preference ? 'prefers-color-scheme' : ''}`
+      : 'не найдено';
+    const offFonts = result.font_off_scale.length ? result.font_off_scale.join(', ') : 'нет';
+    console.log(
+      `  ${result.lab.padEnd(10)} ` +
+      `токены ${String(result.token_refs).padStart(2)}${result.token_import ? ' + import' : ''} · ` +
+      `цветовые литералы ${String(result.color_literals).padStart(2)} · ` +
+      `темы ${themes} · ` +
+      `радиусы ${result.nonzero_radius_rules} · ` +
+      `кегли вне шкалы ${offFonts} · ` +
+      `тени ${result.shadow_rules}`
+    );
+  }
+
+  console.log(`\n  ${C.dim('Счётчики — подсказка по одной CSS-точке входа, не доказательство соответствия.')}`);
+  console.log(`  ${C.dim('TSX, inline/runtime-стили, canvas и реальный вид страницы не проверяются.')}`);
+  if (!mirrorOk) process.exitCode = 1;
+}
+
 // ---------------- entry ----------------
 const [cmd, ...rest] = process.argv.slice(2);
 switch (cmd) {
@@ -2355,6 +2404,9 @@ switch (cmd) {
     break;
   case 'contrast':
     cmdContrast();
+    break;
+  case 'ui':
+    cmdUi();
     break;
   case 'audit':
     cmdAudit();
@@ -2382,7 +2434,7 @@ switch (cmd) {
     break;
   default:
     console.log(
-      'Команды: validate | doctor | build [--check] | contrast | audit | plan [--write] | health | lean | agents [--check] | org | sync --remote <snapshot> | run [--apply] | new lab <id> | new pattern <P-0000> <title> | serve'
+      'Команды: validate | doctor | build [--check] | contrast | ui | audit | plan [--write] | health | lean | agents [--check] | org | sync --remote <snapshot> | run [--apply] | new lab <id> | new pattern <P-0000> <title> | serve'
     );
     process.exitCode = cmd ? 1 : 0;
 }

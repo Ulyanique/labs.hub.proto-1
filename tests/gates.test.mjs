@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as hub from '../scripts/hub.mjs';
 import { validate, splitFrontMatter, loadLabs, loadPatterns } from '../scripts/hub.mjs';
+import { styleOf } from '../scripts/orchestrator.mjs';
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 
@@ -1052,6 +1053,9 @@ test('страница: предложение видно человеку, а �
 
 test('пакеты: три состояния различимы и не смешиваются', () => {
   const a = JSON.parse(fs.readFileSync(path.join(ROOT, 'catalog', 'for-agents.json'), 'utf8'));
+  const tokenPack = a.packages.find((p) => p.name === 'labs-ui-tokens');
+  assert.equal(tokenPack?.state, 'ready', 'пакет стиля не найден как готовое предложение');
+  assert.equal(tokenPack?.provider, 'hub', 'владелец пакета должен быть указан как хаб');
   const states = new Set(a.packages.map((p) => p.state));
   for (const s of states) assert.ok(['ready', 'spec', 'need'].includes(s), `неизвестное состояние: ${s}`);
   // ready обязан иметь код и путь: иначе «готово» — слово без адреса.
@@ -1086,4 +1090,58 @@ test('страница: нехватка видна человеку, а не т
   for (const p of a.packages.filter((x) => x.state === 'need')) {
     assert.ok(html.includes(`pkg-${p.name}`), `нехватка ${p.name} не показана`);
   }
+});
+
+// --- H-17: унифицируется стиль, а не каркас -------------------------------
+
+test('H-17: P-0001 — один вариант раскладки, P-0006 — стиль', () => {
+  const patterns = loadPatterns();
+  const layout = patterns.find((p) => p.data.id === 'P-0001');
+  const style = patterns.find((p) => p.data.id === 'P-0006');
+  assert.ok(layout, 'нет P-0001');
+  assert.ok(style, 'нет P-0006');
+  assert.equal(layout.data.status, 'adopted', 'сохраняем существующих adopter-ов раскладки');
+  assert.equal(style.data.status, 'proposed', 'не приписываем лабораториям внедрение стиля');
+  assert.equal(style.data.package, 'labs-ui-tokens');
+  assert.match(layout.body, /один из вариантов компоновки/i);
+  assert.match(layout.body, /Левая\s+панель необязательна/i);
+  assert.doesNotMatch(layout.body, /Три зоны фиксированы|не переопределять зоны/i);
+  assert.match(style.body, /Унифицируется \*\*стиль, не компоновка\*\*/);
+  assert.match(style.body, /число областей и колонок, их порядок/i);
+});
+
+test('H-17: пакет токенов — точная копия, не вторая реализация стандарта', () => {
+  const pkgDir = path.join(ROOT, 'packages', 'labs-ui-tokens');
+  const manifest = JSON.parse(fs.readFileSync(path.join(pkgDir, 'package.json'), 'utf8'));
+  assert.equal(manifest.name, 'labs-ui-tokens');
+  assert.equal(manifest.labs.pattern, 'P-0006');
+  for (const file of ['tokens.css', 'tailwind.css']) {
+    const source = fs.readFileSync(path.join(ROOT, 'standards', 'tokens', file));
+    const copy = fs.readFileSync(path.join(pkgDir, file));
+    assert.deepEqual(copy, source, `${file}: пакет разошёлся с копией стандарта`);
+  }
+});
+
+test('аудит стиля считает визуальные сигналы, но не навязывает компоновку', () => {
+  const metrics = styleOf(`
+    @import "labs-ui-tokens/tokens.css";
+    :root[data-theme="light"] { color: var(--lab-color-ink); }
+    @media (prefers-color-scheme: dark) { body { color: var(--lab-color-ink); } }
+    button { font-size: 12px; border-radius: var(--lab-radius-control); box-shadow: none; }
+    .panel { width: 232px; display: grid; grid-template-columns: 1fr 304px; }
+  `);
+  assert.equal(metrics.token_refs, 2, 'считаются уникальные роли токенов, а не повторы');
+  assert.deepEqual(metrics.token_names.sort(), ['--lab-color-ink', '--lab-radius-control']);
+  assert.equal(metrics.token_import, true);
+  assert.equal(metrics.theme_data_attribute, true);
+  assert.equal(metrics.theme_system_preference, true);
+  assert.equal(metrics.nonzero_radius_rules, 0);
+  assert.deepEqual(metrics.font_off_scale, []);
+  assert.equal(metrics.shadow_rules, 0);
+  assert.equal('layout' in metrics, false, 'раскладка не является метрикой стиля');
+
+  const outOfScale = styleOf('.control { font-size: 9px; border-radius: 4px; box-shadow: 0 1px #000; }');
+  assert.deepEqual(outOfScale.font_off_scale, ['9px']);
+  assert.equal(outOfScale.nonzero_radius_rules, 1);
+  assert.equal(outOfScale.shadow_rules, 1);
 });

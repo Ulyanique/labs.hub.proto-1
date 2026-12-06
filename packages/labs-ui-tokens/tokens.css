@@ -1,0 +1,112 @@
+/* Сгенерировано standards/tools/build.mjs из tokens.json (LABS 0.5.1). Не править вручную. */
+
+/* Тёмная тема — по умолчанию; светлая — по системной настройке или data-theme="light" на <html>. */
+:root {
+  color-scheme: dark;
+  --lab-color-bg: #0c0d0e;
+  --lab-color-panel: #111214;
+  --lab-color-raise: #17191b;
+  --lab-color-line: #232629;
+  --lab-color-line-strong: #2e3236;
+  --lab-color-control: #62686e;
+  --lab-color-ink: #d8dbde;
+  --lab-color-ink-strong: #f3f4f5;
+  --lab-color-ink-muted: #a3a9af;
+  --lab-color-ink-faint: #80868c;
+  --lab-color-accent: #ff6a1a;
+  --lab-color-focus: #ff6a1a;
+  --lab-color-accent-ink: #0c0d0e;
+  --lab-color-warn: #e0a43a;
+  --lab-color-danger: #f87171;
+  --lab-color-ok: #4ade80;
+  --lab-color-scrim: #000000a3;
+  --lab-color-selection: #ff6a1a55;
+  --lab-color-viewport-center: #44474c;
+  --lab-color-viewport-mid: #2c2e32;
+  --lab-color-viewport-edge: #17181a;
+  --lab-font-sans: "Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Roboto", "Helvetica Neue", "Arial", sans-serif;
+  --lab-font-mono: "JetBrains Mono", ui-monospace, "SF Mono", "Cascadia Mono", "Menlo", "Consolas", monospace;
+  --lab-text-label: 10px;
+  --lab-text-small: 11px;
+  --lab-text-body: 12px;
+  --lab-text-value: 13px;
+  --lab-text-touch-input: 16px;
+  --lab-tracking-label: 0.1em;
+  --lab-tracking-brand: 0.28em;
+  --lab-radius-control: 0px;
+  --lab-size-header: 40px;
+  --lab-size-control: 24px;
+  --lab-size-field: 28px;
+  --lab-size-touch: 44px;
+  --lab-size-panel-start: 252px;
+  --lab-size-panel-start-lg: 232px;
+  --lab-size-panel-end: 330px;
+  --lab-size-panel-end-lg: 304px;
+  --lab-size-drawer-max: 360px;
+  --lab-size-viewport-min: 440px;
+  --lab-breakpoint-md: 768px;
+  --lab-breakpoint-lg: 1024px;
+  --lab-breakpoint-xl: 1280px;
+  --lab-breakpoint-2xl: 1536px;
+  --lab-duration-fast: 120ms;
+  --lab-duration-base: 200ms;
+  --lab-duration-drawer: 240ms;
+  --lab-easing-standard: cubic-bezier(0.2, 0, 0, 1);
+  --lab-z-overlay: 10;
+  --lab-z-header: 20;
+  --lab-z-drawer: 40;
+  --lab-z-modal: 50;
+  --lab-z-toast: 60;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --lab-color-bg: #f6f6f7;
+  --lab-color-panel: #ffffff;
+  --lab-color-raise: #eceef1;
+  --lab-color-line: #e0e2e6;
+  --lab-color-line-strong: #c4c6cc;
+  --lab-color-control: #80858d;
+  --lab-color-ink: #16181d;
+  --lab-color-ink-strong: #0b0c0e;
+  --lab-color-ink-muted: #52575e;
+  --lab-color-ink-faint: #62676f;
+  --lab-color-accent: #b4390a;
+  --lab-color-focus: #b4390a;
+  --lab-color-accent-ink: #ffffff;
+  --lab-color-warn: #9a5306;
+  --lab-color-danger: #b91c1c;
+  --lab-color-ok: #147a3a;
+  --lab-color-scrim: #0b0c0e59;
+  --lab-color-selection: #b4390a33;
+  --lab-color-viewport-center: #ffffff;
+  --lab-color-viewport-mid: #eceef1;
+  --lab-color-viewport-edge: #d3d6db;
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) {
+    color-scheme: light;
+    --lab-color-bg: #f6f6f7;
+    --lab-color-panel: #ffffff;
+    --lab-color-raise: #eceef1;
+    --lab-color-line: #e0e2e6;
+    --lab-color-line-strong: #c4c6cc;
+    --lab-color-control: #80858d;
+    --lab-color-ink: #16181d;
+    --lab-color-ink-strong: #0b0c0e;
+    --lab-color-ink-muted: #52575e;
+    --lab-color-ink-faint: #62676f;
+    --lab-color-accent: #b4390a;
+    --lab-color-focus: #b4390a;
+    --lab-color-accent-ink: #ffffff;
+    --lab-color-warn: #9a5306;
+    --lab-color-danger: #b91c1c;
+    --lab-color-ok: #147a3a;
+    --lab-color-scrim: #0b0c0e59;
+    --lab-color-selection: #b4390a33;
+    --lab-color-viewport-center: #ffffff;
+    --lab-color-viewport-mid: #eceef1;
+    --lab-color-viewport-edge: #d3d6db;
+  }
+}

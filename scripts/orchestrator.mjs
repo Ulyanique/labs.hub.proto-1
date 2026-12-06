@@ -463,6 +463,85 @@ export function auditLab(lab, { mirrorManifest } = {}) {
  *   packages/<name>/package.json · src/<name> · <name>/package.json
  * Один вызов API на репозиторий: content дерева корня и packages/, если есть.
  */
+
+/**
+ * Статические сигналы стиля по CSS entrypoint.
+ * Это инвентаризация, не проверка соответствия: JSX, inline/runtime-стили и
+ * реальные цвета canvas сюда не попадают. Компоновка намеренно не измеряется.
+ */
+export function styleOf(css) {
+  if (typeof css !== 'string' || !css.trim()) return null;
+
+  const tokenRefs = [...new Set(
+    [...css.matchAll(/var\(\s*(--lab-[a-z0-9-]+)/gi)].map((m) => m[1])
+  )];
+  const hexColors = (css.match(/#[0-9a-f]{3,8}\b/gi) || []).length;
+  const functionalColors = (css.match(/\b(?:rgba?|hsla?)\s*\(/gi) || []).length;
+  const radiusValues = [...css.matchAll(/border-radius\s*:\s*([^;]+);/gi)]
+    .map((m) => m[1].trim())
+    .filter((value) => !/^0(?:px|rem|em|%)?$/i.test(value) && !/^var\(\s*--lab-/i.test(value));
+  const fontSizes = [...new Set(
+    [...css.matchAll(/font-size\s*:\s*([\d.]+)(px|rem|em)\b/gi)]
+      .map((m) => `${m[1]}${m[2].toLowerCase()}`)
+  )];
+  const fontOffScale = fontSizes.filter((size) => {
+    const m = size.match(/^([\d.]+)(px|rem|em)$/);
+    if (!m) return true;
+    const n = Number(m[1]);
+    // px values can be compared directly; rem uses the conventional 16px base.
+    const px = m[2] === 'rem' ? n * 16 : m[2] === 'px' ? n : null;
+    return px === null || ![10, 11, 12, 13, 16].includes(px);
+  });
+  const themeData = /data-theme/.test(css);
+  const themeSystem = /prefers-color-scheme/.test(css);
+  const tokenImport = /@import[^;]*(?:labs-ui-tokens|standards\/tokens)/i.test(css);
+  const shadowRules = [...css.matchAll(/(?:box|text)-shadow\s*:\s*([^;]+);/gi)]
+    .filter((m) => m[1].trim().toLowerCase() !== 'none').length;
+
+  return {
+    token_refs: tokenRefs.length,
+    token_names: tokenRefs,
+    token_import: tokenImport,
+    color_literals: hexColors + functionalColors,
+    theme_data_attribute: themeData,
+    theme_system_preference: themeSystem,
+    nonzero_radius_rules: radiusValues.length,
+    font_sizes: fontSizes,
+    font_off_scale: fontOffScale,
+    shadow_rules: shadowRules,
+  };
+}
+
+/**
+ * Считывает только `src/index.css` ветки по умолчанию активных лабораторий
+ * (GitHub Contents API без ref). Внешние репозитории — read-only; недоступность
+ * файла не выдаётся за ноль.
+ */
+export function auditStyles(labs) {
+  return labs.map((lab) => {
+    const ref = parseRepoUrl(lab.repo || '');
+    if (!ref) return { lab: lab.id, path: 'src/index.css', ok: false, error: 'нет ссылки на GitHub' };
+
+    const result = ghJson(['api', `repos/${ref.owner}/${ref.repo}/contents/src/index.css`]);
+    if (!result.ok || !result.data?.content) {
+      return {
+        lab: lab.id,
+        path: 'src/index.css',
+        ok: false,
+        error: result.error || 'файл недоступен или не содержит base64',
+      };
+    }
+
+    let css;
+    try {
+      css = Buffer.from(result.data.content, 'base64').toString('utf8');
+    } catch {
+      return { lab: lab.id, path: 'src/index.css', ok: false, error: 'не удалось прочитать файл' };
+    }
+    return { lab: lab.id, path: 'src/index.css', ok: true, ...styleOf(css) };
+  });
+}
+
 export function verifyProvides(labs, { snapshot = null, root = null } = {}) {
   const out = [];
   // Пакет может жить в самом хабе, а не в лаборатории: пока его никто
@@ -596,6 +675,7 @@ export function localPackages(root) {
         deps: Object.keys(pkg.dependencies || {}),
         origin: pkg.labs?.origin || null,
         pattern: pkg.labs?.pattern || null,
+        provider: 'hub',
         // Пакет — предложение, а не только код. Поля описывают, зачем он
         // и когда его НЕ надо брать: без этого «бери» — не совет, а реклама.
         offer: {
@@ -607,7 +687,7 @@ export function localPackages(root) {
       });
     } catch {
       out.push({
-        name, version: null, dir: `packages/${name}`, deps: [], origin: null, pattern: null,
+        name, version: null, dir: `packages/${name}`, deps: [], origin: null, pattern: null, provider: 'hub',
         offer: { problem: null, does: null, take_when: null, dont_take_when: null }
       });
     }

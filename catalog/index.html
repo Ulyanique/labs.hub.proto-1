@@ -52,7 +52,7 @@
     </p>
     <dl class="hero-facts">
       <div><dt>в составе</dt><dd>4</dd></div>
-      <div><dt>паттернов</dt><dd>5</dd></div>
+      <div><dt>паттернов</dt><dd>6</dd></div>
       <div><dt>связей «берёт»</dt><dd>28</dd></div>
       <div><dt>находок</dt><dd>12</dd></div>
     </dl>
@@ -129,7 +129,7 @@
     </section>
 
     <section class="section" id="packages">
-      <div class="section-head"><span class="label"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z" /> <path d="M12 22V12" /> <polyline points="3.29 7 12 12 20.71 7" /> <path d="m7.5 4.27 9 5.15" /></svg>пакеты — предложения</span><span class="spacer"></span><span class="count">готово 1 · заявлено 2 · не хватает 2</span></div>
+      <div class="section-head"><span class="label"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z" /> <path d="M12 22V12" /> <polyline points="3.29 7 12 12 20.71 7" /> <path d="m7.5 4.27 9 5.15" /></svg>пакеты — предложения</span><span class="spacer"></span><span class="count">готово 2 · заявлено 2 · не хватает 1</span></div>
       <div class="body pkg-list"><article class="pkg pkg-ready" aria-labelledby="pkg-labs-rng">
   <header class="pkg-head">
     <code class="pkg-name" id="pkg-labs-rng">labs-rng</code>
@@ -149,6 +149,25 @@
     <code>v0.1.0</code><span class="sep">·</span><code>P-0004</code><span class="sep">·</span><span class="hint">0 зависимостей</span>
   </footer>
 </article>
+<article class="pkg pkg-ready" aria-labelledby="pkg-labs-ui-tokens">
+  <header class="pkg-head">
+    <code class="pkg-name" id="pkg-labs-ui-tokens">labs-ui-tokens</code>
+    <span class="chip ok"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="готов"><path d="M20 6 9 17l-5-5" /></svg>готов</span>
+    <span class="spacer"></span>
+    <span class="hint">просят: 4</span>
+  </header>
+  <dl class="pkg-fields">
+    <div class="pkg-field"><dt>проблема</dt><dd>При переходе между лабораториями пользователь встречает разные цвета, типографику и состояния. Без общего визуального словаря нельзя переиспользовать оформление, а общие решения приходится изобретать заново.</dd></div>
+    <div class="pkg-field"><dt>что делает</dt><dd>Даёт один CSS-словарь ролей цвета, двух тем, шрифтов, кеглей, форм и интерактивных состояний. Не задаёт каркас, колонки, левую панель, брейкпоинты продукта или порядок элементов.</dd></div>
+    <div class="pkg-field"><dt>когда брать</dt><dd>Нужно оформить интерфейс LABS в строгом минималистичном стиле и сохранить собственную компоновку продукта.</dd></div>
+    <div class="pkg-field"><dt>когда не брать</dt><dd>У проекта нет пользовательского интерфейса или нужно унифицировать только данные предметной области, а не оболочку интерфейса.</dd></div>
+  </dl>
+  <footer class="pkg-foot">
+    <span class="hint">packages/labs-ui-tokens · взят из standards/tokens/tokens.json</span>
+    <span class="spacer"></span>
+    <code>v0.5.1</code><span class="sep">·</span><code>P-0006</code><span class="sep">·</span><span class="hint">0 зависимостей</span>
+  </footer>
+</article>
 <article class="pkg pkg-spec" aria-labelledby="pkg-labs-template">
   <header class="pkg-head">
     <code class="pkg-name" id="pkg-labs-template">labs-template</code>
@@ -157,10 +176,10 @@
     <span class="hint">просят: 3</span>
   </header>
   <dl class="pkg-fields">
-    <div class="pkg-field"><dt>проблема</dt><dd>Каждая лаборатория заново решает одну и ту же задачу: слева список сущностей,</dd></div>
-    <div class="pkg-field"><dt>что делает</dt><dd>Один каркас на всех: каталог 264 px, инспектор 324 px, рабочая область —</dd></div>
+    <div class="pkg-field"><dt>проблема</dt><dd>Каждая лаборатория решает одну и ту же задачу по-своему: где разместить</dd></div>
+    <div class="pkg-field"><dt>что делает</dt><dd>Это **один из вариантов компоновки**, а не общий каркас для всех лабораторий.</dd></div>
     <div class="pkg-field"><dt>когда брать</dt><dd>если задача совпадает с приёмом «Каркас кабинета — каталог, инспектор, чек-лист»</dd></div>
-    <div class="pkg-field"><dt>когда не брать</dt><dd>Продукты без выбора сущности (одна сцена, один документ) берут только</dd></div>
+    <div class="pkg-field"><dt>когда не брать</dt><dd>Если продукт не выбирает сущность (одна сцена, один документ), каталог</dd></div>
   </dl>
   <footer class="pkg-foot">
     <span class="hint">кода нет</span>
@@ -187,23 +206,6 @@
     <code>P-0002</code><span class="sep">·</span><span class="hint">0 зависимостей</span>
   </footer>
 </article>
-<article class="pkg pkg-need" aria-labelledby="pkg-labs-ui-tokens">
-  <header class="pkg-head">
-    <code class="pkg-name" id="pkg-labs-ui-tokens">labs-ui-tokens</code>
-    <span class="chip bad"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="нужен, владельца нет"><circle cx="12" cy="12" r="10" /> <line x1="12" x2="12" y1="8" y2="12" /> <line x1="12" x2="12.01" y1="16" y2="16" /></svg>нужен</span>
-    <span class="spacer"></span>
-    <span class="hint">просят: 4</span>
-  </header>
-  <dl class="pkg-fields">
-    <div class="pkg-field"><dt>просят</dt><dd><code>fx</code> <code>mat</code> <code>organ</code> <code>parts</code> — но владельца нет</dd></div>
-    <div class="pkg-field"><dt>что делать</dt><dd>сначала решить, что это и чей это пакет</dd></div>
-  </dl>
-  <footer class="pkg-foot">
-    <span class="hint">кода нет</span>
-    <span class="spacer"></span>
-    <span class="hint">0 зависимостей</span>
-  </footer>
-</article>
 <article class="pkg pkg-need" aria-labelledby="pkg-labs-visual">
   <header class="pkg-head">
     <code class="pkg-name" id="pkg-labs-visual">labs-visual</code>
@@ -224,7 +226,7 @@
     </section>
 
     <section class="section" id="patterns">
-      <div class="section-head"><span class="label">паттерны</span><span class="spacer"></span><span class="count">5</span></div>
+      <div class="section-head"><span class="label">паттерны</span><span class="spacer"></span><span class="count">6</span></div>
       <div class="body body-flush table-scroll">
         <table>
           <thead><tr><th>id</th><th>паттерн</th><th>статус</th><th>зрелость</th><th>adopters</th></tr></thead>
@@ -261,6 +263,13 @@
   <td>Порт-и-адаптер для агентов — один инструмент, одна операция</td>
   <td><span class="chip "><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="предложен"><circle cx="12" cy="12" r="10" /> <path d="M12 16v-4" /> <path d="M12 8h.01" /></svg>proposed</span></td>
   <td>experiment</td>
+  <td><span class="bad-text">0</span></td>
+</tr>
+<tr data-pattern="P-0006" id="pattern-P-0006">
+  <td><code>P-0006</code></td>
+  <td>Стиль интерфейса — строгий инженерный минимализм</td>
+  <td><span class="chip "><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="предложен"><circle cx="12" cy="12" r="10" /> <path d="M12 16v-4" /> <path d="M12 8h.01" /></svg>proposed</span></td>
+  <td>emerging</td>
   <td><span class="bad-text">0</span></td>
 </tr></tbody>
         </table>
@@ -368,6 +377,13 @@
   <text x="984" y="200" font-family="var(--lab-font-mono)" font-size="9.5" fill="currentColor">P-0005</text>
   <text x="1038" y="200" font-family="var(--lab-font-sans)" font-size="9.5" fill="currentColor" opacity="0.75">Порт-и-адаптер для агентов …</text>
   <text x="1238" y="200" font-family="var(--lab-font-mono)" font-size="9.5" fill="var(--lab-color-danger)" text-anchor="end">0</text>
+</g>
+<g>
+  <rect x="976" y="224" width="300" height="18" fill="none" stroke="currentColor" stroke-opacity="0.22"/>
+  <rect x="976" y="224" width="2" height="18" fill="var(--lab-color-ink-faint)"/>
+  <text x="984" y="236" font-family="var(--lab-font-mono)" font-size="9.5" fill="currentColor">P-0006</text>
+  <text x="1038" y="236" font-family="var(--lab-font-sans)" font-size="9.5" fill="currentColor" opacity="0.75">Стиль интерфейса — строгий …</text>
+  <text x="1238" y="236" font-family="var(--lab-font-mono)" font-size="9.5" fill="var(--lab-color-danger)" text-anchor="end">0</text>
 </g>
         </svg>
       </div>
@@ -595,7 +611,7 @@
 
 <footer class="statusbar">
   <span>4/6 в составе</span>
-  <span>5 паттернов</span>
+  <span>6 паттернов</span>
   <span>28 связей</span>
   <span class="spacer"></span>
   <span class="warn-text"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /> <path d="M12 9v4" /> <path d="M12 17h.01" /></svg> без кода: 1</span>

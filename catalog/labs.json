@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-06T13:34:49.709Z",
+  "generatedAt": "2026-12-06T13:50:42.303Z",
   "labs": [
     {
       "id": "archon",
@@ -300,6 +300,25 @@
       ],
       "adopters": [],
       "providers": []
+    },
+    {
+      "id": "P-0006",
+      "title": "Стиль интерфейса — строгий инженерный минимализм",
+      "status": "proposed",
+      "maturity": "emerging",
+      "owner": "Ulyanique",
+      "reviewBy": "2027-06-05",
+      "package": "labs-ui-tokens",
+      "tags": [
+        "ui",
+        "style",
+        "tokens",
+        "design-system"
+      ],
+      "adopters": [],
+      "providers": [
+        "hub"
+      ]
     }
   ],
   "edges": [

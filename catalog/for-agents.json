@@ -14,13 +14,13 @@
   ],
   "stats": {
     "labs": 4,
-    "patterns": 5,
+    "patterns": 6,
     "edges": 28,
-    "patterns_with_code": 1,
+    "patterns_with_code": 2,
     "packages_claimed": 4,
     "packages_verified": 1,
     "manifests_with_template_name": 2,
-    "packages_described": 3
+    "packages_described": 4
   },
   "caveat": "пакетов 4, найдено в репозиториях 1: остальное — заявки, проверяй перед использованием",
   "take": [
@@ -154,6 +154,32 @@
       "take_from": [],
       "adopted_by": [],
       "proof": "один проект"
+    },
+    {
+      "id": "P-0006",
+      "title": "Стиль интерфейса — строгий инженерный минимализм",
+      "status": "proposed",
+      "maturity": "emerging",
+      "tags": [
+        "ui",
+        "style",
+        "tokens",
+        "design-system"
+      ],
+      "package": "labs-ui-tokens",
+      "has_code": true,
+      "take_from": [
+        {
+          "lab": "hub",
+          "repo": null,
+          "package": "labs-ui-tokens",
+          "verified": true,
+          "path": "packages/labs-ui-tokens",
+          "note": "пакет хаба packages/labs-ui-tokens · v0.5.1"
+        }
+      ],
+      "adopted_by": [],
+      "proof": "один проект"
     }
   ],
   "packages": [
@@ -175,7 +201,30 @@
         "mat",
         "parts"
       ],
-      "provider": null,
+      "provider": "hub",
+      "described": true,
+      "missing": []
+    },
+    {
+      "name": "labs-ui-tokens",
+      "state": "ready",
+      "version": "0.5.1",
+      "path": "packages/labs-ui-tokens",
+      "origin": "standards/tokens/tokens.json",
+      "pattern": "P-0006",
+      "title": "Стиль интерфейса — строгий инженерный минимализм",
+      "deps": [],
+      "problem": "При переходе между лабораториями пользователь встречает разные цвета, типографику и состояния. Без общего визуального словаря нельзя переиспользовать оформление, а общие решения приходится изобретать заново.",
+      "does": "Даёт один CSS-словарь ролей цвета, двух тем, шрифтов, кеглей, форм и интерактивных состояний. Не задаёт каркас, колонки, левую панель, брейкпоинты продукта или порядок элементов.",
+      "take_when": "Нужно оформить интерфейс LABS в строгом минималистичном стиле и сохранить собственную компоновку продукта.",
+      "dont_take_when": "У проекта нет пользовательского интерфейса или нужно унифицировать только данные предметной области, а не оболочку интерфейса.",
+      "need": [
+        "fx",
+        "mat",
+        "organ",
+        "parts"
+      ],
+      "provider": "hub",
       "described": true,
       "missing": []
     },
@@ -188,10 +237,10 @@
       "pattern": "P-0001",
       "title": "Каркас кабинета — каталог, инспектор, чек-лист",
       "deps": [],
-      "problem": "Каждая лаборатория заново решает одну и ту же задачу: слева список сущностей,",
-      "does": "Один каркас на всех: каталог 264 px, инспектор 324 px, рабочая область —",
+      "problem": "Каждая лаборатория решает одну и ту же задачу по-своему: где разместить",
+      "does": "Это **один из вариантов компоновки**, а не общий каркас для всех лабораторий.",
       "take_when": "если задача совпадает с приёмом «Каркас кабинета — каталог, инспектор, чек-лист»",
-      "dont_take_when": "Продукты без выбора сущности (одна сцена, один документ) берут только",
+      "dont_take_when": "Если продукт не выбирает сущность (одна сцена, один документ), каталог",
       "need": [
         "mat",
         "organ",
@@ -220,33 +269,6 @@
       "provider": "mat",
       "described": true,
       "missing": []
-    },
-    {
-      "name": "labs-ui-tokens",
-      "state": "need",
-      "version": null,
-      "path": null,
-      "origin": null,
-      "pattern": null,
-      "title": null,
-      "deps": [],
-      "problem": null,
-      "does": null,
-      "take_when": null,
-      "dont_take_when": null,
-      "need": [
-        "fx",
-        "mat",
-        "organ",
-        "parts"
-      ],
-      "provider": null,
-      "described": false,
-      "missing": [
-        "problem",
-        "does",
-        "take_when"
-      ]
     },
     {
       "name": "labs-visual",
