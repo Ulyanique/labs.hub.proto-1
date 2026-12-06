@@ -15,12 +15,12 @@
     "labs": 4,
     "patterns": 5,
     "edges": 28,
-    "patterns_with_code": 0,
+    "patterns_with_code": 1,
     "packages_claimed": 4,
-    "packages_verified": 0,
+    "packages_verified": 1,
     "manifests_with_template_name": 2
   },
-  "caveat": "пакетов 4, найдено в репозиториях 0: остальное — заявки, проверяй перед использованием",
+  "caveat": "пакетов 4, найдено в репозиториях 1: остальное — заявки, проверяй перед использованием",
   "take": [
     {
       "id": "P-0001",
@@ -121,8 +121,17 @@
         "generation"
       ],
       "package": "labs-rng",
-      "has_code": false,
-      "take_from": [],
+      "has_code": true,
+      "take_from": [
+        {
+          "lab": "hub",
+          "repo": null,
+          "package": "labs-rng",
+          "verified": true,
+          "path": "packages/labs-rng",
+          "note": "пакет хаба packages/labs-rng · v0.1.0"
+        }
+      ],
       "adopted_by": [
         "archon"
       ],
@@ -197,9 +206,9 @@
       "packages": [
         {
           "name": "labs-rng",
-          "verified": false,
-          "path": null,
-          "note": "заявлено, но в репозитории нет"
+          "verified": true,
+          "path": "packages/labs-rng",
+          "note": "подтверждено: пакет хаба packages/"
         },
         {
           "name": "labs-visual",

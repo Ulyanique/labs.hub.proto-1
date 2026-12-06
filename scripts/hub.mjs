@@ -19,6 +19,7 @@ import {
   classifyUnregistered,
   summarizeIdeas,
   verifyProvides,
+  localPackages,
 } from './orchestrator.mjs';
 import { buildSyncPlan, normalizeSnapshot, validateSnapshot, exitCodeFor } from './sync-plan.mjs';
 
@@ -211,6 +212,14 @@ export function validate() {
   // --- сироты и «одна общая единица — один владелец» ---
   const adopters = new Map();
   const providers = new Map();
+  // Хаб — тоже поставщик: пакет в packages/ хаба даёт паттерн другим,
+  // даже пока ни одна лаборатория его не забрала. Иначе реализация есть,
+  // а «предоставляет» — нет, и предупреждение врёт.
+  for (const lp of localPackages(ROOT)) {
+    if (!lp.pattern) continue;
+    if (!providers.has(lp.pattern)) providers.set(lp.pattern, []);
+    if (!providers.get(lp.pattern).includes('hub')) providers.get(lp.pattern).push('hub');
+  }
   for (const { doc } of labs) {
     for (const p of doc?.spec?.uses?.patterns || []) {
       if (!adopters.has(p)) adopters.set(p, []);
@@ -472,17 +481,35 @@ function buildForAgents(graph, { verified = null } = {}) {
 
   // Проверка заявок по репозиториям: что реально лежит, а что только заявлено.
   // Без сети (или при ошибке) честно помечаем verified=false.
-  const check = verified || verifyProvides(active);
+  const check = verified || verifyProvides(active, { root: ROOT });
   const byLab = new Map(check.map((c) => [c.lab, new Map(c.packages.map((p) => [p.name, p]))]));
 
+  // Хаб — тоже поставщик: пакет может жить в packages/ хаба, пока его
+  // не забрала ни одна лаборатория. Без этого заявка остаётся текстом.
+  const hubPkgs = localPackages(ROOT);
+
   const take = patterns.map((p) => {
-    const providers = (p.providers || []).map((id) => {
+    const declared = (p.providers || []).slice();
+    // Если провайдер — сам хаб, его нет среди лабораторий: добавляем отдельно.
+    const providers = declared.map((id) => {
       const lab = labs.find((l) => l.id === id) || {};
+      const isHub = id === 'hub';
+      if (isHub) {
+        const own = hubPkgs.find((h) => h.name === p.package);
+        return {
+          lab: 'hub',
+          repo: null,
+          package: p.package || null,
+          verified: Boolean(own),
+          path: own ? own.dir : null,
+          note: own ? `пакет хаба ${own.dir}${own.version ? ' · v' + own.version : ''}` : 'в хабе нет такого пакета'
+        };
+      }
       // Пакет паттерна может быть не заявлен в provides.providers.
       // Ищем его у провайдера отдельно, иначе «verified=false» врёт о причине.
       let pkg = p.package ? byLab.get(id)?.get(p.package) : null;
       if (!pkg && p.package && lab.repo) {
-        pkg = verifyProvides([{ id, repo: lab.repo, providesPackages: [p.package] }])?.[0]?.packages?.[0] || null;
+        pkg = verifyProvides([{ id, repo: lab.repo, providesPackages: [p.package] }], { root: ROOT })?.[0]?.packages?.[0] || null;
       }
       return {
         lab: id,
@@ -494,6 +521,21 @@ function buildForAgents(graph, { verified = null } = {}) {
         note: pkg ? pkg.reason : 'паттерн без пакета: копируется из описания'
       };
     });
+
+    // Пакет есть в хабе, но провайдер не заявлен — это тоже повод взять.
+    if (!providers.length && p.package) {
+      const own = hubPkgs.find((h) => h.name === p.package);
+      if (own) {
+        providers.push({
+          lab: 'hub',
+          repo: null,
+          package: p.package,
+          verified: true,
+          path: own.dir,
+          note: `пакет хаба ${own.dir}${own.version ? ' · v' + own.version : ''}`
+        });
+      }
+    }
     return {
       id: p.id,
       title: p.title,
@@ -1973,7 +2015,7 @@ function cmdOrg() {
 function cmdAgents({ check = false } = {}) {
   const { graph } = validate();
   const active = graph.labs.filter((l) => l.active !== false);
-  const result = verifyProvides(active);
+  const result = verifyProvides(active, { root: ROOT });
 
   console.log(`\n${C.bold('LABS · что можно взять')}\n`);
   let claimed = 0;

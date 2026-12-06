@@ -463,8 +463,11 @@ export function auditLab(lab, { mirrorManifest } = {}) {
  *   packages/<name>/package.json · src/<name> · <name>/package.json
  * Один вызов API на репозиторий: content дерева корня и packages/, если есть.
  */
-export function verifyProvides(labs, { snapshot = null } = {}) {
+export function verifyProvides(labs, { snapshot = null, root = null } = {}) {
   const out = [];
+  // Пакет может жить в самом хабе, а не в лаборатории: пока его никто
+  // не забрал, это единственное место, где он существует и проверяется.
+  const local = root ? localPackages(root) : [];
   for (const lab of labs) {
     const pkg = (lab.providesPackages || []).slice();
     if (!pkg.length) continue;
@@ -535,26 +538,68 @@ export function verifyProvides(labs, { snapshot = null } = {}) {
           const clean = String(w).replace(/\/\*+$/, '');
           return clean === 'packages' && inPackages;
         });
-        const found = inPackages || asDir || asDep || asWorkspace;
+        const inHub = local.some((lp) => lp.name === name);
+        const found = inPackages || asDir || asDep || asWorkspace || inHub;
         // Точность важнее: агент должен знать, чем именно подтверждено.
-        const how = inPackages
-          ? 'папка packages/'
-          : asDep
-            ? 'зависимость в package.json'
-            : asWorkspace
-              ? 'workspace'
-              : asDir
-                ? 'папка в корне'
-                : null;
+        const how = inHub
+          ? 'пакет хаба packages/'
+          : inPackages
+            ? 'папка packages/'
+            : asDep
+              ? 'зависимость в package.json'
+              : asWorkspace
+                ? 'workspace'
+                : asDir
+                  ? 'папка в корне'
+                  : null;
         return {
           name,
           verified: found,
-          path: inPackages ? `packages/${name}` : asDir ? name : asDep ? 'package.json' : null,
+          path: inHub
+            ? `packages/${name}`
+            : inPackages
+              ? `packages/${name}`
+              : asDir
+                ? name
+                : asDep
+                  ? 'package.json'
+                  : null,
           how,
           reason: found ? `подтверждено: ${how}` : 'заявлено, но в репозитории нет'
         };
       })
     });
+  }
+  return out;
+}
+
+/**
+ * Локальные пакеты хаба: `packages/<name>/package.json`.
+ *
+ * Хаб — не только реестр, но и место, где общий пакет может жить, пока
+ * ни одна лаборатория его не забрала. Так заявка `labs-rng` перестаёт
+ * быть текстом: у неё появляется реализация и тесты.
+ */
+export function localPackages(root) {
+  const dir = path.join(root, 'packages');
+  if (!fs.existsSync(dir)) return [];
+  const out = [];
+  for (const name of fs.readdirSync(dir)) {
+    const manifest = path.join(dir, name, 'package.json');
+    if (!fs.existsSync(manifest)) continue;
+    try {
+      const pkg = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+      out.push({
+        name: pkg.name || name,
+        version: pkg.version || null,
+        dir: `packages/${name}`,
+        deps: Object.keys(pkg.dependencies || {}),
+        origin: pkg.labs?.origin || null,
+        pattern: pkg.labs?.pattern || null
+      });
+    } catch {
+      out.push({ name, version: null, dir: `packages/${name}`, deps: [], origin: null, pattern: null });
+    }
   }
   return out;
 }

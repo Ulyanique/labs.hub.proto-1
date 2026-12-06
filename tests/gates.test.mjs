@@ -926,3 +926,58 @@ test('агент: манифест читается, имя шаблона ви�
   const templateNames = withManifest.filter((o) => o.manifest.name && !/^labs[-.]/.test(o.manifest.name)).length;
   assert.equal(data.stats.manifests_with_template_name, templateNames, 'счётчик имён шаблона врёт');
 });
+
+// --- первый настоящий общий пакет ------------------------------------------
+// Задача была не «написать ещё один код», а вынести уже работающий.
+// labs-rng взят из archon как есть: это доказательство, что хаб умеет
+// превращать заявку в факт, а не только считать.
+
+test('пакет: labs-rng существует, без зависимостей, с тестами', () => {
+  const dir = path.join(ROOT, 'packages', 'labs-rng');
+  assert.ok(fs.existsSync(dir), 'пакет labs-rng отсутствует');
+  const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
+  assert.equal(pkg.name, 'labs-rng', 'имя не labs-rng');
+  assert.deepEqual(Object.keys(pkg.dependencies || {}), [], 'пакет обзавёлся зависимостями');
+  assert.ok(pkg.version, 'нет версии — копию нельзя сверить');
+  // Происхождение записано: пакет не написан заново, а вынесен.
+  assert.match(pkg.labs?.origin || '', /archon/, 'не указано, откуда взят код');
+  assert.ok(fs.existsSync(path.join(dir, 'test', 'labs-rng.test.mjs')), 'нет тестов');
+});
+
+test('пакет: исходник не переписан, а взят из archon', () => {
+  // Пакет должен содержать mulberry32 — работающую реализацию archon,
+  // а не новую. Вторая реализация того же алгоритма — это регресс.
+  const src = fs.readFileSync(path.join(ROOT, 'packages', 'labs-rng', 'src', 'mulberry32.ts'), 'utf8');
+  assert.match(src, /export function mulberry32/, 'нет mulberry32');
+  assert.match(src, /export function noise2/, 'нет noise2');
+  assert.match(src, /0x6d2b79f5/, 'алгоритм изменён: нет константы mulberry32');
+});
+
+test('агент: labs-rng виден как проверенный, а не как заявка', () => {
+  const data = JSON.parse(fs.readFileSync(path.join(ROOT, 'catalog', 'for-agents.json'), 'utf8'));
+  const p = data.take.find((x) => x.package === 'labs-rng');
+  assert.ok(p, 'паттерн с labs-rng не найден');
+  assert.equal(p.has_code, true, 'labs-rng не считается кодом');
+  const src = p.take_from.find((t) => t.package === 'labs-rng');
+  assert.ok(src, 'нет источника пакета');
+  assert.equal(src.verified, true, 'пакет не проверен');
+  assert.ok(src.path, 'не указан путь — агент не найдёт, что брать');
+  assert.ok(data.stats.patterns_with_code >= 1, 'счётчик паттернов с кодом не обновился');
+});
+
+test('AGENTS.md: числа в тексте совпадают с фактом, а не с памятью', () => {
+  // Числа в прозе устаревают молча: пакет появился, а текст говорит «0».
+  // Тест держит их в согласии со stats — иначе агент читает неправду.
+  const data = JSON.parse(fs.readFileSync(path.join(ROOT, 'catalog', 'for-agents.json'), 'utf8'));
+  const md = fs.readFileSync(path.join(ROOT, 'AGENTS.md'), 'utf8');
+  const m = md.match(/из них найден\s+(\d+)/);
+  assert.ok(m, 'в AGENTS.md нет строки о найденных пакетах');
+  assert.equal(
+    Number(m[1]),
+    data.stats.packages_verified,
+    `AGENTS.md говорит «найден ${m[1]}», а факт — ${data.stats.packages_verified}`
+  );
+  for (const p of data.take.filter((t) => t.has_code)) {
+    assert.ok(md.includes(p.package), `пакет ${p.package} не упомянут в AGENTS.md`);
+  }
+});

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-06T12:37:38.245Z",
+  "generatedAt": "2026-12-06T12:54:59.396Z",
   "labs": [
     {
       "id": "archon",
@@ -281,7 +281,9 @@
       "adopters": [
         "archon"
       ],
-      "providers": []
+      "providers": [
+        "hub"
+      ]
     },
     {
       "id": "P-0005",

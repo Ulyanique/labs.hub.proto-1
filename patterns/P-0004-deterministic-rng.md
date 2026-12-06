@@ -7,6 +7,8 @@ owner: Ulyanique
 since: 2026-12-04
 review_by: 2027-06-01
 package: labs-rng
+# Реализация — в packages/labs-rng хаба. Поле providers не декларируется:
+# оно вычисляется из package.json пакетов и spec.provides лабораторий.
 tags: [determinism, testing, generation]
 ---
 

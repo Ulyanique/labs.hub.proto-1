@@ -1,0 +1,30 @@
+{
+  "name": "labs-rng",
+  "version": "0.1.0",
+  "description": "Детерминированный генератор с сидом: mulberry32, хеш координат, шум и fBm. Ноль зависимостей.",
+  "license": "MIT",
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src"
+  ],
+  "scripts": {
+    "test": "node --test"
+  },
+  "keywords": [
+    "rng",
+    "seeded",
+    "deterministic",
+    "noise",
+    "labs"
+  ],
+  "labs": {
+    "origin": "archon.game.proto-3/src/game/noise.ts",
+    "pattern": "P-0004",
+    "note": "Взят как есть из archon: код уже написан и работает. Пакет не переписан, а вынесен — чтобы не заводить вторую реализацию."
+  }
+}
