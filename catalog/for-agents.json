@@ -17,7 +17,8 @@
     "edges": 28,
     "patterns_with_code": 0,
     "packages_claimed": 4,
-    "packages_verified": 0
+    "packages_verified": 0,
+    "manifests_with_template_name": 2
   },
   "caveat": "пакетов 4, найдено в репозиториях 0: остальное — заявки, проверяй перед использованием",
   "take": [
@@ -151,6 +152,7 @@
       "repo": "https://github.com/Ulyanique/fx.lab.proto-2",
       "domain": "media",
       "stage": "spike",
+      "manifest": null,
       "patterns": [],
       "packages": [],
       "borrows": [
@@ -163,6 +165,29 @@
       "repo": "https://github.com/Ulyanique/mat.lab.proto-2",
       "domain": "media",
       "stage": "beta",
+      "manifest": {
+        "name": "react-vite-tailwind",
+        "workspaces": [],
+        "deps": [
+          "clsx",
+          "jszip",
+          "react",
+          "react-dom",
+          "tailwind-merge",
+          "three",
+          "zustand",
+          "@tailwindcss/vite",
+          "@types/node",
+          "@types/react",
+          "@types/react-dom",
+          "@types/three",
+          "@vitejs/plugin-react",
+          "tailwindcss",
+          "typescript",
+          "vite",
+          "vite-plugin-singlefile"
+        ]
+      },
       "patterns": [
         {
           "id": "P-0002",
@@ -200,6 +225,7 @@
       "repo": "https://github.com/Ulyanique/organ.lab.proto-2",
       "domain": "devtools",
       "stage": "spike",
+      "manifest": null,
       "patterns": [
         {
           "id": "P-0003",
@@ -219,6 +245,29 @@
       "repo": "https://github.com/Ulyanique/parts.lab.proto-4",
       "domain": "devtools",
       "stage": "beta",
+      "manifest": {
+        "name": "react-vite-tailwind",
+        "workspaces": [],
+        "deps": [
+          "clsx",
+          "react",
+          "react-dom",
+          "tailwind-merge",
+          "three",
+          "three-bvh-csg",
+          "three-mesh-bvh",
+          "@tailwindcss/vite",
+          "@types/node",
+          "@types/react",
+          "@types/react-dom",
+          "@types/three",
+          "@vitejs/plugin-react",
+          "tailwindcss",
+          "typescript",
+          "vite",
+          "vite-plugin-singlefile"
+        ]
+      },
       "patterns": [
         {
           "id": "P-0001",

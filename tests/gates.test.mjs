@@ -905,3 +905,24 @@ test('агент: caveat честно отражает долю проверен
   }
   assert.ok(v <= c, 'проверено больше, чем заявлено');
 });
+
+test('агент: проверка обращается к настоящему репозиторию', () => {
+  // Дефект: parseRepoUrl отдаёт {owner, repo}, а код строил путь через ref.name
+  // (undefined). Запросы уходили в никуда и «не находили» всё — молча.
+  const src = fs.readFileSync(path.join(ROOT, 'scripts', 'orchestrator.mjs'), 'utf8');
+  const fn = src.slice(src.indexOf('export function verifyProvides'), src.indexOf('export function buildPlan'));
+  assert.equal(/ref\.name/.test(fn), false, 'путь к репозиторию строится из ref.name');
+  assert.match(fn, /ref\.repo/, 'путь к репозиторию не использует ref.repo');
+});
+
+test('агент: манифест читается, имя шаблона видно', () => {
+  const data = JSON.parse(fs.readFileSync(path.join(ROOT, 'catalog', 'for-agents.json'), 'utf8'));
+  const withManifest = data.offers.filter((o) => o.manifest);
+  assert.ok(withManifest.length > 0, 'package.json не прочитан ни у одной лаборатории');
+  for (const o of withManifest) {
+    assert.ok(o.manifest.deps.length > 0, `${o.lab}: пустой список зависимостей`);
+  }
+  // Счётчик в stats должен совпадать с реальностью, а не быть константой.
+  const templateNames = withManifest.filter((o) => o.manifest.name && !/^labs[-.]/.test(o.manifest.name)).length;
+  assert.equal(data.stats.manifests_with_template_name, templateNames, 'счётчик имён шаблона врёт');
+});

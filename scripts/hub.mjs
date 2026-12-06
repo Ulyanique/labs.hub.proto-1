@@ -514,6 +514,9 @@ function buildForAgents(graph, { verified = null } = {}) {
     repo: l.repo,
     domain: l.domain,
     stage: l.stage,
+    // Манифест — факт из репозитория, а не заявка. Имя шаблона в name
+    // означает, что проект не переименован: как labs-* он не опубликуется.
+    manifest: check.find((c) => c.lab === l.id)?.manifest || null,
     patterns: (l.providesPatterns || []).map((pid) => ({
       id: pid,
       description: patterns.find((p) => p.id === pid)?.title || null
@@ -547,7 +550,10 @@ function buildForAgents(graph, { verified = null } = {}) {
       edges: edges.length,
       patterns_with_code: take.filter((p) => p.has_code).length,
       packages_claimed: allPkgs.length,
-      packages_verified: verifiedPkgs
+      packages_verified: verifiedPkgs,
+      manifests_with_template_name: offers.filter(
+        (o) => o.manifest?.name && !/^labs[-.]/.test(o.manifest.name)
+      ).length
     },
     // Честная оговорка: агент должен знать, что именно проверено.
     caveat:
@@ -1976,7 +1982,7 @@ function cmdAgents({ check = false } = {}) {
     const parts = r.packages.map((p) => {
       claimed++;
       if (p.verified) verified++;
-      return p.verified ? `${p.name} ${C.green('✔')} ${C.dim(p.path)}` : `${p.name} ${C.red('✘')}`;
+      return p.verified ? `${p.name} ${C.green('✔')} ${C.dim(p.how || p.path)}` : `${p.name} ${C.red('✘')}`;
     });
     console.log(`  ${r.lab.padEnd(10)} ${parts.join('  ')}`);
   }

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-05T20:30:14.090Z",
+  "generatedAt": "2026-12-06T12:37:07.685Z",
   "source": "GitHub API",
   "health": {
     "labs": 4,
@@ -27,6 +27,7 @@
     "withCi": 4,
     "findingsByCode": {
       "WORK_NOT_MERGED": 4,
+      "TEMPLATE_NAME": 4,
       "NO_STANDARDS_MIRROR": 3,
       "EMOJI_AS_ICON": 1,
       "RNG_PRESENT": 3,
@@ -39,7 +40,7 @@
     "actions": {
       "P0": 0,
       "P1": 4,
-      "P2": 4
+      "P2": 5
     }
   },
   "actions": [
@@ -70,7 +71,7 @@
       "target": "4 лабораторий",
       "code": "MERGE_WORK_BRANCH",
       "title": "вливать рабочую ветку в main",
-      "why": "работа на arena/47708829-organ-lab-proto-2 (182 файлов), main — 27: достижения не влиты и не видны потребителям",
+      "why": "работа на arena/8e5a3058-organ-lab-proto-2 (192 файлов), main — 27: достижения не влиты и не видны потребителям",
       "kind": "process",
       "effort": "S",
       "id": "A-002",
@@ -184,13 +185,35 @@
     },
     {
       "priority": "P2",
+      "target": "4 лабораторий",
+      "code": "RENAME_PACKAGE",
+      "title": "переименовать пакет: осталось имя шаблона",
+      "why": "имя пакета `react-vite-tailwind` не переименовано: это имя шаблона, а не проекта",
+      "kind": "code",
+      "effort": "S",
+      "id": "A-008",
+      "targets": [
+        "fx",
+        "mat",
+        "organ",
+        "parts"
+      ],
+      "scope": [
+        "fx",
+        "mat",
+        "organ",
+        "parts"
+      ]
+    },
+    {
+      "priority": "P2",
       "target": "fx",
       "code": "REPLACE_EMOJI",
       "title": "заменить эмодзи на иконки lucide (ICON-01)",
       "why": "2 эмодзи в UI-файлах — иконки заменяются на lucide (ICON-01)",
       "kind": "code",
       "effort": "S",
-      "id": "A-008",
+      "id": "A-009",
       "targets": [
         "fx"
       ],
@@ -209,6 +232,12 @@
           "level": "info",
           "code": "WORK_NOT_MERGED",
           "text": "работа на arena/c441a49d-archon-game-proto-3 (185 файлов), main — 115: достижения не влиты и не видны потребителям",
+          "deferred": true
+        },
+        {
+          "level": "info",
+          "code": "TEMPLATE_NAME",
+          "text": "имя пакета `nextjs-postgresql-template` не переименовано: это имя шаблона, а не проекта",
           "deferred": true
         },
         {
@@ -262,6 +291,12 @@
       "findings": [
         {
           "level": "info",
+          "code": "TEMPLATE_NAME",
+          "text": "имя пакета `react-vite-tailwind` не переименовано: это имя шаблона, а не проекта",
+          "deferred": true
+        },
+        {
+          "level": "info",
           "code": "NO_STANDARDS_MIRROR",
           "text": "нет дословной копии стандарта (shared/ или standards/) — PR-14 не выполнен",
           "deferred": true
@@ -301,6 +336,11 @@
           "level": "warn",
           "code": "WORK_NOT_MERGED",
           "text": "работа на arena/03312514-fx-lab-proto-2 (60 файлов), main — 36: достижения не влиты и не видны потребителям"
+        },
+        {
+          "level": "info",
+          "code": "TEMPLATE_NAME",
+          "text": "имя пакета `react-vite-tailwind` не переименовано: это имя шаблона, а не проекта"
         },
         {
           "level": "warn",
@@ -345,6 +385,11 @@
           "text": "работа на arena/0a4cc008-mat-lab-proto-2 (381 файлов), main — 36: достижения не влиты и не видны потребителям"
         },
         {
+          "level": "info",
+          "code": "TEMPLATE_NAME",
+          "text": "имя пакета `mat-lab-proto-2` не переименовано: это имя шаблона, а не проекта"
+        },
+        {
           "level": "warn",
           "code": "NO_STANDARDS_MIRROR",
           "text": "нет дословной копии стандарта (shared/ или standards/) — PR-14 не выполнен"
@@ -384,7 +429,12 @@
         {
           "level": "warn",
           "code": "WORK_NOT_MERGED",
-          "text": "работа на arena/47708829-organ-lab-proto-2 (182 файлов), main — 27: достижения не влиты и не видны потребителям"
+          "text": "работа на arena/8e5a3058-organ-lab-proto-2 (192 файлов), main — 27: достижения не влиты и не видны потребителям"
+        },
+        {
+          "level": "info",
+          "code": "TEMPLATE_NAME",
+          "text": "имя пакета `organum-infinitum` не переименовано: это имя шаблона, а не проекта"
         },
         {
           "level": "warn",
@@ -422,6 +472,11 @@
           "level": "warn",
           "code": "WORK_NOT_MERGED",
           "text": "работа на arena/7dce8045-parts-lab-proto-4 (263 файлов), main — 70: достижения не влиты и не видны потребителям"
+        },
+        {
+          "level": "info",
+          "code": "TEMPLATE_NAME",
+          "text": "имя пакета `partgen` не переименовано: это имя шаблона, а не проекта"
         },
         {
           "level": "warn",

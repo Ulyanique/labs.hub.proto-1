@@ -231,6 +231,16 @@ export function auditLab(lab, { mirrorManifest } = {}) {
       const p = JSON.parse(Buffer.from(pkg.data.content, 'base64').toString('utf8'));
       facts.scripts = Object.keys(p.scripts || {});
       facts.deps = Object.keys({ ...p.dependencies, ...p.devDependencies }).sort();
+      facts.packageName = p.name || null;
+      // Имя шаблона = проект не переименован. Такой пакет нельзя ни
+      // опубликовать как labs-*, ни отличить от соседа в зависимостях.
+      if (facts.packageName && !/^labs[-.]/.test(facts.packageName) && !/^[a-z0-9][a-z0-9-]*\.lab$/.test(facts.packageName)) {
+        facts.findings.push({
+          level: 'info',
+          code: 'TEMPLATE_NAME',
+          text: `имя пакета \`${facts.packageName}\` не переименовано: это имя шаблона, а не проекта`,
+        });
+      }
     } catch {
       facts.findings.push({ level: 'warn', code: 'BAD_PACKAGE', text: 'package.json не разбирается' });
     }
@@ -460,35 +470,88 @@ export function verifyProvides(labs, { snapshot = null } = {}) {
     if (!pkg.length) continue;
     const ref = parseRepoUrl(lab.repo || '');
     if (!ref) {
-      out.push({ lab: lab.id, packages: pkg.map((name) => ({ name, verified: false, reason: 'нет ссылки' })) });
+      out.push({
+        lab: lab.id,
+        manifest: null,
+        packages: pkg.map((name) => ({ name, verified: false, reason: 'нет ссылки на репозиторий' }))
+      });
       continue;
     }
+
+    // Каждый запрос — в своём try и со своим результатом. 404 на packages/
+    // не должен обнулять корень: иначе манифест «не найден» и проверка врёт.
     let root = [];
-    let packagesDir = null;
-    try {
-      if (snapshot?.root) root = snapshot.root;
-      else {
-        const r = ghJson(['api', `repos/${ref.owner}/${ref.name}/contents`]);
-        root = r?.ok ? (r.data || []).map((x) => x.name) : [];
-      }
-      if (root.includes('packages')) {
-        const pr = ghJson(['api', `repos/${ref.owner}/${ref.name}/contents/packages`]);
-        packagesDir = pr?.ok ? (pr.data || []).map((x) => x.name) : [];
-      }
-    } catch {
-      root = [];
+    let packagesDir = [];
+    let manifest = null;
+
+    if (snapshot?.root) root = snapshot.root;
+    else {
+      const r = ghJson(['api', `repos/${ref.owner}/${ref.repo}/contents`]);
+      root = r?.ok ? (r.data || []).map((x) => x.name) : [];
     }
+
+    if (root.includes('packages')) {
+      const pr = ghJson(['api', `repos/${ref.owner}/${ref.repo}/contents/packages`]);
+      packagesDir = pr?.ok ? (pr.data || []).map((x) => x.name) : [];
+    }
+
+    // Манифест — источник истины для подключённого пакета: папки может не быть,
+    // а зависимость работать. Без него проверка врала бы в другую сторону.
+    if (root.includes('package.json')) {
+      const mr = ghJson(['api', `repos/${ref.owner}/${ref.repo}/contents/package.json`]);
+      if (mr?.ok && mr.data?.content) {
+        try {
+          manifest = JSON.parse(Buffer.from(mr.data.content, 'base64').toString('utf8'));
+        } catch {
+          manifest = null;
+        }
+      }
+    }
+
+    const deps = {
+      ...(manifest?.dependencies || {}),
+      ...(manifest?.devDependencies || {}),
+      ...(manifest?.peerDependencies || {})
+    };
+    const workspaces = Array.isArray(manifest?.workspaces)
+      ? manifest.workspaces
+      : Array.isArray(manifest?.workspaces?.packages)
+        ? manifest.workspaces.packages
+        : [];
+
     out.push({
       lab: lab.id,
+      // Манифест нужен и сам по себе: имя пакета = имя шаблона означает,
+      // что проект не переименован, и его нельзя опубликовать как labs-*.
+      manifest: manifest
+        ? { name: manifest.name || null, workspaces, deps: Object.keys(deps) }
+        : null,
       packages: pkg.map((name) => {
-        const inPackages = Array.isArray(packagesDir) && packagesDir.includes(name);
+        const inPackages = packagesDir.includes(name);
         const asDir = root.includes(name);
+        const asDep = Object.prototype.hasOwnProperty.call(deps, name);
+        // workspace: packages/* тоже даёт пакет, даже без записи в deps.
+        const asWorkspace = workspaces.some((w) => {
+          const clean = String(w).replace(/\/\*+$/, '');
+          return clean === 'packages' && inPackages;
+        });
+        const found = inPackages || asDir || asDep || asWorkspace;
+        // Точность важнее: агент должен знать, чем именно подтверждено.
+        const how = inPackages
+          ? 'папка packages/'
+          : asDep
+            ? 'зависимость в package.json'
+            : asWorkspace
+              ? 'workspace'
+              : asDir
+                ? 'папка в корне'
+                : null;
         return {
           name,
-          verified: inPackages || asDir,
-          // Где именно нашли — чтобы агент не угадывал путь.
-          path: inPackages ? `packages/${name}` : asDir ? name : null,
-          reason: inPackages || asDir ? 'есть в репозитории' : 'заявлено, но в репозитории нет'
+          verified: found,
+          path: inPackages ? `packages/${name}` : asDir ? name : asDep ? 'package.json' : null,
+          how,
+          reason: found ? `подтверждено: ${how}` : 'заявлено, но в репозитории нет'
         };
       })
     });
@@ -612,6 +675,19 @@ export function buildPlan({ audit, validateResult, labs, graph, org = null }) {
           target: lab.id,
           code: 'REPLACE_EMOJI',
           title: 'заменить эмодзи на иконки lucide (ICON-01)',
+          why: finding.text,
+          kind: 'code',
+          effort: 'S',
+        });
+      }
+      if (finding.code === 'TEMPLATE_NAME') {
+        // Не косметика: без имени проект нельзя опубликовать как labs-*
+        // и нельзя отличить от соседа в зависимостях.
+        push({
+          priority: 'P2',
+          target: lab.id,
+          code: 'RENAME_PACKAGE',
+          title: 'переименовать пакет: осталось имя шаблона',
           why: finding.text,
           kind: 'code',
           effort: 'S',
