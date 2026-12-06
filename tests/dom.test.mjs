@@ -48,7 +48,7 @@ test('меню: правый клик открывает меню с иконк�
   const dom = await open();
   const { window } = dom;
   const doc = window.document;
-  const row = doc.querySelector('.panel-start [data-lab="fx"]');
+  const row = doc.querySelector('tr[data-lab="fx"]');
   assert.ok(row, 'нет строки каталога');
   rightClick(window, row);
   const menu = doc.getElementById('menu-lab');
@@ -64,7 +64,7 @@ test('меню: Shift+F10 открывает, Esc закрывает', {}, async
   const dom = await open();
   const { window } = dom;
   const doc = window.document;
-  doc.querySelector('.panel-start [data-lab="fx"]')
+  doc.querySelector('tr[data-lab="fx"]')
     .dispatchEvent(new window.KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true, cancelable: true }));
   assert.equal(doc.getElementById('menu-lab').hidden, false, 'меню не открылось с клавиатуры');
   doc.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
@@ -76,7 +76,7 @@ test('меню: долгое нажатие открывает, эхо-клик 
   const dom = await open();
   const { window } = dom;
   const doc = window.document;
-  const row = doc.querySelector('.panel-start [data-lab="mat"]');
+  const row = doc.querySelector('tr[data-lab="mat"]');
   touch(window, row);
   await new Promise((r) => setTimeout(r, 600));
   assert.equal(doc.getElementById('menu-lab').hidden, false, 'удержание не открыло меню');
@@ -105,20 +105,21 @@ test('меню: у паттерна свои действия, без «Выбр
   dom.window.close();
 });
 
-test('drawer: открытие, фокус внутрь, ловушка Tab, закрытие', {}, async () => {
+test('drawer: инспектор открывается, фокус внутрь, ловушка Tab, закрытие', async () => {
   const dom = await open();
   const { window } = dom;
   const doc = window.document;
-  const panel = doc.getElementById('panel-start');
-  const btn = doc.querySelector('[data-open="panel-start"]');
+  const panel = doc.getElementById('panel-end');
+  const btn = doc.querySelector('[data-open="panel-end"]');
   btn.click();
   assert.ok(panel.classList.contains('drawer-open'), 'drawer не открылся');
   assert.equal(panel.getAttribute('aria-modal'), 'true', 'нет роли диалога');
   assert.ok(panel.contains(doc.activeElement), 'фокус не перешёл в панель');
 
-  const buttons = panel.querySelectorAll('button');
-  const first = buttons[0];
-  const last = buttons[buttons.length - 1];
+  // Ловушка должна охватывать все фокусируемые элементы, включая ссылки.
+  const focusables = panel.querySelectorAll('a[href], button:not([disabled]), input, select, textarea, [tabindex]:not([tabindex="-1"])');
+  const first = focusables[0];
+  const last = focusables[focusables.length - 1];
   last.focus();
   doc.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
   assert.equal(doc.activeElement, first, 'Tab уходит из drawer');
@@ -132,13 +133,27 @@ test('drawer: открытие, фокус внутрь, ловушка Tab, з�
   dom.window.close();
 });
 
-test('drawer: панели взаимоисключают друг друга', {}, async () => {
+test('навигация: список лабораторий только в таблице, без дубля в панели', async () => {
+  // Левая панель повторяла реестр теми же шестью строками, но с меньшим
+  // числом фактов. Дублирование убрано — проверяем, что оно не вернулось.
   const dom = await open();
   const doc = dom.window.document;
-  doc.querySelector('[data-open="panel-end"]').click();
-  assert.ok(doc.getElementById('panel-end').classList.contains('drawer-open'), 'инспектор не открылся');
-  doc.querySelector('[data-open="panel-start"]').click();
-  assert.ok(doc.getElementById('panel-start').classList.contains('drawer-open'), 'каталог не открылся');
-  assert.equal(doc.getElementById('panel-end').classList.contains('drawer-open'), false, 'обе панели открыты одновременно');
+  assert.equal(doc.getElementById('panel-start'), null, 'левая панель вернулась');
+  const rows = doc.querySelectorAll('[data-lab]');
+  const inTable = doc.querySelectorAll('tr[data-lab]').length;
+  assert.equal(rows.length, inTable, 'строки лабораторий есть вне таблицы — снова дубль');
   dom.window.close();
 });
+
+test('навигация: 01/02/03 ведут в существующие разделы', async () => {
+  const dom = await open();
+  const doc = dom.window.document;
+  const links = [...doc.querySelectorAll('.toc a')];
+  assert.ok(links.length >= 3, 'нет навигации по разделам');
+  for (const a of links) {
+    const id = a.getAttribute('href').slice(1);
+    assert.ok(doc.getElementById(id), `ссылка ${a.getAttribute('href')} ведёт в пустоту`);
+  }
+  dom.window.close();
+});
+

@@ -914,7 +914,7 @@ ${selected.active === false && selected.activeReason ? `<div class="field"><span
         }
       }
 
-      orchestratorPanel = `<section class="section">
+      orchestratorPanel = `<section class="section" id="orchestrator">
   <div class="section-head"><span class="label">${icon('network')}оркестратор</span><span class="spacer"></span><span class="count">план от ${esc((plan.generatedAt || '').slice(0, 16).replace('T', ' '))}</span></div>
   <div class="body">
     <table class="meters"><tbody>${barRows}</tbody></table>
@@ -956,11 +956,13 @@ ${selected.active === false && selected.activeReason ? `<div class="field"><span
   <a class="brand" href="/">LABS</a>
   <span class="sep">/</span>
   <span class="sub">каталог экосистемы</span>
+  <nav class="toc" aria-label="Разделы">
+    <a href="#labs"><span class="toc-n">01</span>лаборатории</a>
+    <a href="#patterns"><span class="toc-n">02</span>паттерны</a>
+    <a href="#orchestrator"><span class="toc-n">03</span>оркестратор</a>
+  </nav>
   <span class="spacer"></span>
   <!-- На узких экранах панели не прячутся, а открываются как drawer (UI-10). -->
-  <button class="btn panel-toggle" type="button" data-open="panel-start" aria-haspopup="dialog" aria-expanded="false">
-    ${icon('layers', { label: 'Каталог' })}<span class="btn-text">Каталог</span>
-  </button>
   <button class="btn panel-toggle" type="button" data-open="panel-end" aria-haspopup="dialog" aria-expanded="false">
     ${icon('file-text', { label: 'Инспектор' })}<span class="btn-text">Инспектор</span>
   </button>
@@ -972,15 +974,6 @@ ${selected.active === false && selected.activeReason ? `<div class="field"><span
 </header>
 
 <div class="frame">
-  <nav class="panel panel-start" id="panel-start" aria-label="Каталог лабораторий">
-    <div class="panel-head">
-      <span class="label">лаборатории</span>
-      <span class="spacer"></span>
-      <span class="count">${labList.filter((l) => l.active !== false).length} в составе · ${labList.length} всего</span>
-      <button class="btn icon-only drawer-close" type="button" data-close aria-label="Закрыть каталог">${icon('x')}</button>
-    </div>
-    ${groups}
-  </nav>
 
   <main class="work">
     ${orchestratorPanel}
@@ -1305,7 +1298,9 @@ ${selected.active === false && selected.activeReason ? `<div class="field"><span
     if (e.key !== 'Tab') return;
     var open = document.querySelector('.drawer-open');
     if (!open) return;
-    var focusables = open.querySelectorAll('button, [href], input, [tabindex]:not([tabindex="-1"])');
+    // Не только кнопки: в инспекторе есть ссылка на репозиторий,
+    // и Tab должен доходить до неё так же, как до кнопок.
+    var focusables = open.querySelectorAll('a[href], button:not([disabled]), input, select, textarea, [tabindex]:not([tabindex="-1"])');
     if (!focusables.length) return;
     var first = focusables[0], last = focusables[focusables.length - 1];
     if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }

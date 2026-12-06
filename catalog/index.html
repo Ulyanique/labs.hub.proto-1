@@ -21,11 +21,13 @@
   <a class="brand" href="/">LABS</a>
   <span class="sep">/</span>
   <span class="sub">каталог экосистемы</span>
+  <nav class="toc" aria-label="Разделы">
+    <a href="#labs"><span class="toc-n">01</span>лаборатории</a>
+    <a href="#patterns"><span class="toc-n">02</span>паттерны</a>
+    <a href="#orchestrator"><span class="toc-n">03</span>оркестратор</a>
+  </nav>
   <span class="spacer"></span>
   <!-- На узких экранах панели не прячутся, а открываются как drawer (UI-10). -->
-  <button class="btn panel-toggle" type="button" data-open="panel-start" aria-haspopup="dialog" aria-expanded="false">
-    <svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Каталог"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z" /> <path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12" /> <path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17" /></svg><span class="btn-text">Каталог</span>
-  </button>
   <button class="btn panel-toggle" type="button" data-open="panel-end" aria-haspopup="dialog" aria-expanded="false">
     <svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Инспектор"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /> <path d="M14 2v5a1 1 0 0 0 1 1h5" /> <path d="M10 9H8" /> <path d="M16 13H8" /> <path d="M16 17H8" /></svg><span class="btn-text">Инспектор</span>
   </button>
@@ -37,71 +39,9 @@
 </header>
 
 <div class="frame">
-  <nav class="panel panel-start" id="panel-start" aria-label="Каталог лабораторий">
-    <div class="panel-head">
-      <span class="label">лаборатории</span>
-      <span class="spacer"></span>
-      <span class="count">4 в составе · 6 всего</span>
-      <button class="btn icon-only drawer-close" type="button" data-close aria-label="Закрыть каталог"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18" /> <path d="m6 6 12 12" /></svg></button>
-    </div>
-    
-<div class="group">
-  <div class="group-title"><span class="label">spike</span><span class="count">2</span></div>
-  <button class="row" data-lab="fx" aria-current="false" aria-haspopup="menu">
-    <span class="row-main">
-      <span class="id">fx</span>
-      <span class="n">1</span>
-    </span>
-    
-  </button>
-<button class="row" data-lab="organ" aria-current="false" aria-haspopup="menu">
-    <span class="row-main">
-      <span class="id">organ</span>
-      <span class="n">3</span>
-    </span>
-    
-  </button>
-</div>
-<div class="group">
-  <div class="group-title"><span class="label">mvp</span><span class="count">1</span></div>
-  <button class="row" data-lab="archon" aria-current="false" aria-haspopup="menu">
-    <span class="row-main">
-      <span class="id">archon</span>
-      <span class="n">2</span>
-    </span>
-    <span class="row-sub"><span class="chip warn"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /> <path d="M12 9v4" /> <path d="M12 17h.01" /></svg>вне состава</span></span>
-  </button>
-</div>
-<div class="group">
-  <div class="group-title"><span class="label">beta</span><span class="count">3</span></div>
-  <button class="row" data-lab="mat" aria-current="false" aria-haspopup="menu">
-    <span class="row-main">
-      <span class="id">mat</span>
-      <span class="n">2</span>
-    </span>
-    
-  </button>
-<button class="row" data-lab="parts" aria-current="false" aria-haspopup="menu">
-    <span class="row-main">
-      <span class="id">parts</span>
-      <span class="n">3</span>
-    </span>
-    
-  </button>
-<button class="row" data-lab="cinematic" aria-current="false" aria-haspopup="menu">
-    <span class="row-main">
-      <span class="id">cinematic</span>
-      <span class="n bad">—</span>
-    </span>
-    <span class="row-sub"><span class="chip warn"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /> <path d="M12 9v4" /> <path d="M12 17h.01" /></svg>вне состава</span></span>
-  </button>
-</div>
-
-
-  </nav>
 
   <main class="work">
-    <section class="section">
+    <section class="section" id="orchestrator">
   <div class="section-head"><span class="label"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="16" y="16" width="6" height="6" rx="1" /> <rect x="2" y="16" width="6" height="6" rx="1" /> <rect x="9" y="2" width="6" height="6" rx="1" /> <path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3" /> <path d="M12 12V8" /></svg>оркестратор</span><span class="spacer"></span><span class="count">план от 2026-12-05 20:30</span></div>
   <div class="body">
     <table class="meters"><tbody><tr><td>доступность</td><td><span class="meter m-100"><i class="ok"></i></span></td><td class="num">4/4</td></tr><tr><td>стандарт</td><td><span class="meter m-17"><i class="warn"></i></span></td><td class="num">1/4</td></tr><tr><td>тесты</td><td><span class="meter m-100"><i class="ok"></i></span></td><td class="num">4/4</td></tr><tr><td>CI</td><td><span class="meter m-100"><i class="ok"></i></span></td><td class="num">4/4</td></tr><tr><td>переиспользование пакетов</td><td><span class="meter m-0"><i class="bad"></i></span></td><td class="num">0/12</td></tr></tbody></table>
@@ -762,7 +702,9 @@
     if (e.key !== 'Tab') return;
     var open = document.querySelector('.drawer-open');
     if (!open) return;
-    var focusables = open.querySelectorAll('button, [href], input, [tabindex]:not([tabindex="-1"])');
+    // Не только кнопки: в инспекторе есть ссылка на репозиторий,
+    // и Tab должен доходить до неё так же, как до кнопок.
+    var focusables = open.querySelectorAll('a[href], button:not([disabled]), input, select, textarea, [tabindex]:not([tabindex="-1"])');
     if (!focusables.length) return;
     var first = focusables[0], last = focusables[focusables.length - 1];
     if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }

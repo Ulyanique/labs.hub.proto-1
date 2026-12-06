@@ -84,11 +84,13 @@ test('в разметке каталога нет разовых цветов и
   assert.deepEqual(px, [], 'размеры должны приходить только из --lab-* токенов');
 });
 
-test('каталог имеет каркас UI-10: шапка, две панели, рабочая область, статус', () => {
+test('каталог имеет каркас UI-10: шапка, рабочая область, инспектор, статус', () => {
   const html = fs.readFileSync(path.join(ROOT, 'catalog', 'index.html'), 'utf8');
-  for (const part of ['class="header"', 'panel-start', 'panel-end', 'class="work"', 'class="statusbar"']) {
+  // Левая панель убрана намеренно: она дублировала таблицу реестра.
+  for (const part of ['class="header"', 'panel-end', 'class="work"', 'class="statusbar"']) {
     assert.ok(html.includes(part), `нет элемента каркаса: ${part}`);
   }
+  assert.equal(html.includes('panel-start'), false, 'левая панель вернулась');
 });
 
 test('обе темы и переключатель системная/тёмная/светлая (UI-02)', () => {
@@ -653,22 +655,21 @@ test('libraries: пакет без версии помечается', () => {
 const css = fs.readFileSync(path.join(ROOT, 'catalog', 'catalog.css'), 'utf8');
 const page = fs.readFileSync(path.join(ROOT, 'catalog', 'index.html'), 'utf8');
 
-test('адаптив: панели не прячутся, а становятся drawer', () => {
+test('адаптив: инспектор не прячется, а становится drawer', () => {
   assert.equal(/\.panel-end\s*\{\s*display:\s*none/.test(css), false, 'инспектор исчезает на узком экране');
-  assert.equal(/\.panel-start\s*\{\s*display:\s*none/.test(css), false, 'каталог исчезает на узком экране');
   assert.match(css, /\.panel-end\.drawer-open/, 'нет открытия инспектора как drawer');
-  assert.match(css, /\.panel-start\.drawer-open/, 'нет открытия каталога как drawer');
   // Модель drawer уже есть в стандарте — используем токены, а не свои значения.
   assert.match(css, /--lab-size-drawer-max/, 'ширина drawer не из токенов');
   assert.match(css, /--lab-z-drawer/, 'слой drawer не из токенов');
 });
 
-test('адаптив: кнопки открытия панелей есть в шапке', () => {
-  assert.match(page, /data-open="panel-start"/, 'нет кнопки каталога');
+test('адаптив: кнопка инспектора и навигация по разделам', () => {
   assert.match(page, /data-open="panel-end"/, 'нет кнопки инспектора');
   assert.match(page, /aria-expanded="false"/, 'нет состояния раскрытия');
-  assert.match(page, /id="panel-start"/, 'панель каталога без id');
   assert.match(page, /id="panel-end"/, 'инспектор без id');
+  // Список лабораторий доступен всегда — он в таблице, а не в drawer.
+  assert.match(page, /id="labs"/, 'нет якоря реестра');
+  assert.equal(/data-open="panel-start"/.test(page), false, 'кнопка удалённой панели осталась');
 });
 
 test('адаптив: сенсорные цели не меньше 44px', () => {
@@ -698,10 +699,8 @@ test('адаптив: граф прокручивается, а не сжима�
   assert.match(css, /min-width: 720px/, 'карта сжимается без предела');
 });
 
-test('адаптив: строки списка не наезжают друг на друга', () => {
-  assert.match(css, /\.row-main/, 'нет двухстрочной раскладки строки');
-  assert.match(page, /row-main/, 'разметка строки не использует row-main');
-  // Ни одна ячейка таблицы не должна рвать код посреди значения.
+test('адаптив: код в таблице не рвётся посреди значения', () => {
+  // P-0003 не должен переноситься внутри <code>.
   assert.match(css, /table code \{\s*white-space: nowrap/, 'код в таблице рвётся');
 });
 

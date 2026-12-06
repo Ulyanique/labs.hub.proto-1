@@ -186,7 +186,9 @@ tr[tabindex]:focus-visible {
 .frame {
   flex: 1;
   display: grid;
-  grid-template-columns: var(--lab-size-panel-start) minmax(0, 1fr) var(--lab-size-panel-end);
+  /* Левая панель убрана: она дублировала таблицу реестра теми же шестью
+     лабораториями, но с меньшим числом фактов. Навигация — 01/02/03 в шапке. */
+  grid-template-columns: minmax(0, 1fr) var(--lab-size-panel-end);
   min-height: 0;
 }
 
@@ -198,7 +200,6 @@ tr[tabindex]:focus-visible {
   overflow: auto;
 }
 
-.panel-start { border-right: 1px solid var(--lab-color-line); }
 .panel-end { border-left: 1px solid var(--lab-color-line); }
 
 .panel-head {
@@ -495,7 +496,7 @@ code {
 .drawer-close { display: none; }
 
 @media (max-width: 1023px) {
-  .frame { grid-template-columns: var(--lab-size-panel-start-lg) minmax(0, 1fr); }
+  .frame { grid-template-columns: minmax(0, 1fr); }
   .panel-end {
     position: fixed;
     top: var(--lab-size-header);
@@ -516,19 +517,6 @@ code {
 
 @media (max-width: 767px) {
   .frame { grid-template-columns: minmax(0, 1fr); }
-  .panel-start {
-    position: fixed;
-    top: var(--lab-size-header);
-    left: 0;
-    bottom: 0;
-    width: min(var(--lab-size-drawer-max), 92vw);
-    transform: translateX(-100%);
-    transition: transform var(--lab-duration-drawer) ease-out;
-    z-index: var(--lab-z-drawer);
-    visibility: hidden;
-  }
-  .panel-start.drawer-open { transform: none; visibility: visible; }
-  .panel-toggle[data-open="panel-start"] { display: inline-flex; }
   /* Затемнение под drawer: касанием закрывается. */
   body.has-drawer::before {
     content: '';
@@ -721,4 +709,56 @@ tr.target {
   border: 1px solid var(--lab-color-line);
   border-radius: var(--lab-radius-control);
   padding: 0 4px;
+}
+
+/* ---------- навигация по разделам (01/ 02/ 03) ----------
+   Приём взят у ArtCraft: номер раздела как якорь, без боковой панели.
+   Номер — часть структуры, а не украшение: он же есть в заголовках. */
+.toc {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-left: 16px;
+}
+
+.toc a {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  color: var(--lab-color-ink-muted);
+  text-decoration: none;
+  font-size: var(--lab-text-small);
+  white-space: nowrap;
+}
+
+.toc a:hover { color: var(--lab-color-ink-strong); }
+.toc a:focus-visible { outline: 2px solid var(--lab-color-accent); outline-offset: 2px; }
+
+.toc-n {
+  font-family: var(--lab-font-mono);
+  font-size: var(--lab-text-label);
+  color: var(--lab-color-ink-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Номер в заголовке секции: тот же приём, что в навигации. */
+.section-head .label::before {
+  font-family: var(--lab-font-mono);
+  font-size: var(--lab-text-label);
+  color: var(--lab-color-ink-faint);
+  margin-right: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+#orchestrator .section-head .label::before { content: '01'; }
+#labs .section-head .label::before { content: '02'; }
+#patterns .section-head .label::before { content: '03'; }
+
+/* На узких экранах навигация уходит из шапки — якоря остаются в заголовках. */
+@media (max-width: 767px) {
+  .toc { display: none; }
+}
+
+@media (pointer: coarse) {
+  .toc a { min-height: var(--lab-size-touch); align-items: center; }
 }
