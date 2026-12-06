@@ -818,17 +818,21 @@ ${selected.active === false && selected.activeReason ? `<div class="field"><span
       const actionRows = (plan.actions || [])
         .map(
           (a) => `<li class="action">
-  <div class="action-head">
-    <span class="chip ${a.priority === 'P0' ? 'bad' : a.priority === 'P1' ? 'warn' : ''}">${a.priority === 'P0' ? iconStatus('bad') : a.priority === 'P1' ? iconStatus('warn') : iconStatus('info')}${esc(a.priority)}</span>
-    <code class="action-id">${esc(a.id)}</code>
-    <span class="action-title">${esc(a.title)}</span>
-  </div>
-  <p class="action-why">${esc(a.why)}</p>
-  <div class="action-meta">
-    <span class="who">${esc(a.target)}</span>
-    ${a.ownerAction ? '<span class="chip">решение владельца</span>' : ''}
-    ${a.effort ? `<span class="effort">${esc(a.effort)}</span>` : ''}
-  </div>
+  <details>
+    <summary class="action-sum">
+      <span class="chip ${a.priority === 'P0' ? 'bad' : a.priority === 'P1' ? 'warn' : ''}">${a.priority === 'P0' ? iconStatus('bad') : a.priority === 'P1' ? iconStatus('warn') : iconStatus('info')}${esc(a.priority)}</span>
+      <span class="action-title">${esc(a.title)}</span>
+      <span class="action-scope">${esc(a.target)}</span>
+    </summary>
+    <div class="action-body">
+      <p class="action-why">${esc(a.why)}</p>
+      <div class="action-meta">
+        <code class="action-id">${esc(a.id)}</code>
+        ${a.ownerAction ? '<span class="chip">решение владельца</span>' : ''}
+        ${a.effort ? `<span class="effort">${esc(a.effort)}</span>` : ''}
+      </div>
+    </div>
+  </details>
 </li>`
         )
         .join('');
@@ -928,6 +932,60 @@ ${selected.active === false && selected.activeReason ? `<div class="field"><span
     }
   }
 
+
+  // --- сводка: ответ на «что это и зачем» до всяких цифр ---
+  // Считаем не «сколько действий», а «что это даёт»: какие расхождения
+  // найдены по фактическому коду лабораторий, а не по анкетам.
+  const activeLabs = labList.filter((l) => l.active !== false);
+  // Считаем только то, что хаб реально измерил по коду. Никаких оценок.
+  let topFindings = [];
+  try {
+    const plan = readJson(path.join(DIRS.catalog, 'plan.json'));
+    const byCode = new Map();
+    for (const a of plan.actions || []) {
+      if (a.ownerAction) continue;
+      const k = a.code || a.kind;
+      if (!byCode.has(k)) byCode.set(k, { code: k, title: a.title, targets: new Set() });
+      byCode.get(k).targets.add(a.target);
+    }
+    // target — это "4 лабораторий" или "fx": считаем охват из строки.
+    const scope = (t) => {
+      const m = /^(\d+)/.exec(String(t));
+      return m ? Number(m[1]) : 1;
+    };
+    topFindings = [...byCode.values()]
+      .map((f) => ({
+        code: f.code,
+        what: f.title,
+        n: [...f.targets].reduce((acc, t) => acc + scope(t), 0)
+      }))
+      .sort((a, b) => b.n - a.n)
+      .slice(0, 3);
+  } catch {}
+
+  const summaryPanel = `<section class="section hero">
+  <div class="body">
+    <h1 class="hero-title">Один реестр на все лаборатории</h1>
+    <p class="hero-lead">
+      Хаб ничего не требует и не управляет. Он <strong>читает</strong> код лабораторий
+      и сверяет с тем, что они сами о себе заявили. Расхождение — находка, а не выговор.
+    </p>
+    <dl class="hero-facts">
+      <div><dt>в составе</dt><dd>${activeLabs.length}</dd></div>
+      <div><dt>паттернов</dt><dd>${patList.length}</dd></div>
+      <div><dt>связей «берёт»</dt><dd>${graph.edges.length}</dd></div>
+      <div><dt>находок</dt><dd>${topFindings.reduce((a, b) => a + b.n, 0)}</dd></div>
+    </dl>
+    ${
+      topFindings.length
+        ? `<ul class="hero-found">${topFindings
+            .map((f) => `<li><span class="n">${f.n}</span> ${esc(f.what)}</li>`)
+            .join('')}</ul>`
+        : ''
+    }
+  </div>
+</section>`;
+
   const problems = [];
   if (staleLabs.length) problems.push(`просрочено ревью: ${staleLabs.length}`);
   if (orphanPatterns.length) problems.push(`принятых без adopter-ов: ${orphanPatterns.length}`);
@@ -959,7 +1017,8 @@ ${selected.active === false && selected.activeReason ? `<div class="field"><span
   <nav class="toc" aria-label="Разделы">
     <a href="#labs"><span class="toc-n">01</span>лаборатории</a>
     <a href="#patterns"><span class="toc-n">02</span>паттерны</a>
-    <a href="#orchestrator"><span class="toc-n">03</span>оркестратор</a>
+    <a href="#map"><span class="toc-n">03</span>карта</a>
+    <a href="#orchestrator"><span class="toc-n">04</span>план</a>
   </nav>
   <span class="spacer"></span>
   <!-- На узких экранах панели не прячутся, а открываются как drawer (UI-10). -->
@@ -976,23 +1035,7 @@ ${selected.active === false && selected.activeReason ? `<div class="field"><span
 <div class="frame">
 
   <main class="work">
-    ${orchestratorPanel}
-    <section class="section">
-      <div class="section-head">
-        <span class="label">карта заимствований</span>
-        <span class="spacer"></span>
-        <span class="count">слева — лаборатории по стадиям · справа — паттерны</span>
-      </div>
-      <div class="body map-scroll">
-        <svg viewBox="0 0 ${W} ${mapH}" role="img" aria-label="Граф: лаборатории используют паттерны" color="var(--lab-color-ink)">
-          ${stageHeads}
-          ${edgesSvg.join('\n')}
-          ${labSvg}
-          ${patSvg}
-        </svg>
-      </div>
-    </section>
-
+    ${summaryPanel}
     <section class="section" id="labs">
       <div class="section-head"><span class="label">реестр лабораторий</span><span class="spacer"></span><span class="count">${labList.filter((l) => l.active !== false).length} в составе · ${labList.length} всего</span></div>
       <div class="body body-flush table-scroll">
@@ -1012,6 +1055,24 @@ ${selected.active === false && selected.activeReason ? `<div class="field"><span
         </table>
       </div>
     </section>
+
+    <section class="section" id="map">
+      <div class="section-head">
+        <span class="label">${icon('network')}карта заимствований</span>
+        <span class="spacer"></span>
+        <span class="count">кто у кого берёт паттерны</span>
+      </div>
+      <div class="body map-scroll">
+        <svg viewBox="0 0 ${W} ${mapH}" role="img" aria-label="Граф: лаборатории используют паттерны" color="var(--lab-color-ink)">
+          ${stageHeads}
+          ${edgesSvg.join('\n')}
+          ${labSvg}
+          ${patSvg}
+        </svg>
+      </div>
+    </section>
+
+    ${orchestratorPanel}
   </main>
 
   <aside class="panel panel-end" id="panel-end" aria-label="Инспектор">

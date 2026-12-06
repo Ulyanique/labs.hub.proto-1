@@ -157,3 +157,47 @@ test('навигация: 01/02/03 ведут в существующие раз
   dom.window.close();
 });
 
+
+test('понятность: страница начинается с объяснения, а не с плана', async () => {
+  // Владелец: «что это вообще такое, не разберёшься». Первый экран должен
+  // отвечать «что это», а не показывать внутренний план работ.
+  const dom = await open();
+  const doc = dom.window.document;
+  const hero = doc.querySelector('.hero');
+  assert.ok(hero, 'нет сводки');
+  assert.ok(hero.querySelector('.hero-title').textContent.length > 5, 'нет заголовка «что это»');
+  assert.ok(hero.querySelector('.hero-lead').textContent.length > 40, 'нет объяснения');
+
+  const labs = doc.getElementById('labs');
+  const plan = doc.getElementById('orchestrator');
+  // hero идёт до laboratories, план — после
+  assert.ok(hero.compareDocumentPosition(labs) & 4, 'сводка не первая');
+  assert.ok(labs.compareDocumentPosition(plan) & 4, 'план раньше лабораторий');
+  dom.window.close();
+});
+
+test('понятность: сводка показывает факты, а не только объём', async () => {
+  const dom = await open();
+  const doc = dom.window.document;
+  assert.equal(doc.querySelectorAll('.hero-facts > div').length, 4, 'не 4 ключевых числа');
+  const found = [...doc.querySelectorAll('.hero-found li')];
+  assert.ok(found.length > 0, 'не показано ни одной находки');
+  // Число охвата должно быть числом, а не количеством действий.
+  const nums = found.map((li) => Number(li.querySelector('.n').textContent));
+  assert.ok(nums.every((n) => n > 0), `охват не посчитан: ${nums.join(', ')}`);
+  dom.window.close();
+});
+
+test('компактность: план свёрнут, код задачи не на первом плане', async () => {
+  const dom = await open();
+  const doc = dom.window.document;
+  const details = [...doc.querySelectorAll('.action details')];
+  assert.ok(details.length >= 8, 'план не карточками');
+  assert.ok(details.every((d) => !d.open), 'карточки раскрыты — экран занят');
+  for (const d of details) {
+    const sum = d.querySelector('.action-sum').textContent;
+    assert.equal(/A-\d{3}/.test(sum), false, 'внутренний код виден в свёрнутой строке');
+    assert.ok(d.querySelector('.action-scope').textContent.trim(), 'нет охвата в свёрнутой строке');
+  }
+  dom.window.close();
+});

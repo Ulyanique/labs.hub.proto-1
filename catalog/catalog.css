@@ -648,21 +648,50 @@ tr.target {
 }
 
 .action {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 10px 12px;
   background: var(--lab-color-panel);
   /* Длинное слово переносится только если совсем не влезает. */
   overflow-wrap: break-word;
   word-break: normal;
 }
 
-.action-head {
+/* Свёрнутая карточка — одна строка: приоритет, действие, охват.
+   Восемь раскрытых абзацев занимали весь экран и не читались. */
+.action-sum {
   display: flex;
   align-items: baseline;
   gap: 8px;
+  padding: 10px 12px;
+  cursor: pointer;
+  list-style: none;
   flex-wrap: wrap;
+}
+
+.action-sum::-webkit-details-marker { display: none; }
+
+.action-sum::after {
+  content: '+';
+  margin-left: auto;
+  font-family: var(--lab-font-mono);
+  color: var(--lab-color-ink-faint);
+}
+
+.action details[open] .action-sum::after { content: '−'; }
+.action details[open] .action-sum { border-bottom: 1px solid var(--lab-color-line); }
+
+.action-sum:focus-visible { outline: 2px solid var(--lab-color-accent); outline-offset: -2px; }
+
+.action-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px 12px;
+}
+
+.action-scope {
+  font-family: var(--lab-font-mono);
+  font-size: var(--lab-text-label);
+  color: var(--lab-color-ink-faint);
+  white-space: nowrap;
 }
 
 .action-id {
@@ -750,9 +779,10 @@ tr.target {
   font-variant-numeric: tabular-nums;
 }
 
-#orchestrator .section-head .label::before { content: '01'; }
-#labs .section-head .label::before { content: '02'; }
-#patterns .section-head .label::before { content: '03'; }
+#labs .section-head .label::before { content: '01'; }
+#patterns .section-head .label::before { content: '02'; }
+#map .section-head .label::before { content: '03'; }
+#orchestrator .section-head .label::before { content: '04'; }
 
 /* На узких экранах навигация уходит из шапки — якоря остаются в заголовках. */
 @media (max-width: 767px) {
@@ -761,4 +791,75 @@ tr.target {
 
 @media (pointer: coarse) {
   .toc a { min-height: var(--lab-size-touch); align-items: center; }
+}
+
+/* ---------- сводка: что это и что найдено ---------- */
+.hero { border-bottom: 1px solid var(--lab-color-line-strong); }
+
+.hero .body { padding: 20px 16px; }
+
+.hero-title {
+  margin: 0 0 8px;
+  font-size: 1.05rem;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  color: var(--lab-color-ink-strong);
+}
+
+.hero-lead {
+  margin: 0 0 16px;
+  max-width: 62ch;
+  font-size: var(--lab-text-small);
+  line-height: 1.6;
+  color: var(--lab-color-ink-muted);
+}
+
+.hero-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px;
+  margin: 0;
+  padding: 12px 0;
+  border-top: 1px solid var(--lab-color-line);
+}
+
+.hero-facts div { display: flex; flex-direction: column; gap: 2px; }
+
+.hero-facts dt {
+  font-family: var(--lab-font-mono);
+  font-size: var(--lab-text-label);
+  color: var(--lab-color-ink-faint);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.hero-facts dd {
+  margin: 0;
+  font-family: var(--lab-font-mono);
+  font-size: var(--lab-text-value);
+  color: var(--lab-color-ink-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+.hero-found {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--lab-text-small);
+  color: var(--lab-color-ink-muted);
+}
+
+.hero-found .n {
+  display: inline-block;
+  min-width: 20px;
+  font-family: var(--lab-font-mono);
+  color: var(--lab-color-warn);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (pointer: coarse) {
+  .hero-facts { gap: 20px; }
 }
