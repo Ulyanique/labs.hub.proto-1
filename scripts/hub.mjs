@@ -18,6 +18,7 @@ import {
   scanOrganization,
   classifyUnregistered,
   summarizeIdeas,
+  verifyProvides,
 } from './orchestrator.mjs';
 import { buildSyncPlan, normalizeSnapshot, validateSnapshot, exitCodeFor } from './sync-plan.mjs';
 
@@ -455,13 +456,127 @@ function cmdDoctor() {
   }
 }
 
+/**
+ * `for-agents` — машиночитаемый ответ на вопрос «что можно взять».
+ *
+ * Единственный адрес, который дают агенту. Формат стабилен: агент читает
+ * его один раз и строит план, не заглядывая в HTML и не угадывая структуру.
+ *
+ * Достоверность честная: `verified: true` только там, где хаб проверил
+ * наличие в репозитории по API. `verified: false` — это заявка реестра,
+ * которую агент обязан подтвердить сам, прежде чем брать.
+ */
+function buildForAgents(graph, { verified = null } = {}) {
+  const { labs, patterns, edges } = graph;
+  const active = labs.filter((l) => l.active !== false);
+
+  // Проверка заявок по репозиториям: что реально лежит, а что только заявлено.
+  // Без сети (или при ошибке) честно помечаем verified=false.
+  const check = verified || verifyProvides(active);
+  const byLab = new Map(check.map((c) => [c.lab, new Map(c.packages.map((p) => [p.name, p]))]));
+
+  const take = patterns.map((p) => {
+    const providers = (p.providers || []).map((id) => {
+      const lab = labs.find((l) => l.id === id) || {};
+      // Пакет паттерна может быть не заявлен в provides.providers.
+      // Ищем его у провайдера отдельно, иначе «verified=false» врёт о причине.
+      let pkg = p.package ? byLab.get(id)?.get(p.package) : null;
+      if (!pkg && p.package && lab.repo) {
+        pkg = verifyProvides([{ id, repo: lab.repo, providesPackages: [p.package] }])?.[0]?.packages?.[0] || null;
+      }
+      return {
+        lab: id,
+        repo: lab.repo || null,
+        package: p.package || null,
+        // verified=true только если пакет найден в репозитории.
+        verified: Boolean(pkg?.verified),
+        path: pkg?.path || null,
+        note: pkg ? pkg.reason : 'паттерн без пакета: копируется из описания'
+      };
+    });
+    return {
+      id: p.id,
+      title: p.title,
+      status: p.status,
+      maturity: p.maturity,
+      tags: p.tags || [],
+      package: p.package || null,
+      has_code: providers.some((x) => x.verified),
+      take_from: providers,
+      adopted_by: p.adopters || [],
+      proof: (p.adopters || []).length >= 2 ? 'применим в нескольких проектах' : 'один проект'
+    };
+  });
+
+  const offers = active.map((l) => ({
+    lab: l.id,
+    name: l.name,
+    repo: l.repo,
+    domain: l.domain,
+    stage: l.stage,
+    patterns: (l.providesPatterns || []).map((pid) => ({
+      id: pid,
+      description: patterns.find((p) => p.id === pid)?.title || null
+    })),
+    packages: (l.providesPackages || []).map((name) => {
+      const p = byLab.get(l.id)?.get(name);
+      return { name, verified: Boolean(p?.verified), path: p?.path || null, note: p?.reason || 'не проверено' };
+    }),
+    borrows: l.usesPatterns || []
+  }));
+
+  const allPkgs = check.flatMap((c) => c.packages);
+  const verifiedPkgs = allPkgs.filter((p) => p.verified).length;
+
+  return {
+    format: 'labs.for-agents/1',
+    purposes: [
+      'взять готовый паттерн, а не изобретать',
+      'найти, кто уже решил задачу в этом домене',
+      'увидеть, какие соглашения приняты и где они нарушены'
+    ],
+    how_to_use: [
+      'шаг 1: найди паттерн по tags или title в разделе take',
+      'шаг 2: возьми take_from[].repo и проверь, что ref существует в репозитории',
+      'шаг 3: если verified=false — считай это заявкой, а не фактом',
+      'шаг 4: чтобы предложить своё решение, добавь provides в registry/labs/<id>.yaml'
+    ],
+    stats: {
+      labs: active.length,
+      patterns: patterns.length,
+      edges: edges.length,
+      patterns_with_code: take.filter((p) => p.has_code).length,
+      packages_claimed: allPkgs.length,
+      packages_verified: verifiedPkgs
+    },
+    // Честная оговорка: агент должен знать, что именно проверено.
+    caveat:
+      allPkgs.length === 0
+        ? 'пакетов не заявлено'
+        : verifiedPkgs === allPkgs.length
+          ? `все ${allPkgs.length} пакетов найдены в репозиториях`
+          : `пакетов ${allPkgs.length}, найдено в репозиториях ${verifiedPkgs}: остальное — заявки, проверяй перед использованием`,
+    take,
+    offers,
+    glossary: {
+      pattern: 'приём с описанием и владельцем; можно скопировать или подключить пакетом',
+      provides: 'лаборатория заявляет, что даёт это другим',
+      uses: 'лаборатория заявляет, что берёт это у других',
+      adopted_by: 'кто реально использует — доказательство применимости'
+    }
+  };
+}
+
 function writeCatalog(graph) {
   fs.mkdirSync(DIRS.catalog, { recursive: true });
   const json = JSON.stringify(graph, null, 2) + '\n';
   fs.writeFileSync(path.join(DIRS.catalog, 'labs.json'), json);
+  const agentJson = JSON.stringify(buildForAgents(graph), null, 2) + '\n';
+  fs.writeFileSync(path.join(DIRS.catalog, 'for-agents.json'), agentJson);
   fs.writeFileSync(path.join(DIRS.catalog, 'index.html'), renderCatalog(graph));
   return {
     'catalog/labs.json': json,
+    'catalog/for-agents.json': agentJson,
     'catalog/index.html': fs.readFileSync(path.join(DIRS.catalog, 'index.html'), 'utf8'),
   };
 }
@@ -976,6 +1091,12 @@ ${selected.active === false && selected.activeReason ? `<div class="field"><span
       <div><dt>связей «берёт»</dt><dd>${graph.edges.length}</dd></div>
       <div><dt>находок</dt><dd>${topFindings.reduce((a, b) => a + b.n, 0)}</dd></div>
     </dl>
+    <p class="hero-agent">
+      <strong>Для агента:</strong>
+      <a class="plain" href="/for-agents.json"><code>catalog/for-agents.json</code></a>
+      — что можно взять, откуда и чему не верить.
+      <a class="plain" href="/AGENTS.md">AGENTS.md</a> — то же словами.
+    </p>
     ${
       topFindings.length
         ? `<ul class="hero-found">${topFindings
@@ -1446,6 +1567,25 @@ function cmdServe() {
       res.end(fs.readFileSync(file));
       return;
     }
+    if (url.pathname === '/for-agents.json' || url.pathname === '/agents') {
+      // Единственный адрес, который дают агенту. Собирается на каждый запрос.
+      const { graph } = validate();
+      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+      res.end(JSON.stringify(buildForAgents(graph), null, 2));
+      return;
+    }
+    if (url.pathname === '/AGENTS.md') {
+      // Указатель для агента — тот же файл, что в корне репозитория.
+      const file = path.join(ROOT, 'AGENTS.md');
+      if (!fs.existsSync(file)) {
+        res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+        res.end('AGENTS.md отсутствует');
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'text/markdown; charset=utf-8', 'cache-control': 'no-store' });
+      res.end(fs.readFileSync(file, 'utf8'));
+      return;
+    }
     if (url.pathname === '/labs.json') {
       const { graph } = validate();
       res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
@@ -1818,6 +1958,46 @@ function cmdOrg() {
  * Смысл: LABS не должен быть обузой. Цена входа измеряется, а не обсуждается.
  * Число, которое растёт без причины, — это долг, а не строгость.
  */
+/**
+ * `agents` — сверка заявок с репозиториями и выдача контракта для агента.
+ *
+ * Печатает короткий отчёт и пишет catalog/for-agents.json.
+ * `--check` — только проверка, без записи (для CI).
+ */
+function cmdAgents({ check = false } = {}) {
+  const { graph } = validate();
+  const active = graph.labs.filter((l) => l.active !== false);
+  const result = verifyProvides(active);
+
+  console.log(`\n${C.bold('LABS · что можно взять')}\n`);
+  let claimed = 0;
+  let verified = 0;
+  for (const r of result) {
+    const parts = r.packages.map((p) => {
+      claimed++;
+      if (p.verified) verified++;
+      return p.verified ? `${p.name} ${C.green('✔')} ${C.dim(p.path)}` : `${p.name} ${C.red('✘')}`;
+    });
+    console.log(`  ${r.lab.padEnd(10)} ${parts.join('  ')}`);
+  }
+  if (!claimed) console.log(`  ${C.dim('пакетов не заявлено')}`);
+
+  console.log('');
+  if (verified === claimed) {
+    console.log(`  ${C.green('✓')} все ${claimed} заявленных пакетов найдены в репозиториях`);
+  } else {
+    console.log(`  ${C.yellow('▲')} найдено ${verified} из ${claimed}: остальное — заявки, а не факты`);
+    console.log(`  ${C.dim('агент увидит verified=false и не будет брать несуществующее')}`);
+  }
+
+  if (!check) {
+    const json = JSON.stringify(buildForAgents(graph, { verified: result }), null, 2) + '\n';
+    fs.writeFileSync(path.join(DIRS.catalog, 'for-agents.json'), json);
+    console.log(`\n  ${C.dim('catalog/for-agents.json обновлён')}`);
+  }
+  process.exitCode = verified === claimed ? 0 : 1;
+}
+
 function cmdLean() {
   const { labs } = loadLabs();
   const schema = JSON.parse(fs.readFileSync(path.join(ROOT, 'schemas', 'lab.schema.json'), 'utf8'));
@@ -1977,6 +2157,9 @@ switch (cmd) {
   case 'lean':
     cmdLean();
     break;
+  case 'agents':
+    cmdAgents({ check: rest.includes('--check') });
+    break;
   case 'org':
     cmdOrg();
     break;
@@ -1988,7 +2171,7 @@ switch (cmd) {
     break;
   default:
     console.log(
-      'Команды: validate | doctor | build [--check] | contrast | audit | plan [--write] | health | lean | org | sync --remote <snapshot> | run [--apply] | new lab <id> | new pattern <P-0000> <title> | serve'
+      'Команды: validate | doctor | build [--check] | contrast | audit | plan [--write] | health | lean | agents [--check] | org | sync --remote <snapshot> | run [--apply] | new lab <id> | new pattern <P-0000> <title> | serve'
     );
     process.exitCode = cmd ? 1 : 0;
 }

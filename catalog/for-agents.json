@@ -1,0 +1,249 @@
+{
+  "format": "labs.for-agents/1",
+  "purposes": [
+    "взять готовый паттерн, а не изобретать",
+    "найти, кто уже решил задачу в этом домене",
+    "увидеть, какие соглашения приняты и где они нарушены"
+  ],
+  "how_to_use": [
+    "шаг 1: найди паттерн по tags или title в разделе take",
+    "шаг 2: возьми take_from[].repo и проверь, что ref существует в репозитории",
+    "шаг 3: если verified=false — считай это заявкой, а не фактом",
+    "шаг 4: чтобы предложить своё решение, добавь provides в registry/labs/<id>.yaml"
+  ],
+  "stats": {
+    "labs": 4,
+    "patterns": 5,
+    "edges": 28,
+    "patterns_with_code": 0,
+    "packages_claimed": 4,
+    "packages_verified": 0
+  },
+  "caveat": "пакетов 4, найдено в репозиториях 0: остальное — заявки, проверяй перед использованием",
+  "take": [
+    {
+      "id": "P-0001",
+      "title": "Каркас кабинета — каталог, инспектор, чек-лист",
+      "status": "adopted",
+      "maturity": "stable",
+      "tags": [
+        "ui",
+        "layout",
+        "shell"
+      ],
+      "package": "labs-template",
+      "has_code": false,
+      "take_from": [
+        {
+          "lab": "parts",
+          "repo": "https://github.com/Ulyanique/parts.lab.proto-4",
+          "package": "labs-template",
+          "verified": false,
+          "path": null,
+          "note": "заявлено, но в репозитории нет"
+        }
+      ],
+      "adopted_by": [
+        "mat",
+        "organ",
+        "parts"
+      ],
+      "proof": "применим в нескольких проектах"
+    },
+    {
+      "id": "P-0002",
+      "title": "Адаптер границы — изоляция внешнего формата за одним модулем",
+      "status": "adopted",
+      "maturity": "stable",
+      "tags": [
+        "architecture",
+        "boundaries",
+        "interop"
+      ],
+      "package": "labs-export",
+      "has_code": false,
+      "take_from": [
+        {
+          "lab": "mat",
+          "repo": "https://github.com/Ulyanique/mat.lab.proto-2",
+          "package": "labs-export",
+          "verified": false,
+          "path": null,
+          "note": "заявлено, но в репозитории нет"
+        }
+      ],
+      "adopted_by": [
+        "archon",
+        "fx",
+        "mat",
+        "organ",
+        "parts"
+      ],
+      "proof": "применим в нескольких проектах"
+    },
+    {
+      "id": "P-0003",
+      "title": "Состояние в адресе — ссылка как источник истины",
+      "status": "adopted",
+      "maturity": "emerging",
+      "tags": [
+        "state",
+        "url",
+        "sharing"
+      ],
+      "package": null,
+      "has_code": false,
+      "take_from": [
+        {
+          "lab": "organ",
+          "repo": "https://github.com/Ulyanique/organ.lab.proto-2",
+          "package": null,
+          "verified": false,
+          "path": null,
+          "note": "паттерн без пакета: копируется из описания"
+        }
+      ],
+      "adopted_by": [
+        "organ",
+        "parts"
+      ],
+      "proof": "применим в нескольких проектах"
+    },
+    {
+      "id": "P-0004",
+      "title": "Детерминированный генератор — сид на входе, воспроизводимость на выходе",
+      "status": "adopted",
+      "maturity": "stable",
+      "tags": [
+        "determinism",
+        "testing",
+        "generation"
+      ],
+      "package": "labs-rng",
+      "has_code": false,
+      "take_from": [],
+      "adopted_by": [
+        "archon"
+      ],
+      "proof": "один проект"
+    },
+    {
+      "id": "P-0005",
+      "title": "Порт-и-адаптер для агентов — один инструмент, одна операция",
+      "status": "proposed",
+      "maturity": "experiment",
+      "tags": [
+        "ai",
+        "mcp",
+        "automation"
+      ],
+      "package": null,
+      "has_code": false,
+      "take_from": [],
+      "adopted_by": [],
+      "proof": "один проект"
+    }
+  ],
+  "offers": [
+    {
+      "lab": "fx",
+      "name": "fx.lab",
+      "repo": "https://github.com/Ulyanique/fx.lab.proto-2",
+      "domain": "media",
+      "stage": "spike",
+      "patterns": [],
+      "packages": [],
+      "borrows": [
+        "P-0002"
+      ]
+    },
+    {
+      "lab": "mat",
+      "name": "mat.lab",
+      "repo": "https://github.com/Ulyanique/mat.lab.proto-2",
+      "domain": "media",
+      "stage": "beta",
+      "patterns": [
+        {
+          "id": "P-0002",
+          "description": "Адаптер границы — изоляция внешнего формата за одним модулем"
+        }
+      ],
+      "packages": [
+        {
+          "name": "labs-rng",
+          "verified": false,
+          "path": null,
+          "note": "заявлено, но в репозитории нет"
+        },
+        {
+          "name": "labs-visual",
+          "verified": false,
+          "path": null,
+          "note": "заявлено, но в репозитории нет"
+        },
+        {
+          "name": "labs-export",
+          "verified": false,
+          "path": null,
+          "note": "заявлено, но в репозитории нет"
+        }
+      ],
+      "borrows": [
+        "P-0001",
+        "P-0002"
+      ]
+    },
+    {
+      "lab": "organ",
+      "name": "organ.lab",
+      "repo": "https://github.com/Ulyanique/organ.lab.proto-2",
+      "domain": "devtools",
+      "stage": "spike",
+      "patterns": [
+        {
+          "id": "P-0003",
+          "description": "Состояние в адресе — ссылка как источник истины"
+        }
+      ],
+      "packages": [],
+      "borrows": [
+        "P-0001",
+        "P-0002",
+        "P-0003"
+      ]
+    },
+    {
+      "lab": "parts",
+      "name": "parts.lab",
+      "repo": "https://github.com/Ulyanique/parts.lab.proto-4",
+      "domain": "devtools",
+      "stage": "beta",
+      "patterns": [
+        {
+          "id": "P-0001",
+          "description": "Каркас кабинета — каталог, инспектор, чек-лист"
+        }
+      ],
+      "packages": [
+        {
+          "name": "labs-export",
+          "verified": false,
+          "path": null,
+          "note": "заявлено, но в репозитории нет"
+        }
+      ],
+      "borrows": [
+        "P-0001",
+        "P-0002",
+        "P-0003"
+      ]
+    }
+  ],
+  "glossary": {
+    "pattern": "приём с описанием и владельцем; можно скопировать или подключить пакетом",
+    "provides": "лаборатория заявляет, что даёт это другим",
+    "uses": "лаборатория заявляет, что берёт это у других",
+    "adopted_by": "кто реально использует — доказательство применимости"
+  }
+}

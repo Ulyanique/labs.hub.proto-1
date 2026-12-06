@@ -5,6 +5,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as hub from '../scripts/hub.mjs';
 import { validate, splitFrontMatter, loadLabs, loadPatterns } from '../scripts/hub.mjs';
+import Ajv2020 from 'ajv/dist/2020.js';
+import addFormats from 'ajv-formats';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -851,4 +853,55 @@ test('чип не ломает строку списка', () => {
   // min-height допустим (растёт), фиксированный height — нет.
   assert.equal(/(^|[^-])height:\s*16px/m.test(chip), false, 'у чипа фиксированная высота');
   assert.match(chip, /min-height/, 'высота чипа не растёт вместе с содержимым');
+});
+
+// --- центр стандартизации: агент должен понять, что можно взять ------------
+// Владелец: «дать агенту ссылку, и он поймёт, что можно взять».
+// Значит контракт должен быть валидным, достоверным и не врать про заявки.
+
+test('агент: контракт for-agents.json валиден по схеме', () => {
+  const schema = JSON.parse(fs.readFileSync(path.join(ROOT, 'contracts', 'labs.for-agents.schema.json'), 'utf8'));
+  const data = JSON.parse(fs.readFileSync(path.join(ROOT, 'catalog', 'for-agents.json'), 'utf8'));
+  const ajv = new Ajv2020({ allErrors: true, strict: false });
+  addFormats(ajv);
+  const ok = ajv.validate(schema, data);
+  assert.ok(ok, `контракт невалиден: ${JSON.stringify(ajv.errors).slice(0, 300)}`);
+});
+
+test('агент: указатель AGENTS.md существует и ссылается на контракт', () => {
+  const md = fs.readFileSync(path.join(ROOT, 'AGENTS.md'), 'utf8');
+  assert.match(md, /catalog\/for-agents\.json/, 'указатель не ссылается на контракт');
+  assert.match(md, /verified/, 'не объясняет, что значит verified');
+  // Указатель обязан предупреждать, что часть данных — заявки.
+  assert.match(md, /заявк/i, 'не предупреждает о непроверенных заявках');
+});
+
+test('агент: README ведёт к указателю первым делом', () => {
+  const readme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
+  assert.match(readme, /AGENTS\.md/, 'README не ведёт к AGENTS.md');
+  const iAgents = readme.indexOf('AGENTS.md');
+  const iEnd = readme.indexOf('## Что уже есть');
+  assert.ok(iAgents < iEnd, 'ссылка для агента спрятана ниже вводной части');
+});
+
+test('агент: verified не врёт — package без находки не считается кодом', () => {
+  const data = JSON.parse(fs.readFileSync(path.join(ROOT, 'catalog', 'for-agents.json'), 'utf8'));
+  for (const p of data.take) {
+    const anyVerified = p.take_from.some((t) => t.verified);
+    assert.equal(p.has_code, anyVerified, `${p.id}: has_code не совпадает с verified`);
+    for (const t of p.take_from) {
+      // verified=true обязан иметь путь: иначе агент не найдёт, что брать.
+      if (t.verified) assert.ok(t.path, `${p.id}/${t.lab}: verified без path`);
+    }
+  }
+});
+
+test('агент: caveat честно отражает долю проверенного', () => {
+  const data = JSON.parse(fs.readFileSync(path.join(ROOT, 'catalog', 'for-agents.json'), 'utf8'));
+  const { packages_claimed: c, packages_verified: v } = data.stats;
+  if (c > 0 && v < c) {
+    assert.match(data.caveat, /заявки/, 'при непроверенном caveat не предупреждает');
+    assert.ok(data.caveat.includes(String(v)) || data.caveat.includes(String(c)), 'caveat без чисел');
+  }
+  assert.ok(v <= c, 'проверено больше, чем заявлено');
 });

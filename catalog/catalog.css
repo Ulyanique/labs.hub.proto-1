@@ -863,3 +863,12 @@ tr.target {
 @media (pointer: coarse) {
   .hero-facts { gap: 20px; }
 }
+
+.hero-agent {
+  margin: 12px 0 0;
+  font-size: var(--lab-text-small);
+  color: var(--lab-color-ink-muted);
+}
+
+.hero-agent a.plain { color: var(--lab-color-accent); text-decoration: none; }
+.hero-agent a.plain:hover { text-decoration: underline; }

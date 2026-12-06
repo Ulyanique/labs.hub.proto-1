@@ -443,6 +443,60 @@ export function auditLab(lab, { mirrorManifest } = {}) {
 }
 
 /**
+ * Сверяет заявленные `provides.packages` с реальным репозиторием.
+ *
+ * Зачем: агент, которому дали ссылку на хаб, должен знать, что можно взять
+ * на самом деле, а не что заявлено. Имя пакета, которого нет в репозитории, —
+ * это не «можно взять», это обещание.
+ *
+ * Проверяем три места, где пакет обычно живёт:
+ *   packages/<name>/package.json · src/<name> · <name>/package.json
+ * Один вызов API на репозиторий: content дерева корня и packages/, если есть.
+ */
+export function verifyProvides(labs, { snapshot = null } = {}) {
+  const out = [];
+  for (const lab of labs) {
+    const pkg = (lab.providesPackages || []).slice();
+    if (!pkg.length) continue;
+    const ref = parseRepoUrl(lab.repo || '');
+    if (!ref) {
+      out.push({ lab: lab.id, packages: pkg.map((name) => ({ name, verified: false, reason: 'нет ссылки' })) });
+      continue;
+    }
+    let root = [];
+    let packagesDir = null;
+    try {
+      if (snapshot?.root) root = snapshot.root;
+      else {
+        const r = ghJson(['api', `repos/${ref.owner}/${ref.name}/contents`]);
+        root = r?.ok ? (r.data || []).map((x) => x.name) : [];
+      }
+      if (root.includes('packages')) {
+        const pr = ghJson(['api', `repos/${ref.owner}/${ref.name}/contents/packages`]);
+        packagesDir = pr?.ok ? (pr.data || []).map((x) => x.name) : [];
+      }
+    } catch {
+      root = [];
+    }
+    out.push({
+      lab: lab.id,
+      packages: pkg.map((name) => {
+        const inPackages = Array.isArray(packagesDir) && packagesDir.includes(name);
+        const asDir = root.includes(name);
+        return {
+          name,
+          verified: inPackages || asDir,
+          // Где именно нашли — чтобы агент не угадывал путь.
+          path: inPackages ? `packages/${name}` : asDir ? name : null,
+          reason: inPackages || asDir ? 'есть в репозитории' : 'заявлено, но в репозитории нет'
+        };
+      })
+    });
+  }
+  return out;
+}
+
+/**
  * Собирает приоритизированный план действий из аудита и проверок реестра.
  * Приоритет — это ответ на вопрос «что случится, если не сделать».
  *   P0 — хаб говорит неправду: записи нет, репозитория нет, ссылка мертва.

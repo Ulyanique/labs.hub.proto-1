@@ -1,0 +1,106 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://labs.local/contracts/labs.for-agents.schema.json",
+  "title": "LABS · контракт для агента",
+  "description": "Ответ на вопрос «что можно взять». Стабилен: агент читает один раз и строит план. Поле verified отражает проверку по репозиторию, а не заявку реестра.",
+  "type": "object",
+  "required": ["format", "purposes", "how_to_use", "stats", "caveat", "take", "offers"],
+  "additionalProperties": false,
+  "properties": {
+    "format": { "const": "labs.for-agents/1" },
+    "purposes": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+    "how_to_use": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+    "stats": {
+      "type": "object",
+      "required": ["labs", "patterns", "edges", "patterns_with_code", "packages_claimed", "packages_verified"],
+      "additionalProperties": false,
+      "properties": {
+        "labs": { "type": "integer", "minimum": 0 },
+        "patterns": { "type": "integer", "minimum": 0 },
+        "edges": { "type": "integer", "minimum": 0 },
+        "patterns_with_code": { "type": "integer", "minimum": 0 },
+        "packages_claimed": { "type": "integer", "minimum": 0 },
+        "packages_verified": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "caveat": { "type": "string", "minLength": 1 },
+    "take": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "title", "status", "maturity", "tags", "has_code", "take_from", "adopted_by", "proof"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "pattern": "^P-[0-9]{4}$" },
+          "title": { "type": "string", "minLength": 1 },
+          "status": { "type": "string" },
+          "maturity": { "type": "string" },
+          "tags": { "type": "array", "items": { "type": "string" } },
+          "package": { "type": ["string", "null"] },
+          "has_code": { "type": "boolean" },
+          "take_from": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["lab", "verified"],
+              "additionalProperties": false,
+              "properties": {
+                "lab": { "type": "string" },
+                "repo": { "type": ["string", "null"] },
+                "package": { "type": ["string", "null"] },
+                "verified": { "type": "boolean" },
+                "path": { "type": ["string", "null"] },
+                "note": { "type": "string" }
+              }
+            }
+          },
+          "adopted_by": { "type": "array", "items": { "type": "string" } },
+          "proof": { "type": "string" }
+        }
+      }
+    },
+    "offers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["lab", "name", "repo", "domain", "stage", "patterns", "packages", "borrows"],
+        "additionalProperties": false,
+        "properties": {
+          "lab": { "type": "string" },
+          "name": { "type": "string" },
+          "repo": { "type": ["string", "null"] },
+          "domain": { "type": "string" },
+          "stage": { "type": "string" },
+          "patterns": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id"],
+              "additionalProperties": false,
+              "properties": {
+                "id": { "type": "string" },
+                "description": { "type": ["string", "null"] }
+              }
+            }
+          },
+          "packages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["name", "verified"],
+              "additionalProperties": false,
+              "properties": {
+                "name": { "type": "string" },
+                "verified": { "type": "boolean" },
+                "path": { "type": ["string", "null"] },
+                "note": { "type": "string" }
+              }
+            }
+          },
+          "borrows": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    },
+    "glossary": { "type": "object", "additionalProperties": { "type": "string" } }
+  }
+}
