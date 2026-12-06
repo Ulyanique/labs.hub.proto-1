@@ -1,0 +1,466 @@
+{
+  "generatedAt": "2026-12-06T13:50:42.303Z",
+  "labs": [
+    {
+      "id": "archon",
+      "name": "archon.lab",
+      "mission": "Мир Archon — игровые системы, правила и симуляция в общей вселенной.",
+      "domain": "experimental",
+      "stage": "mvp",
+      "reviewBy": "2027-02-15",
+      "repo": "https://github.com/Ulyanique/archon.game.proto-3",
+      "tags": [
+        "game",
+        "worldbuilding",
+        "simulation"
+      ],
+      "usesPatterns": [
+        "P-0002",
+        "P-0004"
+      ],
+      "usesPackages": [
+        "labs-ui-tokens",
+        "labs-rng"
+      ],
+      "providesPatterns": [],
+      "providesPackages": [],
+      "publishes": [],
+      "subscribes": [],
+      "agentReady": false,
+      "active": false,
+      "activeReason": "отложена владельцем 2026-12-05; заявка P-0004 не подтверждена кодом (59× Math.random), состав ведёт владелец"
+    },
+    {
+      "id": "cinematic",
+      "name": "cinematic.lab",
+      "mission": "Кинематографические сцены и постановка кадра — свет, композиция, движение.",
+      "domain": "media",
+      "stage": "beta",
+      "reviewBy": "2027-02-01",
+      "repo": "https://github.com/Ulyanique/cinematic.lab.proto-6",
+      "tags": [
+        "cinematography",
+        "camera",
+        "lighting",
+        "scenes"
+      ],
+      "usesPatterns": [],
+      "usesPackages": [
+        "labs-ui-tokens"
+      ],
+      "providesPatterns": [],
+      "providesPackages": [],
+      "publishes": [],
+      "subscribes": [],
+      "agentReady": false,
+      "active": false,
+      "activeReason": "отложена владельцем 2026-12-05; карточка сохранена: у линии шесть прототипов, решение о консолидации за владельцем"
+    },
+    {
+      "id": "fx",
+      "name": "fx.lab",
+      "mission": "Визуальные эффекты и процедурная графика для продуктов экосистемы.",
+      "domain": "media",
+      "stage": "spike",
+      "reviewBy": "2027-03-01",
+      "repo": "https://github.com/Ulyanique/fx.lab.proto-2",
+      "tags": [
+        "vfx",
+        "shaders",
+        "procedural"
+      ],
+      "usesPatterns": [
+        "P-0002"
+      ],
+      "usesPackages": [
+        "labs-ui-tokens",
+        "labs-rng"
+      ],
+      "providesPatterns": [],
+      "providesPackages": [],
+      "publishes": [],
+      "subscribes": [],
+      "agentReady": false,
+      "active": true,
+      "activeReason": null
+    },
+    {
+      "id": "mat",
+      "name": "mat.lab",
+      "mission": "Библиотека процедурных материалов PBR и обмен appearance-данными между лабораториями.",
+      "domain": "media",
+      "stage": "beta",
+      "reviewBy": "2027-03-01",
+      "repo": "https://github.com/Ulyanique/mat.lab.proto-2",
+      "tags": [
+        "pbr",
+        "materials",
+        "shaders",
+        "rendering"
+      ],
+      "usesPatterns": [
+        "P-0001",
+        "P-0002"
+      ],
+      "usesPackages": [
+        "labs-rng",
+        "labs-ui-tokens",
+        "labs-visual",
+        "labs-export",
+        "labs-template"
+      ],
+      "providesPatterns": [
+        "P-0002"
+      ],
+      "providesPackages": [
+        "labs-rng",
+        "labs-visual",
+        "labs-export"
+      ],
+      "publishes": [
+        "lab.material.published"
+      ],
+      "subscribes": [
+        "lab.catalog.updated"
+      ],
+      "agentReady": true,
+      "active": true,
+      "activeReason": null
+    },
+    {
+      "id": "organ",
+      "name": "organ.lab",
+      "mission": "Организация и визуальный порядок — раскладки, каталоги, навигация для разнородных продуктов.",
+      "domain": "devtools",
+      "stage": "spike",
+      "reviewBy": "2027-04-01",
+      "repo": "https://github.com/Ulyanique/organ.lab.proto-2",
+      "tags": [
+        "ux",
+        "layout",
+        "taxonomy"
+      ],
+      "usesPatterns": [
+        "P-0001",
+        "P-0002",
+        "P-0003"
+      ],
+      "usesPackages": [
+        "labs-ui-tokens",
+        "labs-template"
+      ],
+      "providesPatterns": [
+        "P-0003"
+      ],
+      "providesPackages": [],
+      "publishes": [],
+      "subscribes": [],
+      "agentReady": false,
+      "active": true,
+      "activeReason": null
+    },
+    {
+      "id": "parts",
+      "name": "parts.lab",
+      "mission": "Генераторы стандартных деталей — инженерные библиотеки, спецификации и экспорт в машиностроительные форматы.",
+      "domain": "devtools",
+      "stage": "beta",
+      "reviewBy": "2027-03-01",
+      "repo": "https://github.com/Ulyanique/parts.lab.proto-4",
+      "tags": [
+        "cad",
+        "engineering",
+        "generators",
+        "export"
+      ],
+      "usesPatterns": [
+        "P-0001",
+        "P-0002",
+        "P-0003"
+      ],
+      "usesPackages": [
+        "labs-rng",
+        "labs-ui-tokens",
+        "labs-template"
+      ],
+      "providesPatterns": [
+        "P-0001"
+      ],
+      "providesPackages": [
+        "labs-export"
+      ],
+      "publishes": [
+        "lab.catalog.updated"
+      ],
+      "subscribes": [],
+      "agentReady": true,
+      "active": true,
+      "activeReason": null
+    }
+  ],
+  "patterns": [
+    {
+      "id": "P-0001",
+      "title": "Каркас кабинета — каталог, инспектор, чек-лист",
+      "status": "adopted",
+      "maturity": "stable",
+      "owner": "Ulyanique",
+      "reviewBy": "2027-06-01",
+      "package": "labs-template",
+      "tags": [
+        "ui",
+        "layout",
+        "shell"
+      ],
+      "adopters": [
+        "mat",
+        "organ",
+        "parts"
+      ],
+      "providers": [
+        "parts"
+      ]
+    },
+    {
+      "id": "P-0002",
+      "title": "Адаптер границы — изоляция внешнего формата за одним модулем",
+      "status": "adopted",
+      "maturity": "stable",
+      "owner": "Ulyanique",
+      "reviewBy": "2027-06-01",
+      "package": "labs-export",
+      "tags": [
+        "architecture",
+        "boundaries",
+        "interop"
+      ],
+      "adopters": [
+        "archon",
+        "fx",
+        "mat",
+        "organ",
+        "parts"
+      ],
+      "providers": [
+        "mat"
+      ]
+    },
+    {
+      "id": "P-0003",
+      "title": "Состояние в адресе — ссылка как источник истины",
+      "status": "adopted",
+      "maturity": "emerging",
+      "owner": "Ulyanique",
+      "reviewBy": "2027-06-01",
+      "tags": [
+        "state",
+        "url",
+        "sharing"
+      ],
+      "adopters": [
+        "organ",
+        "parts"
+      ],
+      "providers": [
+        "organ"
+      ]
+    },
+    {
+      "id": "P-0004",
+      "title": "Детерминированный генератор — сид на входе, воспроизводимость на выходе",
+      "status": "adopted",
+      "maturity": "stable",
+      "owner": "Ulyanique",
+      "reviewBy": "2027-06-01",
+      "package": "labs-rng",
+      "tags": [
+        "determinism",
+        "testing",
+        "generation"
+      ],
+      "adopters": [
+        "archon"
+      ],
+      "providers": [
+        "hub"
+      ]
+    },
+    {
+      "id": "P-0005",
+      "title": "Порт-и-адаптер для агентов — один инструмент, одна операция",
+      "status": "proposed",
+      "maturity": "experiment",
+      "owner": "Ulyanique",
+      "reviewBy": "2027-03-05",
+      "package": null,
+      "tags": [
+        "ai",
+        "mcp",
+        "automation"
+      ],
+      "adopters": [],
+      "providers": []
+    },
+    {
+      "id": "P-0006",
+      "title": "Стиль интерфейса — строгий инженерный минимализм",
+      "status": "proposed",
+      "maturity": "emerging",
+      "owner": "Ulyanique",
+      "reviewBy": "2027-06-05",
+      "package": "labs-ui-tokens",
+      "tags": [
+        "ui",
+        "style",
+        "tokens",
+        "design-system"
+      ],
+      "adopters": [],
+      "providers": [
+        "hub"
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "from": "archon",
+      "to": "P-0002",
+      "kind": "uses-pattern"
+    },
+    {
+      "from": "archon",
+      "to": "P-0004",
+      "kind": "uses-pattern"
+    },
+    {
+      "from": "fx",
+      "to": "P-0002",
+      "kind": "uses-pattern"
+    },
+    {
+      "from": "mat",
+      "to": "P-0001",
+      "kind": "uses-pattern"
+    },
+    {
+      "from": "mat",
+      "to": "P-0002",
+      "kind": "uses-pattern"
+    },
+    {
+      "from": "organ",
+      "to": "P-0001",
+      "kind": "uses-pattern"
+    },
+    {
+      "from": "organ",
+      "to": "P-0002",
+      "kind": "uses-pattern"
+    },
+    {
+      "from": "organ",
+      "to": "P-0003",
+      "kind": "uses-pattern"
+    },
+    {
+      "from": "parts",
+      "to": "P-0001",
+      "kind": "uses-pattern"
+    },
+    {
+      "from": "parts",
+      "to": "P-0002",
+      "kind": "uses-pattern"
+    },
+    {
+      "from": "parts",
+      "to": "P-0003",
+      "kind": "uses-pattern"
+    },
+    {
+      "from": "archon",
+      "to": "labs-ui-tokens",
+      "kind": "uses-package"
+    },
+    {
+      "from": "archon",
+      "to": "labs-rng",
+      "kind": "uses-package"
+    },
+    {
+      "from": "cinematic",
+      "to": "labs-ui-tokens",
+      "kind": "uses-package"
+    },
+    {
+      "from": "fx",
+      "to": "labs-ui-tokens",
+      "kind": "uses-package"
+    },
+    {
+      "from": "fx",
+      "to": "labs-rng",
+      "kind": "uses-package"
+    },
+    {
+      "from": "mat",
+      "to": "labs-rng",
+      "kind": "uses-package"
+    },
+    {
+      "from": "mat",
+      "to": "labs-ui-tokens",
+      "kind": "uses-package"
+    },
+    {
+      "from": "mat",
+      "to": "labs-visual",
+      "kind": "uses-package"
+    },
+    {
+      "from": "mat",
+      "to": "labs-export",
+      "kind": "uses-package"
+    },
+    {
+      "from": "mat",
+      "to": "labs-template",
+      "kind": "uses-package"
+    },
+    {
+      "from": "organ",
+      "to": "labs-ui-tokens",
+      "kind": "uses-package"
+    },
+    {
+      "from": "organ",
+      "to": "labs-template",
+      "kind": "uses-package"
+    },
+    {
+      "from": "parts",
+      "to": "labs-rng",
+      "kind": "uses-package"
+    },
+    {
+      "from": "parts",
+      "to": "labs-ui-tokens",
+      "kind": "uses-package"
+    },
+    {
+      "from": "parts",
+      "to": "labs-template",
+      "kind": "uses-package"
+    },
+    {
+      "from": "mat",
+      "to": "lab.material.published",
+      "kind": "publishes"
+    },
+    {
+      "from": "parts",
+      "to": "lab.catalog.updated",
+      "kind": "publishes"
+    }
+  ]
+}

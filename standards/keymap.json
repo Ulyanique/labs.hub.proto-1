@@ -1,0 +1,29 @@
+{
+  "$description": "Общая раскладка клавиш лабораторий Ulyanique (LABS, standards/ui-ux.md, раздел «Клавиатура»). Если действие реализовано, у него именно эта клавиша; клавишу из этого списка нельзя занять под другое действие. Сопоставление: code — по event.code (физическая клавиша, работает в русской раскладке) и только без Shift; shiftCode — по event.code с Shift; key — по event.key (символ уже учитывает Shift) и проверяется раньше code. mod — нужен Ctrl или ⌘, без mod Ctrl/⌘ запрещены; Alt не используется. Ввод в полях, contenteditable и автоповтор игнорируются.",
+  "actions": [
+    { "id": "view.fit", "label": "Вписать модель в кадр", "code": ["KeyF", "Home"], "hint": "F", "scope": "viewport" },
+    { "id": "view.iso", "label": "Вид ISO", "code": ["Digit1", "Numpad1"], "hint": "1", "scope": "viewport" },
+    { "id": "view.front", "label": "Вид спереди", "code": ["Digit2", "Numpad2"], "hint": "2", "scope": "viewport" },
+    { "id": "view.top", "label": "Вид сверху", "code": ["Digit3", "Numpad3"], "hint": "3", "scope": "viewport" },
+    { "id": "view.right", "label": "Вид справа", "code": ["Digit4", "Numpad4"], "hint": "4", "scope": "viewport" },
+    { "id": "view.wire", "label": "Каркас", "code": ["KeyW"], "hint": "W", "scope": "viewport" },
+    { "id": "view.rotate", "label": "Автовращение", "code": ["KeyT"], "hint": "T", "scope": "viewport" },
+    { "id": "view.ao", "label": "Затенение в углублениях", "code": ["KeyA"], "hint": "A", "scope": "viewport" },
+    { "id": "view.bbox", "label": "Габаритная рамка", "code": ["KeyB"], "hint": "B", "scope": "viewport" },
+    { "id": "view.section", "label": "Сечение", "code": ["KeyX"], "hint": "X", "scope": "viewport" },
+    { "id": "view.ortho", "label": "Ортографическая проекция", "code": ["KeyO"], "hint": "O", "scope": "viewport" },
+    { "id": "app.search", "label": "Поиск в каталоге или библиотеке", "code": ["Slash"], "key": ["/"], "hint": "/", "scope": "app" },
+    { "id": "app.help", "label": "Справка по клавишам", "key": ["?"], "hint": "?", "scope": "app" },
+    { "id": "app.close", "label": "Закрыть панель или диалог", "key": ["Escape"], "hint": "Esc", "scope": "app" },
+    { "id": "edit.undo", "label": "Отменить", "code": ["KeyZ"], "mod": true, "hint": "Ctrl+Z", "scope": "app" },
+    { "id": "edit.redo", "label": "Повторить", "code": ["KeyY"], "shiftCode": ["KeyZ"], "mod": true, "hint": "Ctrl+Y / Ctrl+Shift+Z", "scope": "app" }
+  ],
+  "domain": {
+    "mat.lab": [
+      { "id": "mat.random", "label": "Случайный материал", "code": ["KeyR"], "hint": "R" },
+      { "id": "mat.vary", "label": "Вариация материала", "code": ["KeyV"], "hint": "V" },
+      { "id": "mat.graph", "label": "Показать или скрыть граф", "code": ["KeyG"], "hint": "G" }
+    ],
+    "parts.lab": []
+  }
+}

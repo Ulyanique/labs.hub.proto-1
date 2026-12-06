@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://labs.hub/schemas/icons.schema.json",
+  "title": "LABS · контракт иконок (ICON-01)",
+  "description": "Иконки в интерфейсах LABS берутся только из lucide. Эмодзи как иконки запрещены. Пользовательские SVG допустимы только для данных (графы, диаграммы), не как пиктограммы интерфейса.",
+  "type": "object",
+  "required": ["schema", "set", "emojiAllowed"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "labs.icons/1" },
+    "set": {
+      "const": "lucide",
+      "description": "Единственный разрешённый набор пиктограмм."
+    },
+    "emojiAllowed": {
+      "const": false,
+      "description": "Эмодзи не используются ни как иконки, ни как маркеры статуса: они не наследуют цвет токена, по-разному рисуются в ОС и ломают монохромную сетку."
+    },
+    "replacement": {
+      "type": "object",
+      "description": "Чем заменить типовые эмодзи. Полный список — docs/icons.md.",
+      "additionalProperties": { "type": "string" }
+    },
+    "sizes": {
+      "type": "array",
+      "description": "Допустимые размеры, px. Кратны сетке 4px (UI-08).",
+      "items": { "enum": [16, 20, 24] }
+    },
+    "strokeWidth": {
+      "type": "number",
+      "description": "Толщина штриха lucide по умолчанию. Менять не следует: иконки должны выглядеть одинаково во всех лабораториях.",
+      "const": 2
+    },
+    "color": {
+      "type": "string",
+      "description": "Иконка не задаёт цвет сама — он всегда приходит из токена --lab-* (UI-01).",
+      "const": "currentColor"
+    },
+    "accessibleLabel": {
+      "type": "string",
+      "description": "Иконка без текста рядом обязана иметь aria-label или скрытый текст; декоративная — aria-hidden=\"true\" (UI-62)."
+    }
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "name": "@labs/hub",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "LABS Hub — контракты, паттерны и каталог экосистемы лабораторий",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "validate": "node scripts/hub.mjs validate",
+    "doctor": "node scripts/hub.mjs doctor",
+    "build": "node scripts/hub.mjs build",
+    "check": "node scripts/hub.mjs build --check",
+    "new": "node scripts/hub.mjs new",
+    "serve": "node scripts/hub.mjs serve",
+    "test": "node --test tests/*.test.mjs",
+    "contrast": "node scripts/hub.mjs contrast",
+    "ui": "node scripts/hub.mjs ui",
+    "audit": "node scripts/hub.mjs audit",
+    "plan": "node scripts/hub.mjs plan",
+    "health": "node scripts/hub.mjs health",
+    "run": "node scripts/hub.mjs run",
+    "all": "npm run validate && npm run contrast && npm test",
+    "sync": "node scripts/hub.mjs sync",
+    "org": "node scripts/hub.mjs org"
+  },
+  "devDependencies": {
+    "@fontsource/inter": "^5.3.0",
+    "@fontsource/jetbrains-mono": "^5.3.0",
+    "ajv": "^8.17.1",
+    "ajv-formats": "^3.0.1",
+    "js-yaml": "^4.1.0",
+    "jsdom": "^31.0.1"
+  }
+}

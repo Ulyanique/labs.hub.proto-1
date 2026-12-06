@@ -1,0 +1,31 @@
+apiVersion: labs/v1
+kind: Lab
+metadata:
+  id: parts
+  name: parts.lab
+  mission: Генераторы стандартных деталей — инженерные библиотеки, спецификации и экспорт в машиностроительные форматы.
+  domain: devtools
+  stage: beta
+  active: true
+  created: 2026-12-03
+  review_by: 2027-03-01
+  owners: [Ulyanique]
+  tags: [cad, engineering, generators, export]
+  links:
+    repo: https://github.com/Ulyanique/parts.lab.proto-4
+spec:
+  stack: { language: TypeScript, ui: React, build: Vite }
+  interfaces:
+    events:
+      publishes: [lab.catalog.updated]
+  uses:
+    patterns: [P-0001, P-0002, P-0003]
+    packages: [labs-rng, labs-ui-tokens, labs-template]
+  provides:
+    patterns: [P-0001]
+    packages: [labs-export]
+  data:
+    classification: public
+    pii: false
+  ai:
+    agent_ready: true

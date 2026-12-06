@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://labs.hub/schemas/hub.schema.json",
+  "title": "LABS Hub Config",
+  "description": "hub.yaml — настройки самого хаба: где живёт источник истины, какие гейты включены.",
+  "type": "object",
+  "required": ["hub", "source"],
+  "additionalProperties": false,
+  "properties": {
+    "hub": { "type": "string", "description": "Имя хаба" },
+    "source": {
+      "type": "object",
+      "required": ["drive_folder", "mirror"],
+      "additionalProperties": false,
+      "properties": {
+        "drive_folder": { "type": "string", "description": "Путь папки обмена в Drive (человеческая, не машинная ссылка)" },
+        "mirror": { "type": "string", "description": "Каталог в репозитории с дословной копией стандарта" },
+        "standard_version": { "type": "string" },
+        "manifest_sha256": { "type": "string", "description": "SHA-256 manifest.json из стандарта; расхождение = хаб увидел новую версию стандарта." }
+      }
+    },
+    "gates": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "require_owner": { "type": "boolean" },
+        "require_review_by": { "type": "boolean" },
+        "max_review_age_days": { "type": "integer", "minimum": 1 },
+        "forbid_orphan_patterns": { "type": "boolean", "description": "Паттерн без ни одного adopter'а в течение N дней → warning." },
+        "require_pattern_for_shared_code": { "type": "boolean", "description": "Общий пакет без паттерна — ошибка." }
+      }
+    }
+  }
+}

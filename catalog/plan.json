@@ -1,0 +1,499 @@
+{
+  "generatedAt": "2026-12-06T12:37:07.685Z",
+  "source": "GitHub API",
+  "health": {
+    "labs": 4,
+    "reuse": {
+      "packagesClaimed": 12,
+      "packagesInstalled": 0,
+      "ratio": 0
+    },
+    "composition": {
+      "active": [
+        "fx",
+        "mat",
+        "organ",
+        "parts"
+      ],
+      "deferred": [
+        "archon",
+        "cinematic"
+      ],
+      "deferredLabs": 2
+    },
+    "reachable": 4,
+    "withStandardsMirror": 1,
+    "withTests": 4,
+    "withCi": 4,
+    "findingsByCode": {
+      "WORK_NOT_MERGED": 4,
+      "TEMPLATE_NAME": 4,
+      "NO_STANDARDS_MIRROR": 3,
+      "EMOJI_AS_ICON": 1,
+      "RNG_PRESENT": 3,
+      "NO_LAB_TOKENS": 4,
+      "HARDCODED_COLORS": 1,
+      "USES_UNBACKED": 4,
+      "MATH_RANDOM_ADVISORY": 2,
+      "AGENT_CLAIM_UNBACKED": 2
+    },
+    "actions": {
+      "P0": 0,
+      "P1": 4,
+      "P2": 5
+    }
+  },
+  "actions": [
+    {
+      "priority": "P1",
+      "target": "4 лабораторий",
+      "code": "ADOPT_LAB_TOKENS",
+      "title": "перевести стили на токены LABS (UI-01)",
+      "why": "UI есть (7 файл(ов)), но токены LABS не используются — единый язык нарушен (UI-01)",
+      "kind": "code",
+      "effort": "M",
+      "id": "A-001",
+      "targets": [
+        "fx",
+        "mat",
+        "organ",
+        "parts"
+      ],
+      "scope": [
+        "fx",
+        "mat",
+        "organ",
+        "parts"
+      ]
+    },
+    {
+      "priority": "P1",
+      "target": "4 лабораторий",
+      "code": "MERGE_WORK_BRANCH",
+      "title": "вливать рабочую ветку в main",
+      "why": "работа на arena/8e5a3058-organ-lab-proto-2 (192 файлов), main — 27: достижения не влиты и не видны потребителям",
+      "kind": "process",
+      "effort": "S",
+      "id": "A-002",
+      "targets": [
+        "fx",
+        "mat",
+        "organ",
+        "parts"
+      ],
+      "scope": [
+        "fx",
+        "mat",
+        "organ",
+        "parts"
+      ]
+    },
+    {
+      "priority": "P1",
+      "target": "Ulyanique",
+      "code": "REGISTER_MISSING_REPOS",
+      "title": "внести в реестр 3 идей или явно исключить",
+      "why": "в организации 44: собственных 22, форков 22; реестр знает 6. Не зарегистрированы: labs.hub (1 версий), circle.animaation (2 версий), PythonManager",
+      "kind": "registry",
+      "ownerAction": true,
+      "effort": "M",
+      "id": "A-003",
+      "targets": [
+        "Ulyanique"
+      ],
+      "scope": [
+        "Ulyanique"
+      ]
+    },
+    {
+      "priority": "P1",
+      "target": "3 лабораторий",
+      "code": "SYNC_STANDARDS",
+      "title": "скопировать standards/ в лаборатории (PR-14)",
+      "why": "стандарт заявляет одинаковую папку во всех репозиториях — сейчас это неправда",
+      "kind": "sync",
+      "effort": "M",
+      "id": "A-004",
+      "targets": [
+        "fx",
+        "mat",
+        "organ"
+      ],
+      "scope": [
+        "fx",
+        "mat",
+        "organ"
+      ]
+    },
+    {
+      "priority": "P2",
+      "target": "4 лабораторий",
+      "code": "LINK_OR_DROP_PACKAGES",
+      "title": "подключить заявленные пакеты или снять заявку",
+      "why": "заявлено использование пакетов без подключения: labs-rng, labs-ui-tokens, labs-visual, labs-export, labs-template — в package.json их нет",
+      "kind": "registry",
+      "effort": "S",
+      "id": "A-005",
+      "targets": [
+        "fx",
+        "mat",
+        "organ",
+        "parts"
+      ],
+      "scope": [
+        "fx",
+        "mat",
+        "organ",
+        "parts"
+      ]
+    },
+    {
+      "priority": "P2",
+      "target": "2 лабораторий",
+      "code": "OFFER_RNG",
+      "title": "предложить seeded-генератор (P-0004)",
+      "why": "Math.random() — 2 вызовов в 2 файлах: воспроизводимость недостижима (P-0004 не заявлен)",
+      "kind": "strategy",
+      "effort": "M",
+      "id": "A-006",
+      "targets": [
+        "mat",
+        "organ"
+      ],
+      "scope": [
+        "mat",
+        "organ"
+      ]
+    },
+    {
+      "priority": "P2",
+      "target": "2 лабораторий",
+      "code": "PATTERN_NO_CODE",
+      "title": "дать P-0004 код или понизить статус",
+      "why": "принятый паттерн без реализации — обещание, которое нельзя проверить",
+      "kind": "pattern",
+      "effort": "M",
+      "id": "A-007",
+      "targets": [
+        "P-0004",
+        "P-0005"
+      ],
+      "scope": [
+        "P-0004",
+        "P-0005"
+      ]
+    },
+    {
+      "priority": "P2",
+      "target": "4 лабораторий",
+      "code": "RENAME_PACKAGE",
+      "title": "переименовать пакет: осталось имя шаблона",
+      "why": "имя пакета `react-vite-tailwind` не переименовано: это имя шаблона, а не проекта",
+      "kind": "code",
+      "effort": "S",
+      "id": "A-008",
+      "targets": [
+        "fx",
+        "mat",
+        "organ",
+        "parts"
+      ],
+      "scope": [
+        "fx",
+        "mat",
+        "organ",
+        "parts"
+      ]
+    },
+    {
+      "priority": "P2",
+      "target": "fx",
+      "code": "REPLACE_EMOJI",
+      "title": "заменить эмодзи на иконки lucide (ICON-01)",
+      "why": "2 эмодзи в UI-файлах — иконки заменяются на lucide (ICON-01)",
+      "kind": "code",
+      "effort": "S",
+      "id": "A-009",
+      "targets": [
+        "fx"
+      ],
+      "scope": [
+        "fx"
+      ]
+    }
+  ],
+  "audit": [
+    {
+      "id": "archon",
+      "repo": "https://github.com/Ulyanique/archon.game.proto-3",
+      "reachable": true,
+      "findings": [
+        {
+          "level": "info",
+          "code": "WORK_NOT_MERGED",
+          "text": "работа на arena/c441a49d-archon-game-proto-3 (185 файлов), main — 115: достижения не влиты и не видны потребителям",
+          "deferred": true
+        },
+        {
+          "level": "info",
+          "code": "TEMPLATE_NAME",
+          "text": "имя пакета `nextjs-postgresql-template` не переименовано: это имя шаблона, а не проекта",
+          "deferred": true
+        },
+        {
+          "level": "info",
+          "code": "NO_STANDARDS_MIRROR",
+          "text": "нет дословной копии стандарта (shared/ или standards/) — PR-14 не выполнен",
+          "deferred": true
+        },
+        {
+          "level": "info",
+          "code": "NO_TEST_SCRIPT",
+          "text": "в package.json нет скрипта test",
+          "deferred": true
+        },
+        {
+          "level": "info",
+          "code": "NO_CI",
+          "text": "нет .github — проверки не автоматизированы",
+          "deferred": true
+        },
+        {
+          "level": "warn",
+          "code": "NONDETERMINISTIC_CODE",
+          "text": "Math.random() — 59 вызовов в 5 файлах при заявленном P-0004: заявка не подтверждается",
+          "deferred": true
+        },
+        {
+          "level": "info",
+          "code": "NO_LAB_TOKENS",
+          "text": "UI есть (4 файл(ов)), но токены LABS не используются — единый язык нарушен (UI-01)",
+          "deferred": true
+        },
+        {
+          "level": "info",
+          "code": "HARDCODED_COLORS",
+          "text": "разовые цвета в 2 UI-файлах — нарушение UI-01",
+          "deferred": true
+        },
+        {
+          "level": "info",
+          "code": "USES_UNBACKED",
+          "text": "заявлено использование пакетов без подключения: labs-ui-tokens, labs-rng — в package.json их нет",
+          "deferred": true
+        }
+      ]
+    },
+    {
+      "id": "cinematic",
+      "repo": "https://github.com/Ulyanique/cinematic.lab.proto-6",
+      "reachable": true,
+      "findings": [
+        {
+          "level": "info",
+          "code": "TEMPLATE_NAME",
+          "text": "имя пакета `react-vite-tailwind` не переименовано: это имя шаблона, а не проекта",
+          "deferred": true
+        },
+        {
+          "level": "info",
+          "code": "NO_STANDARDS_MIRROR",
+          "text": "нет дословной копии стандарта (shared/ или standards/) — PR-14 не выполнен",
+          "deferred": true
+        },
+        {
+          "level": "info",
+          "code": "NO_TEST_SCRIPT",
+          "text": "в package.json нет скрипта test",
+          "deferred": true
+        },
+        {
+          "level": "info",
+          "code": "NO_CI",
+          "text": "нет .github — проверки не автоматизированы",
+          "deferred": true
+        },
+        {
+          "level": "info",
+          "code": "NO_LAB_TOKENS",
+          "text": "UI есть (1 файл(ов)), но токены LABS не используются — единый язык нарушен (UI-01)",
+          "deferred": true
+        },
+        {
+          "level": "info",
+          "code": "USES_UNBACKED",
+          "text": "заявлено использование пакетов без подключения: labs-ui-tokens — в package.json их нет",
+          "deferred": true
+        }
+      ]
+    },
+    {
+      "id": "fx",
+      "repo": "https://github.com/Ulyanique/fx.lab.proto-2",
+      "reachable": true,
+      "findings": [
+        {
+          "level": "warn",
+          "code": "WORK_NOT_MERGED",
+          "text": "работа на arena/03312514-fx-lab-proto-2 (60 файлов), main — 36: достижения не влиты и не видны потребителям"
+        },
+        {
+          "level": "info",
+          "code": "TEMPLATE_NAME",
+          "text": "имя пакета `react-vite-tailwind` не переименовано: это имя шаблона, а не проекта"
+        },
+        {
+          "level": "warn",
+          "code": "NO_STANDARDS_MIRROR",
+          "text": "нет дословной копии стандарта (shared/ или standards/) — PR-14 не выполнен"
+        },
+        {
+          "level": "warn",
+          "code": "EMOJI_AS_ICON",
+          "text": "2 эмодзи в UI-файлах — иконки заменяются на lucide (ICON-01)"
+        },
+        {
+          "level": "info",
+          "code": "RNG_PRESENT",
+          "text": "детерминированный генератор найден в 1 файл(ах)"
+        },
+        {
+          "level": "warn",
+          "code": "NO_LAB_TOKENS",
+          "text": "UI есть (7 файл(ов)), но токены LABS не используются — единый язык нарушен (UI-01)"
+        },
+        {
+          "level": "warn",
+          "code": "HARDCODED_COLORS",
+          "text": "разовые цвета в 2 UI-файлах — нарушение UI-01"
+        },
+        {
+          "level": "warn",
+          "code": "USES_UNBACKED",
+          "text": "заявлено использование пакетов без подключения: labs-ui-tokens, labs-rng — в package.json их нет"
+        }
+      ]
+    },
+    {
+      "id": "mat",
+      "repo": "https://github.com/Ulyanique/mat.lab.proto-2",
+      "reachable": true,
+      "findings": [
+        {
+          "level": "warn",
+          "code": "WORK_NOT_MERGED",
+          "text": "работа на arena/0a4cc008-mat-lab-proto-2 (381 файлов), main — 36: достижения не влиты и не видны потребителям"
+        },
+        {
+          "level": "info",
+          "code": "TEMPLATE_NAME",
+          "text": "имя пакета `mat-lab-proto-2` не переименовано: это имя шаблона, а не проекта"
+        },
+        {
+          "level": "warn",
+          "code": "NO_STANDARDS_MIRROR",
+          "text": "нет дословной копии стандарта (shared/ или standards/) — PR-14 не выполнен"
+        },
+        {
+          "level": "info",
+          "code": "MATH_RANDOM_ADVISORY",
+          "text": "Math.random() — 2 вызовов в 2 файлах: воспроизводимость недостижима (P-0004 не заявлен)"
+        },
+        {
+          "level": "info",
+          "code": "RNG_PRESENT",
+          "text": "детерминированный генератор найден в 2 файл(ах)"
+        },
+        {
+          "level": "warn",
+          "code": "NO_LAB_TOKENS",
+          "text": "UI есть (4 файл(ов)), но токены LABS не используются — единый язык нарушен (UI-01)"
+        },
+        {
+          "level": "warn",
+          "code": "AGENT_CLAIM_UNBACKED",
+          "text": "заявлено «готов к агентам», но в репозитории нет lab.yaml"
+        },
+        {
+          "level": "warn",
+          "code": "USES_UNBACKED",
+          "text": "заявлено использование пакетов без подключения: labs-rng, labs-ui-tokens, labs-visual, labs-export, labs-template — в package.json их нет"
+        }
+      ]
+    },
+    {
+      "id": "organ",
+      "repo": "https://github.com/Ulyanique/organ.lab.proto-2",
+      "reachable": true,
+      "findings": [
+        {
+          "level": "warn",
+          "code": "WORK_NOT_MERGED",
+          "text": "работа на arena/8e5a3058-organ-lab-proto-2 (192 файлов), main — 27: достижения не влиты и не видны потребителям"
+        },
+        {
+          "level": "info",
+          "code": "TEMPLATE_NAME",
+          "text": "имя пакета `organum-infinitum` не переименовано: это имя шаблона, а не проекта"
+        },
+        {
+          "level": "warn",
+          "code": "NO_STANDARDS_MIRROR",
+          "text": "нет дословной копии стандарта (shared/ или standards/) — PR-14 не выполнен"
+        },
+        {
+          "level": "info",
+          "code": "MATH_RANDOM_ADVISORY",
+          "text": "Math.random() — 1 вызовов в 1 файлах: воспроизводимость недостижима (P-0004 не заявлен)"
+        },
+        {
+          "level": "info",
+          "code": "RNG_PRESENT",
+          "text": "детерминированный генератор найден в 1 файл(ах)"
+        },
+        {
+          "level": "warn",
+          "code": "NO_LAB_TOKENS",
+          "text": "UI есть (1 файл(ов)), но токены LABS не используются — единый язык нарушен (UI-01)"
+        },
+        {
+          "level": "warn",
+          "code": "USES_UNBACKED",
+          "text": "заявлено использование пакетов без подключения: labs-ui-tokens, labs-template — в package.json их нет"
+        }
+      ]
+    },
+    {
+      "id": "parts",
+      "repo": "https://github.com/Ulyanique/parts.lab.proto-4",
+      "reachable": true,
+      "findings": [
+        {
+          "level": "warn",
+          "code": "WORK_NOT_MERGED",
+          "text": "работа на arena/7dce8045-parts-lab-proto-4 (263 файлов), main — 70: достижения не влиты и не видны потребителям"
+        },
+        {
+          "level": "info",
+          "code": "TEMPLATE_NAME",
+          "text": "имя пакета `partgen` не переименовано: это имя шаблона, а не проекта"
+        },
+        {
+          "level": "warn",
+          "code": "NO_LAB_TOKENS",
+          "text": "UI есть (1 файл(ов)), но токены LABS не используются — единый язык нарушен (UI-01)"
+        },
+        {
+          "level": "warn",
+          "code": "AGENT_CLAIM_UNBACKED",
+          "text": "заявлено «готов к агентам», но в репозитории нет lab.yaml"
+        },
+        {
+          "level": "warn",
+          "code": "USES_UNBACKED",
+          "text": "заявлено использование пакетов без подключения: labs-rng, labs-ui-tokens, labs-template — в package.json их нет"
+        }
+      ]
+    }
+  ]
+}

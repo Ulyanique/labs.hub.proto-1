@@ -1,0 +1,959 @@
+/*
+ * Каталог LABS Hub — строгий инженерный минимализм (standards/ui-ux.md).
+ *
+ * Правила, которым подчиняется этот файл:
+ *  UI-01 цвет, кегли, размеры, скругления — только через --lab-*; отступы кратны 4px.
+ *  UI-02 две темы, переключатель системная/тёмная/светлая, localStorage lab.theme,
+ *        data-theme на <html> до первой отрисовки.
+ *  UI-03 цвета по роли (bg/panel/line/ink/accent), ошибка — цвет И текст.
+ *  UI-04 Inter для текста, JetBrains Mono для обозначений и чисел; tabular-nums.
+ *  UI-05 шкала 10 / 11 / 12 / 13 (label/small/body/value).
+ *  UI-06 radius 0, теней нет — глубину дают raise и линии (D-1).
+ *  UI-07 контраст ≥ AA, проверяется автоматически (npm run contrast).
+ *  UI-08 сетка 4px, размеры — size.* токены.
+ *  UI-10 каркас: шапка 40px, панель каталога, рабочая область, инспектор.
+ */
+
+
+/* ---------- шрифты (UI-04): локально, без CDN, font-display: swap ---------- */
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/inter-cyrillic-400-normal.woff2") format("woff2");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("/fonts/inter-cyrillic-500-normal.woff2") format("woff2");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("/fonts/inter-cyrillic-600-normal.woff2") format("woff2");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/inter-latin-400-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("/fonts/inter-latin-500-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("/fonts/inter-latin-600-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/jetbrains-mono-cyrillic-400-normal.woff2") format("woff2");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/jetbrains-mono-latin-400-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("/fonts/jetbrains-mono-cyrillic-500-normal.woff2") format("woff2");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("/fonts/jetbrains-mono-latin-500-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--lab-color-bg);
+  color: var(--lab-color-ink);
+  font-family: var(--lab-font-sans);
+  font-size: var(--lab-text-body);
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ---------- шапка (UI-10, ≥ header) ---------- */
+.header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: var(--lab-size-header);
+  padding: 0 16px;
+  background: var(--lab-color-panel);
+  border-bottom: 1px solid var(--lab-color-line);
+  flex: 0 0 auto;
+}
+
+.brand {
+  font-family: var(--lab-font-mono);
+  font-size: var(--lab-text-body);
+  letter-spacing: var(--lab-tracking-brand);
+  text-transform: uppercase;
+  color: var(--lab-color-ink-strong);
+  text-decoration: none;
+}
+
+.header .sep { color: var(--lab-color-ink-faint); }
+
+.header .sub {
+  font-size: var(--lab-text-small);
+  color: var(--lab-color-ink-muted);
+}
+
+.header .spacer { flex: 1; }
+
+/* ---------- элементы управления ---------- */
+.btn {
+  height: var(--lab-size-control);
+  padding: 0 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: transparent;
+  color: var(--lab-color-ink);
+  border: 1px solid var(--lab-color-line-strong);
+  border-radius: var(--lab-radius-control);
+  font-family: var(--lab-font-mono);
+  font-size: var(--lab-text-label);
+  letter-spacing: var(--lab-tracking-label);
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background var(--lab-duration-fast) var(--lab-easing-standard);
+}
+
+.btn:hover { background: var(--lab-color-raise); }
+.btn[aria-pressed="true"] {
+  background: var(--lab-color-raise);
+  color: var(--lab-color-ink-strong);
+  border-color: var(--lab-color-control);
+}
+
+.btn:focus-visible,
+a:focus-visible,
+tr[tabindex]:focus-visible {
+  outline: 2px solid var(--lab-color-focus);
+  outline-offset: 1px;
+}
+
+.seg { display: inline-flex; }
+
+.seg .btn + .btn { border-left: 0; }
+
+/* ---------- каркас ---------- */
+.frame {
+  flex: 1;
+  display: grid;
+  /* Левая панель убрана: она дублировала таблицу реестра теми же шестью
+     лабораториями, но с меньшим числом фактов. Навигация — 01/02/03 в шапке. */
+  grid-template-columns: minmax(0, 1fr) var(--lab-size-panel-end);
+  min-height: 0;
+}
+
+.panel {
+  background: var(--lab-color-panel);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+}
+
+.panel-end { border-left: 1px solid var(--lab-color-line); }
+
+.panel-head {
+  position: sticky;
+  top: 0;
+  z-index: var(--lab-z-overlay);
+  background: var(--lab-color-panel);
+  border-bottom: 1px solid var(--lab-color-line);
+  padding: 8px 12px;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--lab-font-mono);
+  font-size: var(--lab-text-label);
+  letter-spacing: var(--lab-tracking-label);
+  text-transform: uppercase;
+  color: var(--lab-color-ink-muted);
+}
+
+/* ---------- иконки (ICON-01): только lucide, цвет из токена ---------- */
+.icon {
+  flex: none;
+  display: inline-block;
+  vertical-align: -0.15em;
+  color: inherit;
+  stroke-width: 2;
+}
+
+/* Внутри чипа иконка делит цвет с текстом чипа. */
+.chip .icon { flex: none; width: 12px; height: 12px; margin-right: 2px; vertical-align: -0.2em; }
+
+/* Тема: солнце/луна — те же иконки lucide, что и везде. */
+.theme-toggle .icon { display: block; }
+
+.count {
+  font-family: var(--lab-font-mono);
+  font-size: var(--lab-text-label);
+  color: var(--lab-color-ink-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- список лабораторий ---------- */
+.group { padding: 8px 0; }
+
+.group-title {
+  padding: 0 12px 4px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.swatch {
+  width: 6px;
+  height: 6px;
+  flex: 0 0 auto;
+  border: 1px solid currentColor;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 24px;
+  padding: 4px 12px;
+  background: transparent;
+  border: 0;
+  color: var(--lab-color-ink);
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+
+.row {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+}
+
+.row:hover { background: var(--lab-color-raise); }
+
+.row[aria-current="true"] {
+  background: var(--lab-color-raise);
+  box-shadow: inset 2px 0 0 var(--lab-color-accent);
+}
+
+.row-main {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+.row-sub {
+  display: flex;
+  padding-bottom: 4px;
+}
+
+.row .id {
+  font-family: var(--lab-font-mono);
+  font-size: var(--lab-text-small);
+  color: var(--lab-color-ink-strong);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row .n {
+  margin-left: auto;
+  font-family: var(--lab-font-mono);
+  font-size: var(--lab-text-label);
+  color: var(--lab-color-ink-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.row .n.bad { color: var(--lab-color-danger); }
+
+/* ---------- рабочая область ---------- */
+.work {
+  overflow: auto;
+  min-height: 0;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.section {
+  border: 1px solid var(--lab-color-line);
+  border-radius: var(--lab-radius-control);
+  background: var(--lab-color-panel);
+}
+
+.section > .section-head {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--lab-color-line);
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.section > .body { padding: 12px; }
+
+svg { display: block; max-width: 100%; height: auto; }
+
+/* Карта шире экрана — не сжимается в нечитаемое, а прокручивается. */
+.map-scroll { overflow-x: auto; overscroll-behavior-x: contain; }
+.map-scroll > svg { min-width: 720px; }
+
+/* ---------- таблица ---------- */
+/* Широкая таблица в узком месте прокручивается, а не рвёт слова.
+   Прокрутка — на обёртке, потому что position:sticky в thin-контейнере ломается. */
+.table-scroll {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--lab-text-small);
+  font-variant-numeric: tabular-nums;
+  /* Ячейка не должна рвать значения: P-0003 переносится по границе, а не внутри. */
+  table-layout: auto;
+}
+
+table code {
+  white-space: nowrap;
+}
+
+table th, table td {
+  overflow-wrap: anywhere;
+  hyphens: none;
+}
+
+th {
+  text-align: left;
+  font-family: var(--lab-font-mono);
+  font-size: var(--lab-text-label);
+  letter-spacing: var(--lab-tracking-label);
+  text-transform: uppercase;
+  color: var(--lab-color-ink-muted);
+  font-weight: 400;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--lab-color-line);
+  white-space: nowrap;
+}
+
+td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--lab-color-line);
+  vertical-align: top;
+}
+
+tbody tr:last-child td { border-bottom: 0; }
+
+tbody tr { cursor: pointer; }
+tbody tr:hover { background: var(--lab-color-raise); }
+tbody tr[aria-selected="true"] { background: var(--lab-color-raise); box-shadow: inset 2px 0 0 var(--lab-color-accent); }
+
+code {
+  font-family: var(--lab-font-mono);
+  font-size: var(--lab-text-small);
+  color: var(--lab-color-ink-strong);
+}
+
+/* ---------- инспектор ---------- */
+.inspector { padding: 12px; display: flex; flex-direction: column; gap: 16px; }
+
+.field { display: flex; flex-direction: column; gap: 2px; }
+
+.field .v {
+  font-family: var(--lab-font-mono);
+  font-size: var(--lab-text-value);
+  color: var(--lab-color-ink-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+.field .v.wrap { font-size: var(--lab-text-small); line-height: 1.5; }
+
+.title {
+  font-size: var(--lab-text-value);
+  color: var(--lab-color-ink-strong);
+  font-weight: 500;
+  margin: 0;
+}
+
+.hint { color: var(--lab-color-ink-faint); font-size: var(--lab-text-small); }
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  /* Не фиксированная высота: иконка 16px внутри 16px-контейнера вылезала
+     и ломала строку списка. min-height растёт вместе с содержимым. */
+  min-height: 16px;
+  padding: 1px 6px;
+  line-height: 1;
+  border: 1px solid var(--lab-color-line-strong);
+  border-radius: var(--lab-radius-control);
+  font-family: var(--lab-font-mono);
+  font-size: var(--lab-text-label);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--lab-color-ink);
+}
+
+.chip.ok { color: var(--lab-color-ok); border-color: currentColor; }
+.chip.warn { color: var(--lab-color-warn); border-color: currentColor; }
+.chip.bad { color: var(--lab-color-danger); border-color: currentColor; }
+
+.chips { display: flex; flex-wrap: wrap; gap: 4px; }
+
+/* ---------- строка статуса ---------- */
+.statusbar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: var(--lab-size-control);
+  padding: 4px 16px;
+  background: var(--lab-color-panel);
+  border-top: 1px solid var(--lab-color-line);
+  font-family: var(--lab-font-mono);
+  font-size: var(--lab-text-label);
+  letter-spacing: 0.04em;
+  color: var(--lab-color-ink-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.statusbar .spacer { flex: 1; }
+.ok-text { color: var(--lab-color-ok); }
+.warn-text { color: var(--lab-color-warn); }
+.bad-text { color: var(--lab-color-danger); }
+
+/* ---------- адаптив ---------- */
+/* ---------- адаптивность: панели перестраиваются, а не исчезают ----------
+   Правило LABS: интерфейс адаптирован под все размеры и типы экранов.
+   Поэтому на узких экранах каталог и инспектор становятся drawer —
+   содержимое остаётся доступным, а не пропадает. */
+.panel-toggle { display: none; }
+.drawer-only { display: none; }
+.icon-only { padding: 0; width: var(--lab-size-control); justify-content: center; }
+.drawer-close { display: none; }
+
+@media (max-width: 1023px) {
+  .frame { grid-template-columns: minmax(0, 1fr); }
+  .panel-end {
+    position: fixed;
+    top: var(--lab-size-header);
+    right: 0;
+    bottom: 0;
+    width: min(var(--lab-size-drawer-max), 92vw);
+    transform: translateX(100%);
+    transition: transform var(--lab-duration-drawer) ease-out;
+    z-index: var(--lab-z-drawer);
+    border-left: 1px solid var(--lab-color-line);
+    visibility: hidden;
+  }
+  .panel-end.drawer-open { transform: none; visibility: visible; }
+  .panel-toggle[data-open="panel-end"] { display: inline-flex; }
+  .drawer-only { display: flex; }
+  .drawer-close { display: inline-flex; }
+}
+
+@media (max-width: 767px) {
+  .frame { grid-template-columns: minmax(0, 1fr); }
+  /* Затемнение под drawer: касанием закрывается. */
+  body.has-drawer::before {
+    content: '';
+    position: fixed;
+    inset: var(--lab-size-header) 0 0 0;
+    background: var(--lab-color-bg);
+    opacity: 0.72;
+    z-index: var(--lab-z-overlay);
+  }
+  .work { padding: 8px; gap: 8px; }
+  .header { gap: 4px; padding: 0 8px; }
+  .header .sub { display: none; }
+  .btn-text { display: none; }
+}
+
+/* Сенсорные экраны: цели не меньше 44px, независимо от ширины окна. */
+@media (pointer: coarse) {
+  .row { min-height: var(--lab-size-touch); justify-content: center; }
+  .btn { min-height: var(--lab-size-touch); min-width: var(--lab-size-control); }
+  .menu-item { min-height: var(--lab-size-touch); }
+  .panel-head { min-height: var(--lab-size-touch); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; }
+}
+
+/* ---------- утилиты раскладки (вместо inline-стилей, UI-01) ---------- */
+.body-flush { padding: 0; }
+a.plain { color: inherit; }
+table.spaced { margin-top: 12px; }
+
+/* ---------- индикаторы оркестратора ---------- */
+table.meters td { border-bottom: 1px solid var(--lab-color-line); padding: 4px 8px; }
+table.meters td:first-child { width: 40%; color: var(--lab-color-ink-muted); }
+table.meters td.num { text-align: right; font-family: var(--lab-font-mono); font-variant-numeric: tabular-nums; }
+
+.meter {
+  display: block;
+  height: 6px;
+  background: var(--lab-color-raise);
+  border: 1px solid var(--lab-color-line);
+}
+
+.meter > i { display: block; height: 100%; }
+.meter.m-0 > i { width: 0; }
+.meter.m-17 > i { width: 17%; }
+.meter.m-33 > i { width: 33%; }
+.meter.m-50 > i { width: 50%; }
+.meter.m-67 > i { width: 67%; }
+.meter.m-83 > i { width: 83%; }
+.meter.m-100 > i { width: 100%; }
+.meter > i.ok { background: var(--lab-color-ok); }
+.meter > i.warn { background: var(--lab-color-warn); }
+.meter > i.bad { background: var(--lab-color-danger); }
+
+td .hint { display: block; max-width: 42ch; }
+
+/* ---------- контекстные меню ---------- */
+.menu-layer {
+  position: fixed;
+  inset: 0;
+  z-index: var(--lab-z-modal);
+  pointer-events: none;
+}
+
+.menu-layer.open { pointer-events: auto; }
+
+.menu {
+  position: fixed;
+  left: var(--menu-x, 0);
+  top: var(--menu-y, 0);
+  min-width: 200px;
+  max-width: min(320px, 92vw);
+  padding: 4px;
+  background: var(--lab-color-raise);
+  border: 1px solid var(--lab-color-line);
+  border-radius: var(--lab-radius-control);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.menu[hidden],
+.menu-layer:not(.open) .menu {
+  display: none !important;
+}
+
+/* Пока меню закрыто, слой не должен ловить клики и занимать место в потоке. */
+.menu-layer:not(.open) {
+  display: none;
+}
+
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: var(--lab-size-control);
+  padding: 4px 8px;
+  background: transparent;
+  border: 0;
+  color: var(--lab-color-ink);
+  font: inherit;
+  font-size: var(--lab-text-small);
+  text-align: left;
+  cursor: pointer;
+}
+
+.menu-item:hover { background: var(--lab-color-panel); }
+.menu-item:focus-visible { outline: 2px solid var(--lab-color-accent); outline-offset: -2px; }
+.menu-item[aria-disabled="true"] { color: var(--lab-color-ink-faint); cursor: default; }
+.menu-item .icon { flex: none; color: var(--lab-color-ink-muted); }
+
+/* Строка, на которую пришли по ссылке #pattern-… */
+tr.target {
+  background: var(--lab-color-raise);
+  box-shadow: inset 2px 0 0 var(--lab-color-accent);
+}
+
+/* ---------- план оркестратора: карточки, а не таблица ---------- */
+.plan {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.action {
+  background: var(--lab-color-panel);
+  /* Длинное слово переносится только если совсем не влезает. */
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
+/* Свёрнутая карточка — одна строка: приоритет, действие, охват.
+   Восемь раскрытых абзацев занимали весь экран и не читались. */
+.action-sum {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 10px 12px;
+  cursor: pointer;
+  list-style: none;
+  flex-wrap: wrap;
+}
+
+.action-sum::-webkit-details-marker { display: none; }
+
+.action-sum::after {
+  content: '+';
+  margin-left: auto;
+  font-family: var(--lab-font-mono);
+  color: var(--lab-color-ink-faint);
+}
+
+.action details[open] .action-sum::after { content: '−'; }
+.action details[open] .action-sum { border-bottom: 1px solid var(--lab-color-line); }
+
+.action-sum:focus-visible { outline: 2px solid var(--lab-color-accent); outline-offset: -2px; }
+
+.action-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px 12px;
+}
+
+.action-scope {
+  font-family: var(--lab-font-mono);
+  font-size: var(--lab-text-label);
+  color: var(--lab-color-ink-faint);
+  white-space: nowrap;
+}
+
+.action-id {
+  font-family: var(--lab-font-mono);
+  font-size: var(--lab-text-label);
+  color: var(--lab-color-ink-faint);
+  white-space: nowrap;
+}
+
+.action-title {
+  flex: 1 1 140px;
+  min-width: 0;
+  font-size: var(--lab-text-small);
+  color: var(--lab-color-ink-strong);
+}
+
+.action-why {
+  margin: 0;
+  font-size: var(--lab-text-label);
+  line-height: 1.5;
+  color: var(--lab-color-ink-faint);
+  overflow-wrap: break-word;
+}
+
+.action-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-family: var(--lab-font-mono);
+  font-size: var(--lab-text-label);
+  color: var(--lab-color-ink-faint);
+}
+
+.action-meta .who {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.action-meta .effort {
+  margin-left: auto;
+  border: 1px solid var(--lab-color-line);
+  border-radius: var(--lab-radius-control);
+  padding: 0 4px;
+}
+
+/* ---------- навигация по разделам (01/ 02/ 03) ----------
+   Приём взят у ArtCraft: номер раздела как якорь, без боковой панели.
+   Номер — часть структуры, а не украшение: он же есть в заголовках. */
+.toc {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-left: 16px;
+}
+
+.toc a {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  color: var(--lab-color-ink-muted);
+  text-decoration: none;
+  font-size: var(--lab-text-small);
+  white-space: nowrap;
+}
+
+.toc a:hover { color: var(--lab-color-ink-strong); }
+.toc a:focus-visible { outline: 2px solid var(--lab-color-accent); outline-offset: 2px; }
+
+.toc-n {
+  font-family: var(--lab-font-mono);
+  font-size: var(--lab-text-label);
+  color: var(--lab-color-ink-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Номер в заголовке секции: тот же приём, что в навигации. */
+.section-head .label::before {
+  font-family: var(--lab-font-mono);
+  font-size: var(--lab-text-label);
+  color: var(--lab-color-ink-faint);
+  margin-right: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+#labs .section-head .label::before { content: '01'; }
+#patterns .section-head .label::before { content: '02'; }
+#map .section-head .label::before { content: '03'; }
+#orchestrator .section-head .label::before { content: '04'; }
+
+/* На узких экранах навигация уходит из шапки — якоря остаются в заголовках. */
+@media (max-width: 767px) {
+  .toc { display: none; }
+}
+
+@media (pointer: coarse) {
+  .toc a { min-height: var(--lab-size-touch); align-items: center; }
+}
+
+/* ---------- сводка: что это и что найдено ---------- */
+.hero { border-bottom: 1px solid var(--lab-color-line-strong); }
+
+.hero .body { padding: 20px 16px; }
+
+.hero-title {
+  margin: 0 0 8px;
+  font-size: 1.05rem;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  color: var(--lab-color-ink-strong);
+}
+
+.hero-lead {
+  margin: 0 0 16px;
+  max-width: 62ch;
+  font-size: var(--lab-text-small);
+  line-height: 1.6;
+  color: var(--lab-color-ink-muted);
+}
+
+.hero-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px;
+  margin: 0;
+  padding: 12px 0;
+  border-top: 1px solid var(--lab-color-line);
+}
+
+.hero-facts div { display: flex; flex-direction: column; gap: 2px; }
+
+.hero-facts dt {
+  font-family: var(--lab-font-mono);
+  font-size: var(--lab-text-label);
+  color: var(--lab-color-ink-faint);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.hero-facts dd {
+  margin: 0;
+  font-family: var(--lab-font-mono);
+  font-size: var(--lab-text-value);
+  color: var(--lab-color-ink-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+.hero-found {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--lab-text-small);
+  color: var(--lab-color-ink-muted);
+}
+
+.hero-found .n {
+  display: inline-block;
+  min-width: 20px;
+  font-family: var(--lab-font-mono);
+  color: var(--lab-color-warn);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (pointer: coarse) {
+  .hero-facts { gap: 20px; }
+}
+
+.hero-agent {
+  margin: 12px 0 0;
+  font-size: var(--lab-text-small);
+  color: var(--lab-color-ink-muted);
+}
+
+.hero-agent a.plain { color: var(--lab-color-accent); text-decoration: none; }
+.hero-agent a.plain:hover { text-decoration: underline; }
+
+/* --- пакеты как предложения ------------------------------------------------
+   Пакет отвечает на вопрос «зачем мне это», а не только «вот код».
+   Проблема идёт первой: если она не совпадает с твоей, остальное читать
+   незачем. Поэтому поля друг под другом, а не в две колонки. */
+.pkg-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 0;
+  background: var(--lab-color-line);
+}
+
+.pkg {
+  background: var(--lab-color-panel);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pkg-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pkg-name {
+  font-family: var(--lab-font-mono);
+  font-size: 12px;
+  letter-spacing: 0.01em;
+}
+
+.pkg-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+}
+
+.pkg-field {
+  display: grid;
+  grid-template-columns: 96px 1fr;
+  gap: 8px;
+  align-items: baseline;
+}
+
+.pkg-field dt {
+  font-size: 9.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--lab-color-ink-faint);
+  font-family: var(--lab-font-mono);
+}
+
+.pkg-field dd {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--lab-color-ink);
+}
+
+.pkg-field:first-child dd { color: var(--lab-color-ink); }
+
+.pkg-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding-top: 8px;
+  border-top: 1px solid var(--lab-color-line);
+  font-size: 10.5px;
+}
+
+/* Нехватка — не предложение: её нельзя взять. Отличаем цветной линией слева
+   (border, не тень: тени запрещены UI-06), чтобы список не читался как
+   «всё это доступно». */
+.pkg-need { border-left: 2px solid var(--lab-color-warn); }
+.pkg-spec { border-left: 2px solid var(--lab-color-line-strong); }
+.pkg-ready { border-left: 2px solid var(--lab-color-ok); }
+
+/* На узком экране подпись поля уходит над значением: 96px от 320px — много. */
+@media (max-width: 560px) {
+  .pkg-field { grid-template-columns: 1fr; gap: 1px; }
+}

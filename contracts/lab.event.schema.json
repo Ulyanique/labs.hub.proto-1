@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://labs.hub/contracts/lab.event/1",
+  "title": "lab.event/1",
+  "description": "Конверт события обмена между лабораториями. Единый формат: лаборатории не придумывают свой транспорт.",
+  "type": "object",
+  "required": ["schema", "type", "id", "ts", "producer", "payload"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "lab.event/1" },
+    "type": {
+      "type": "string",
+      "pattern": "^lab\\.[a-z][a-z0-9]*\\.[a-z][a-z0-9.]*$",
+      "examples": ["lab.material.published", "lab.catalog.updated"],
+      "description": "lab.<домен>.<факт>. Только факт в прошедшем времени, никаких команд (командный канал — свободный для устаревания)."
+    },
+    "id": { "type": "string", "format": "uuid" },
+    "ts": { "type": "string", "format": "date-time" },
+    "producer": {
+      "type": "object",
+      "required": ["lab", "version"],
+      "additionalProperties": false,
+      "properties": {
+        "lab": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,31}$" },
+        "version": { "type": "string", "description": "semver источника" }
+      }
+    },
+    "correlation_id": { "type": "string", "description": "Если событие — часть цепочки, несём общий id." },
+    "payload": { "type": "object" },
+    "loss": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "Поля, которые невозможно передать потреблять."
+    }
+  }
+}
