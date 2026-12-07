@@ -1,0 +1,472 @@
+diff --git a/packages/README.md b/packages/README.md
+--- a/packages/README.md
++++ b/packages/README.md
+@@ -1,11 +1,12 @@
+ # packages/ — референс-модули экосистемы LABS (И-1, И-2)
+ 
+-Копируемые общие модули (пока без npm-скоупа `@labs/*` — И-6). Источник истины — эталон
+-(mat.lab.proto-2); при изменении стандарта обновляются во всех лабораториях.
++Копируемые общие модули (пока без npm-скоупа `@labs/*` — И-6). В этом PR
++`labs-rng` — vendored copy hub v0.2.0 с явным version/provenance; это локальный
++pilot, а не изменение глобального стандарта.
+ 
+ | Модуль            | Содержимое                                                                                                | Стандарт   |
+ | ----------------- | --------------------------------------------------------------------------------------------------------- | ---------- |
+-| `labs-rng/`       | mulberry32, tri, gauss, pick, randomSeed (seed 0…9999)                                                    | §3         |
++| `labs-rng/`       | hub v0.2.0: `createRng`, `mulberry32`, `pick`, `hash2`, `noise2`, `fbm`; mat-local helpers остаются вне public entry | P-0004     |
+ | `labs-ui-tokens/` | tokens.css: токены, шрифты, базовые элементы                                                              | §5         |
+ | `labs-visual/`    | visual-check.mjs: headless Chromium + SwiftShader WebGL2                                                  | §8         |
+ | `labs-export/`    | download / fileBase / mapName                                                                             | §6         |
+diff --git a/packages/labs-rng/README.md b/packages/labs-rng/README.md
+--- a/packages/labs-rng/README.md
++++ b/packages/labs-rng/README.md
+@@ -1,23 +1,18 @@
+-# labs-rng
++# labs-rng v0.2.0 (vendored copy)
+ 
+-Общий детерминированный ГПСЧ экосистемы **LABS** (стандарт §3: seed-привязка всего случайного).
+-
+-## Использование
+-
+-Скопировать `src/rng.ts` в свой проект (пакет без зависимостей):
++Детерминированный генератор LABS с pinned upstream source. Публичный API —
++`src/index.ts`; в mat этот пакет подключается как локальная versioned copy.
++Источник и точный commit записаны в [`UPSTREAM.md`](UPSTREAM.md).
+ 
+ ```ts
+-import { mulberry32, tri, gauss, pick, randomSeed } from "./rng";
++import { createRng, mulberry32 } from "./src/index.ts";
+ 
+-const r = mulberry32(42); // детерминированно по seed
+-const v = tri(r); // треугольное −1…1 (вариация)
+-const g = gauss(r); // гаусс N(0,1)
+-const c = pick(r, ["a", "b"]); // случайный элемент
+-const s = randomSeed(); // seed 0…9999 (конвенция LABS)
++const legacy = mulberry32(42); // прежняя функциональная сигнатура сохранена
++const rng = createRng(42);
++const sample = rng.range(0, 1);
+ ```
+ 
+-## Семантика
+-
+-- `mulberry32(seed)` — идентична `src/lib/procmat/variation.ts` (mat.lab.proto-2) и совместима
+-  с mat.lab.proto-1 (`makeRng`). Один seed — одна последовательность во всех лабораториях.
+-- Seed — целое 0…9999 (конвенция LABS, поле seed в схемах данных).
++`createRng` принимает целый seed `0…9999` по P-0004. `mulberry32(seed)`
++сохранён для обратной совместимости. `src/rng.ts` содержит mat-local helpers;
++они не экспортируются из canonical entry point. Его `randomSeed()` всё ещё
++использует `Math.random()` и не является частью детерминированного контракта.
+diff --git a/packages/labs-rng/UPSTREAM.md b/packages/labs-rng/UPSTREAM.md
+new file mode 100644
+--- /dev/null
++++ b/packages/labs-rng/UPSTREAM.md
+@@ -0,0 +1,15 @@
++# Upstream source
++
++The core files `src/create-rng.ts`, `src/index.ts`, and `src/mulberry32.ts`
++are copied verbatim from `packages/labs-rng` v0.2.0 in
++`Ulyanique/labs.hub.proto-1` commit
++`1ece4f3b9ef0a4e91a4c09a8ee1a49d57f895733`. The hub repository remains the
++canonical source; update this copy only from an explicit upstream version.
++
++The vendored `package.json` adapts the test script to mat's Vitest harness and
++sets `private: true` to prevent accidental publication. `rng.test.ts` is also
++adapted to Vitest and adds local conformance coverage.
++
++`src/rng.ts` is a mat-local compatibility extension for existing `tri`,
++`gauss`, `randomSeed`, and readonly-array `pick` callers. It is not part of the
++public `labs-rng` entry point.
+diff --git a/packages/labs-rng/package.json b/packages/labs-rng/package.json
+new file mode 100644
+--- /dev/null
++++ b/packages/labs-rng/package.json
+@@ -0,0 +1,34 @@
++{
++  "name": "labs-rng",
++  "version": "0.2.0",
++  "description": "Детерминированный генератор с сидом: общий Mulberry32 API, шум координат и fBm. Один сид — один мир, на любой машине. Ноль зависимостей.",
++  "license": "MIT",
++  "type": "module",
++  "main": "./src/index.ts",
++  "types": "./src/index.ts",
++  "exports": {
++    ".": "./src/index.ts"
++  },
++  "files": [
++    "src"
++  ],
++  "scripts": {
++    "test": "vitest run rng.test.ts"
++  },
++  "keywords": [
++    "rng",
++    "seeded",
++    "deterministic",
++    "noise",
++    "labs"
++  ],
++  "labs": {
++    "pattern": "P-0004",
++    "origin": "archon.game.proto-3/src/game/noise.ts (Mulberry32/hash/noise); organ.lab.proto-2@a1fd9abc914e6551ac51ec09d94203bda1558ebf/src/core/random.ts (createRng API)",
++    "problem": "Процедурный мир без фиксированного сида не воспроизводится: каждый запуск даёт другой мир, поэтому его нельзя ни протестировать, ни показать в баг-репорте, ни сравнить две версии алгоритма.",
++    "does": "Детерминированный генератор с общим API: один Mulberry32 stream, функции next/range/int/pick/weighted, шум по координатам и fBm — на любой машине и в любой версии JS.",
++    "take_when": "Нужен воспроизводимый мир, рельеф, расстановка объектов или любой процедурный контент, который обязан совпадать между запусками.",
++    "dont_take_when": "Нужна криптостойкость или статистическая равномерность — mulberry32 для этого не годится: он быстрый, а не стойкий."
++  },
++  "private": true
++}
+diff --git a/packages/labs-rng/rng.test.ts b/packages/labs-rng/rng.test.ts
+--- a/packages/labs-rng/rng.test.ts
++++ b/packages/labs-rng/rng.test.ts
+@@ -1,38 +1,48 @@
+ import { describe, expect, it } from "vitest";
+-import { gauss, mulberry32, pick, randomSeed, tri } from "./src/rng";
++import { createRng, mulberry32 } from "./src/index.ts";
++import { gauss, pick, randomSeed, tri } from "./src/rng";
+ 
+-describe("labs-rng (референс LABS)", () => {
+-  it("mulberry32 детерминирован", () => {
+-    const a = [...Array.from({ length: 5 }, () => 0)].map(() => mulberry32(42)());
+-    const b = [...Array.from({ length: 5 }, () => 0)].map(() => mulberry32(42)());
+-    expect(a).toEqual(b);
+-    for (const v of a) {
+-      expect(v).toBeGreaterThanOrEqual(0);
+-      expect(v).toBeLessThan(1);
+-    }
++const vectors = [
++  [0, [0.2664292087, 0.0003297457, 0.2232720274, 0.1462021479, 0.4673278229]],
++  [42, [0.6011037519, 0.448290559, 0.8524657935, 0.6697340414, 0.1748138987]],
++  [9999, [0.1706179297, 0.8889230492, 0.8264535402, 0.4911882891, 0.0964722037]],
++] as const;
++
++describe("labs-rng v0.2.0 (vendored conformance)", () => {
++  it.each(vectors)("mulberry32 preserves the P-0004 stream for seed %i", (seed, expected) => {
++    const next = mulberry32(seed);
++    const actual = Array.from({ length: 5 }, () => Number(next().toFixed(10)));
++    expect(actual).toEqual(expected);
+   });
+ 
+-  it("разные seed — разные последовательности", () => {
+-    expect(mulberry32(1)()).not.toBe(mulberry32(2)());
++  it("createRng is an additive facade over the same stream", () => {
++    const legacy = mulberry32(42);
++    const object = createRng(42);
++    for (let i = 0; i < 100; i++) expect(object.next()).toBe(legacy());
+   });
+ 
+-  it("tri в диапазоне −1…1, pick возвращает элемент", () => {
+-    const r = mulberry32(7);
+-    for (let i = 0; i < 100; i++) {
+-      const v = tri(r);
+-      expect(v).toBeGreaterThanOrEqual(-1);
+-      expect(v).toBeLessThanOrEqual(1);
+-    }
+-    expect(["a", "b", "c"]).toContain(pick(r, ["a", "b", "c"]));
++  it("createRng enforces the P-0004 seed range", () => {
++    expect(() => createRng(0)).not.toThrow();
++    expect(() => createRng(9999)).not.toThrow();
++    for (const seed of [-1, 10000, 1.5, Number.NaN]) expect(() => createRng(seed)).toThrow(RangeError);
+   });
+ 
+-  it("gauss конечен, randomSeed в конвенции 0…9999", () => {
+-    const r = mulberry32(9);
+-    for (let i = 0; i < 50; i++) expect(Number.isFinite(gauss(r))).toBe(true);
++  it("mat-local distribution helpers remain available", () => {
++    const next = mulberry32(7);
++    for (let i = 0; i < 100; i++) {
++      expect(tri(next)).toBeGreaterThanOrEqual(-1);
++      expect(tri(next)).toBeLessThanOrEqual(1);
++      expect(Number.isFinite(gauss(next))).toBe(true);
++    }
++    const choices: readonly string[] = ["a", "b", "c"];
++    expect(choices).toContain(pick(next, choices));
++  });
++
++  it("legacy randomSeed stays within the documented range", () => {
+     for (let i = 0; i < 50; i++) {
+-      const s = randomSeed();
+-      expect(s).toBeGreaterThanOrEqual(0);
+-      expect(s).toBeLessThanOrEqual(9999);
++      const seed = randomSeed();
++      expect(seed).toBeGreaterThanOrEqual(0);
++      expect(seed).toBeLessThanOrEqual(9999);
+     }
+   });
+ });
+diff --git a/packages/labs-rng/src/create-rng.ts b/packages/labs-rng/src/create-rng.ts
+new file mode 100644
+--- /dev/null
++++ b/packages/labs-rng/src/create-rng.ts
+@@ -0,0 +1,90 @@
++import { mulberry32 } from './mulberry32.ts';
++
++/**
++ * Seeded random source with the common operations used by LABS generators.
++ * The sequence is owned by `next`; helpers consume it in call order.
++ */
++export interface Rng {
++  /** Next uniform float in `[0, 1)`. */
++  next(): number;
++  /** Uniform float in `[min, max)`; equal bounds return that bound. */
++  range(min: number, max: number): number;
++  /** Uniform integer in `[min, max]` (inclusive). */
++  int(min: number, max: number): number;
++  /** Uniform element of a non-empty list. */
++  pick<T>(items: readonly T[]): T;
++  /** Weighted choice; weights must be finite, non-negative, and not all zero. */
++  weighted<T>(items: readonly (readonly [value: T, weight: number])[]): T;
++}
++
++/**
++ * Build a reproducible helper API over the package's canonical Mulberry32
++ * stream. The public seed contract follows P-0004: an integer from 0 to 9999.
++ * This object facade is additive: `mulberry32(seed): () => number` remains
++ * available with its original behavior for existing callers.
++ */
++export function createRng(seed: number): Rng {
++  if (!Number.isInteger(seed) || seed < 0 || seed > 9999) {
++    throw new RangeError('createRng() expects an integer seed in [0, 9999] (P-0004)');
++  }
++
++  const next = mulberry32(seed);
++
++  return {
++    next,
++
++    range(min, max) {
++      if (!Number.isFinite(min) || !Number.isFinite(max) || max < min || !Number.isFinite(max - min)) {
++        throw new RangeError('range() expects finite bounds with a finite span and max >= min');
++      }
++      return min + next() * (max - min);
++    },
++
++    int(min, max) {
++      if (!Number.isSafeInteger(min) || !Number.isSafeInteger(max) || max < min) {
++        throw new RangeError('int() expects safe integer bounds with max >= min');
++      }
++      const span = max - min + 1;
++      if (!Number.isSafeInteger(span)) {
++        throw new RangeError('int() range is too large to represent safely');
++      }
++      return min + Math.floor(next() * span);
++    },
++
++    pick<T>(items: readonly T[]): T {
++      if (items.length === 0) throw new RangeError('pick() called with an empty array');
++      return items[Math.floor(next() * items.length)]!;
++    },
++
++    weighted<T>(items: readonly (readonly [value: T, weight: number])[]): T {
++      if (items.length === 0) throw new RangeError('weighted() called with an empty array');
++
++      let total = 0;
++      let lastPositive = -1;
++      for (let i = 0; i < items.length; i++) {
++        const weight = items[i]![1];
++        if (!Number.isFinite(weight) || weight < 0) {
++          throw new RangeError('weighted() weights must be finite and non-negative');
++        }
++        if (weight > 0) {
++          total += weight;
++          lastPositive = i;
++        }
++      }
++      if (!(total > 0) || !Number.isFinite(total)) {
++        throw new RangeError('weighted() needs a finite positive total weight');
++      }
++
++      let threshold = next() * total;
++      for (let i = 0; i < items.length; i++) {
++        const [value, weight] = items[i]!;
++        if (weight === 0) continue;
++        threshold -= weight;
++        if (threshold <= 0) return value;
++      }
++
++      // Floating-point safety net: choose the final positive-weight item.
++      return items[lastPositive]![0];
++    },
++  };
++}
+diff --git a/packages/labs-rng/src/index.ts b/packages/labs-rng/src/index.ts
+new file mode 100644
+--- /dev/null
++++ b/packages/labs-rng/src/index.ts
+@@ -0,0 +1,20 @@
++/**
++ * Индекс пакета. Единственная точка входа: агент и лаборатория подключают
++ * `labs-rng` и получают всё, не зная структуры файлов.
++ *
++ * Алгоритм Mulberry32 и пространственный шум происходят из archon.game.proto-3.
++ * Объектный API createRng расширяет идеи organ.lab.proto-2/src/core/random.ts:
++ * он оборачивает один канонический генератор, а не добавляет вторую реализацию.
++ */
++export { createRng, type Rng } from './create-rng.ts';
++export {
++  hash2,
++  hashInt,
++  mulberry32,
++  lerp,
++  clamp,
++  smoothstep,
++  noise2,
++  fbm,
++  pick
++} from './mulberry32.ts';
+diff --git a/packages/labs-rng/src/mulberry32.ts b/packages/labs-rng/src/mulberry32.ts
+new file mode 100644
+--- /dev/null
++++ b/packages/labs-rng/src/mulberry32.ts
+@@ -0,0 +1,56 @@
++// Детерминированные шумы и генераторы случайных чисел — основа бесконечного мира.
++
++export function hash2(x: number, y: number, s = 0): number {
++  let h = Math.imul(x | 0, 374761393) ^ Math.imul(y | 0, 668265263) ^ Math.imul(s | 0, 1442695041);
++  h = Math.imul(h ^ (h >>> 13), 1274126177);
++  h ^= h >>> 16;
++  return (h >>> 0) / 4294967296;
++}
++
++export function hashInt(x: number, y: number, s = 0): number {
++  return Math.floor(hash2(x, y, s) * 4294967295);
++}
++
++export function mulberry32(a: number): () => number {
++  return function () {
++    a |= 0;
++    a = (a + 0x6d2b79f5) | 0;
++    let t = Math.imul(a ^ (a >>> 15), 1 | a);
++    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
++    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
++  };
++}
++
++export const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
++export const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
++export function smoothstep(e0: number, e1: number, x: number) {
++  const t = clamp((x - e0) / (e1 - e0), 0, 1);
++  return t * t * (3 - 2 * t);
++}
++
++const SEED = 7331;
++/** value noise, диапазон -1..1 */
++export function noise2(x: number, y: number): number {
++  const xi = Math.floor(x), yi = Math.floor(y);
++  const xf = x - xi, yf = y - yi;
++  const u = xf * xf * xf * (xf * (xf * 6 - 15) + 10);
++  const v = yf * yf * yf * (yf * (yf * 6 - 15) + 10);
++  const a = hash2(xi, yi, SEED), b = hash2(xi + 1, yi, SEED);
++  const c = hash2(xi, yi + 1, SEED), d = hash2(xi + 1, yi + 1, SEED);
++  return (lerp(lerp(a, b, u), lerp(c, d, u), v)) * 2 - 1;
++}
++
++export function fbm(x: number, y: number, oct = 4): number {
++  let amp = 0.5, f = 1, sum = 0, norm = 0;
++  for (let i = 0; i < oct; i++) {
++    sum += noise2(x * f, y * f) * amp;
++    norm += amp;
++    amp *= 0.5;
++    f *= 2.03;
++  }
++  return sum / norm;
++}
++
++export function pick<T>(rng: () => number, arr: T[]): T {
++  return arr[Math.floor(rng() * arr.length) % arr.length];
++}
+diff --git a/packages/labs-rng/src/rng.ts b/packages/labs-rng/src/rng.ts
+--- a/packages/labs-rng/src/rng.ts
++++ b/packages/labs-rng/src/rng.ts
+@@ -1,25 +1,12 @@
+ /**
+- * LABS rng — общий детерминированный ГПСЧ экосистемы.
+- *
+- * Референс-реализация (стандарт §3): mulberry32. Копируется в проекты
+- * как есть; семантика идентична src/lib/procmat/variation.ts (mat.lab).
++ * Mat-local compatibility helpers. The canonical generator is re-exported;
++ * pick delegates to the shared implementation with its legacy readonly type.
+  */
+-
+-/** Детерминированный ГПСЧ: seed — целое 0…2^32-1 (конвенция LABS: 0…9999) */
++import { mulberry32, pick as canonicalPick } from "./index.ts";
++export { mulberry32 };
+ export type Rng = () => number;
+ 
+-export function mulberry32(seed: number): Rng {
+-  let a = seed >>> 0;
+-  return () => {
+-    a = (a + 0x6d2b79f5) >>> 0;
+-    let t = a;
+-    t = Math.imul(t ^ (t >>> 15), t | 1);
+-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+-  };
+-}
+-
+-/** Случайный seed по конвенции LABS (0…9999) */
++/** @deprecated Uses Math.random; outside the deterministic labs-rng entry point. */
+ export function randomSeed(): number {
+   return Math.floor(Math.random() * 10000);
+ }
+@@ -34,9 +21,9 @@
+   return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+ }
+ 
+-/** Случайный элемент массива */
++/** Pick helper retaining the original readonly-array call signature. */
+ export function pick<T>(r: Rng, arr: readonly T[]): T {
+-  return arr[Math.floor(r() * arr.length)];
++  return canonicalPick(r, arr as T[]);
+ }
+ 
+ export const LABS_SEED_MAX = 9999;
+diff --git a/src/lib/procmat/variation.test.ts b/src/lib/procmat/variation.test.ts
+--- a/src/lib/procmat/variation.test.ts
++++ b/src/lib/procmat/variation.test.ts
+@@ -7,16 +7,10 @@
+ const base = (): MaterialGraph => JSON.parse(JSON.stringify(LIBRARY[0])) as MaterialGraph;
+ 
+ describe("variation", () => {
+-  it("mulberry32 детерминирован", () => {
+-    const a = mulberry32(42);
+-    const b = mulberry32(42);
+-    const seqA = [a(), a(), a()];
+-    const seqB = [b(), b(), b()];
+-    expect(seqA).toEqual(seqB);
+-    for (const v of seqA) {
+-      expect(v).toBeGreaterThanOrEqual(0);
+-      expect(v).toBeLessThan(1);
+-    }
++  it("mulberry32 exposes the canonical P-0004 stream through procmat", () => {
++    const next = mulberry32(42);
++    const actual = Array.from({ length: 5 }, () => Number(next().toFixed(10)));
++    expect(actual).toEqual([0.6011037519, 0.448290559, 0.8524657935, 0.6697340414, 0.1748138987]);
+   });
+ 
+   it("rerollSeeds меняет только seed", () => {
+diff --git a/src/lib/procmat/variation.ts b/src/lib/procmat/variation.ts
+--- a/src/lib/procmat/variation.ts
++++ b/src/lib/procmat/variation.ts
+@@ -2,19 +2,12 @@
+ import { cloneGraph } from "./graph";
+ import { getDef } from "./nodes";
+ import type { MaterialGraph, ParamDef, ParamValue, RampStop, SocketDef, Variant } from "./types";
++import { mulberry32 } from "../../../packages/labs-rng/src/index.ts";
+ 
+ export type Rng = () => number;
+ 
+-export function mulberry32(seed: number): Rng {
+-  let a = seed >>> 0;
+-  return () => {
+-    a = (a + 0x6d2b79f5) >>> 0;
+-    let t = a;
+-    t = Math.imul(t ^ (t >>> 15), t | 1);
+-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+-  };
+-}
++// Keep the existing public re-export while using the pinned shared source.
++export { mulberry32 };
+ export const randomRng = (): Rng => mulberry32((Math.random() * 2 ** 32) >>> 0);
+ 
+ const tri = (r: Rng) => r() + r() - 1; // треугольное распределение −1..1

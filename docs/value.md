@@ -5,8 +5,9 @@
 которую можно измерить.
 
 > **Обновление:** таблицы ниже — ранний срез состояния. После аудита активных
-> PR-веток organ результаты сравнения версий и более точная граница использования
-> пакетов записаны в [`organ-prototype-review.md`](organ-prototype-review.md) и
+> PR-веток organ и mat результаты сравнения версий и более точная граница
+> использования пакетов записаны в [`organ-prototype-review.md`](organ-prototype-review.md),
+> [`rng-adoption-review.md`](rng-adoption-review.md) и
 > [`package-evolution.md`](package-evolution.md); при разночтении используй их.
 
 ## Короткий ответ
