@@ -1,2 +1,5 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# Unified-diff context lines need a leading space, which appears trailing in a raw patch file.
+docs/proposals/*.patch -whitespace

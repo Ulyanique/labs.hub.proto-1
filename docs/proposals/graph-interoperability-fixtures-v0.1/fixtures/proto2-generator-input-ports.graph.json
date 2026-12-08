@@ -1,0 +1,15 @@
+{
+  "nodes": [
+    { "id": "clock", "type": "clock", "x": 0, "y": 0, "params": {} },
+    { "id": "key", "type": "key", "x": 0, "y": 160, "params": {} },
+    { "id": "melody", "type": "melody", "x": 220, "y": 80, "params": {} },
+    { "id": "organ", "type": "organ", "x": 440, "y": 80, "params": {} },
+    { "id": "out", "type": "output", "x": 660, "y": 80, "params": {} }
+  ],
+  "edges": [
+    { "id": "clock-to-melody-0", "from": "clock", "fromPort": 0, "to": "melody", "toPort": 0 },
+    { "id": "key-to-melody-1", "from": "key", "fromPort": 0, "to": "melody", "toPort": 1 },
+    { "id": "melody-to-organ-0", "from": "melody", "fromPort": 0, "to": "organ", "toPort": 0 },
+    { "id": "organ-to-out-0", "from": "organ", "fromPort": 0, "to": "out", "toPort": 0 }
+  ]
+}

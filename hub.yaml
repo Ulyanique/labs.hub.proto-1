@@ -1,0 +1,25 @@
+# hub.yaml — настройки центрального хаба
+hub: LABS Hub
+
+source:
+  # Источник истины: живая папка обмена в Drive (человеческая часть)
+  drive_folder: "arena.ai/LABS"
+  # Дословная копия нормативной части в этом репозитории
+  mirror: standards/
+  standard_version: "0.5.1"
+  manifest_sha256: ""
+
+# Роль: главный узел стандартизации (docs/standardization-node.md).
+# Хаб хранит эталон, измеряет следование, принимает решения — но не переписывает
+# формулировки LABS (H-1) и не трогает чужие репозитории без владельца (H-7).
+role: standardization-node
+
+gates:
+  require_owner: true
+  require_review_by: true
+  max_review_age_days: 180
+  forbid_orphan_patterns: true
+  require_pattern_for_shared_code: true
+  # ICON-01: пиктограммы только из lucide, эмодзи запрещены (docs/icons.md).
+  icons_set: lucide
+  forbid_emoji: true

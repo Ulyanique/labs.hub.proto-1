@@ -1,0 +1,28 @@
+apiVersion: labs/v1
+kind: Lab
+metadata:
+  id: archon
+  name: archon.lab
+  mission: Мир Archon — игровые системы, правила и симуляция в общей вселенной.
+  domain: experimental
+  stage: mvp
+  active: false
+  active_reason: "отложена владельцем 2026-12-05; заявка P-0004 не подтверждена кодом (59× Math.random), состав ведёт владелец"
+  created: 2026-11-24
+  review_by: 2027-02-15
+  owners: [Ulyanique]
+  tags: [game, worldbuilding, simulation]
+  links:
+    repo: https://github.com/Ulyanique/archon.game.proto-3
+spec:
+  stack: { language: TypeScript, ui: React, build: Vite }
+  uses:
+    patterns: [P-0002, P-0004]
+    packages: [labs-ui-tokens, labs-rng]
+  provides:
+    packages: []
+  data:
+    classification: internal
+    pii: false
+  ai:
+    agent_ready: false

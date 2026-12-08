@@ -1,0 +1,907 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LABS — каталог экосистемы</title>
+<link rel="stylesheet" href="/tokens.css">
+<link rel="stylesheet" href="/catalog.css">
+<script>
+  /* UI-02: тема применяется до первой отрисовки, чтобы не было вспышки. */
+  (function () {
+    try {
+      var t = localStorage.getItem('lab.theme') || 'system';
+      if (t === 'dark' || t === 'light') document.documentElement.setAttribute('data-theme', t);
+    } catch (e) {}
+  })();
+</script>
+</head>
+<body>
+<header class="header">
+  <a class="brand" href="/">LABS</a>
+  <span class="sep">/</span>
+  <span class="sub">каталог экосистемы</span>
+  <nav class="toc" aria-label="Разделы">
+    <a href="#labs"><span class="toc-n">01</span>лаборатории</a>
+    <a href="#packages"><span class="toc-n">02</span>пакеты</a>
+    <a href="#patterns"><span class="toc-n">03</span>паттерны</a>
+    <a href="#map"><span class="toc-n">04</span>карта</a>
+    <a href="#orchestrator"><span class="toc-n">05</span>план</a>
+  </nav>
+  <span class="spacer"></span>
+  <!-- На узких экранах панели не прячутся, а открываются как drawer (UI-10). -->
+  <button class="btn panel-toggle" type="button" data-open="panel-end" aria-haspopup="dialog" aria-expanded="false">
+    <svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Инспектор"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /> <path d="M14 2v5a1 1 0 0 0 1 1h5" /> <path d="M10 9H8" /> <path d="M16 13H8" /> <path d="M16 17H8" /></svg><span class="btn-text">Инспектор</span>
+  </button>
+  <div class="seg" role="group" aria-label="Тема">
+    <button class="btn" data-theme-set="system" aria-pressed="true">Система</button>
+    <button class="btn" data-theme-set="dark" aria-pressed="false">Тёмная</button>
+    <button class="btn" data-theme-set="light" aria-pressed="false">Светлая</button>
+  </div>
+</header>
+
+<div class="frame">
+
+  <main class="work">
+    <section class="section hero">
+  <div class="body">
+    <h1 class="hero-title">Один реестр на все лаборатории</h1>
+    <p class="hero-lead">
+      Хаб ничего не требует и не управляет. Он <strong>читает</strong> код лабораторий
+      и сверяет с тем, что они сами о себе заявили. Расхождение — находка, а не выговор.
+    </p>
+    <dl class="hero-facts">
+      <div><dt>в составе</dt><dd>4</dd></div>
+      <div><dt>паттернов</dt><dd>6</dd></div>
+      <div><dt>связей «берёт»</dt><dd>28</dd></div>
+      <div><dt>находок</dt><dd>12</dd></div>
+    </dl>
+    <p class="hero-agent">
+      <strong>Для агента:</strong>
+      <a class="plain" href="/for-agents.json"><code>catalog/for-agents.json</code></a>
+      — что можно взять, откуда и чему не верить.
+      <a class="plain" href="/AGENTS.md">AGENTS.md</a> — то же словами.
+    </p>
+    <ul class="hero-found"><li><span class="n">4</span> перевести стили на токены LABS (UI-01)</li><li><span class="n">4</span> вливать рабочую ветку в main</li><li><span class="n">4</span> подключить заявленные пакеты или снять заявку</li></ul>
+  </div>
+</section>
+    <section class="section" id="labs">
+      <div class="section-head"><span class="label">реестр лабораторий</span><span class="spacer"></span><span class="count">4 в составе · 6 всего</span></div>
+      <div class="body body-flush table-scroll">
+        <table>
+          <thead><tr><th>id</th><th>название</th><th>домен</th><th>стадия</th><th>берёт</th><th>агент</th><th>ревью</th></tr></thead>
+          <tbody><tr tabindex="0" data-lab="fx" aria-selected="false">
+  <td><code>fx</code></td>
+  <td>fx.lab</td>
+  <td>media</td>
+  <td>spike</td>
+  <td><code>P-0002</code></td>
+  <td><span class="hint">нет</span></td>
+  <td>2027-03-01</td>
+</tr>
+<tr tabindex="0" data-lab="organ" aria-selected="false">
+  <td><code>organ</code></td>
+  <td>organ.lab</td>
+  <td>devtools</td>
+  <td>spike</td>
+  <td><code>P-0001</code> <code>P-0002</code> <code>P-0003</code></td>
+  <td><span class="hint">нет</span></td>
+  <td>2027-04-01</td>
+</tr>
+<tr tabindex="0" data-lab="mat" aria-selected="false">
+  <td><code>mat</code></td>
+  <td>mat.lab</td>
+  <td>media</td>
+  <td>beta</td>
+  <td><code>P-0001</code> <code>P-0002</code></td>
+  <td>да</td>
+  <td>2027-03-01</td>
+</tr>
+<tr tabindex="0" data-lab="parts" aria-selected="false">
+  <td><code>parts</code></td>
+  <td>parts.lab</td>
+  <td>devtools</td>
+  <td>beta</td>
+  <td><code>P-0001</code> <code>P-0002</code> <code>P-0003</code></td>
+  <td>да</td>
+  <td>2027-03-01</td>
+</tr>
+<tr tabindex="0" data-lab="archon" aria-selected="false">
+  <td><code>archon</code></td>
+  <td>archon.lab <span class="chip warn"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="вне состава"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /> <path d="M12 9v4" /> <path d="M12 17h.01" /></svg>вне состава</span></td>
+  <td>experimental</td>
+  <td>mvp</td>
+  <td><code>P-0002</code> <code>P-0004</code></td>
+  <td><span class="hint">нет</span></td>
+  <td>2027-02-15</td>
+</tr>
+<tr tabindex="0" data-lab="cinematic" aria-selected="false">
+  <td><code>cinematic</code></td>
+  <td>cinematic.lab <span class="chip warn"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="вне состава"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /> <path d="M12 9v4" /> <path d="M12 17h.01" /></svg>вне состава</span></td>
+  <td>media</td>
+  <td>beta</td>
+  <td><span class="hint">—</span></td>
+  <td><span class="hint">нет</span></td>
+  <td>2027-02-01</td>
+</tr></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="section" id="packages">
+      <div class="section-head"><span class="label"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z" /> <path d="M12 22V12" /> <polyline points="3.29 7 12 12 20.71 7" /> <path d="m7.5 4.27 9 5.15" /></svg>пакеты — предложения</span><span class="spacer"></span><span class="count">готово 2 · заявлено 2 · не хватает 1</span></div>
+      <div class="body pkg-list"><article class="pkg pkg-ready" aria-labelledby="pkg-labs-rng">
+  <header class="pkg-head">
+    <code class="pkg-name" id="pkg-labs-rng">labs-rng</code>
+    <span class="chip ok"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="готов"><path d="M20 6 9 17l-5-5" /></svg>готов</span>
+    <span class="spacer"></span>
+    <span class="hint">просят: 3</span>
+  </header>
+  <dl class="pkg-fields">
+    <div class="pkg-field"><dt>проблема</dt><dd>Процедурный мир без фиксированного сида не воспроизводится: каждый запуск даёт другой мир, поэтому его нельзя ни протестировать, ни показать в баг-репорте, ни сравнить две версии алгоритма.</dd></div>
+    <div class="pkg-field"><dt>что делает</dt><dd>Детерминированный генератор с общим API: один Mulberry32 stream, функции next/range/int/pick/weighted, шум по координатам и fBm — на любой машине и в любой версии JS.</dd></div>
+    <div class="pkg-field"><dt>когда брать</dt><dd>Нужен воспроизводимый мир, рельеф, расстановка объектов или любой процедурный контент, который обязан совпадать между запусками.</dd></div>
+    <div class="pkg-field"><dt>когда не брать</dt><dd>Нужна криптостойкость или статистическая равномерность — mulberry32 для этого не годится: он быстрый, а не стойкий.</dd></div>
+  </dl>
+  <footer class="pkg-foot">
+    <span class="hint">packages/labs-rng · взят из archon.game.proto-3/src/game/noise.ts (Mulberry32/hash/noise); organ.lab.proto-2@a1fd9abc914e6551ac51ec09d94203bda1558ebf/src/core/random.ts (createRng API)</span>
+    <span class="spacer"></span>
+    <code>v0.2.0</code><span class="sep">·</span><code>P-0004</code><span class="sep">·</span><span class="hint">0 зависимостей</span>
+  </footer>
+</article>
+<article class="pkg pkg-ready" aria-labelledby="pkg-labs-ui-tokens">
+  <header class="pkg-head">
+    <code class="pkg-name" id="pkg-labs-ui-tokens">labs-ui-tokens</code>
+    <span class="chip ok"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="готов"><path d="M20 6 9 17l-5-5" /></svg>готов</span>
+    <span class="spacer"></span>
+    <span class="hint">просят: 4</span>
+  </header>
+  <dl class="pkg-fields">
+    <div class="pkg-field"><dt>проблема</dt><dd>При переходе между лабораториями пользователь встречает разные цвета, типографику и состояния. Без общего визуального словаря нельзя переиспользовать оформление, а общие решения приходится изобретать заново.</dd></div>
+    <div class="pkg-field"><dt>что делает</dt><dd>Даёт один CSS-словарь ролей цвета, двух тем, шрифтов, кеглей, форм и интерактивных состояний. Не задаёт каркас, колонки, левую панель, брейкпоинты продукта или порядок элементов.</dd></div>
+    <div class="pkg-field"><dt>когда брать</dt><dd>Нужно оформить интерфейс LABS в строгом минималистичном стиле и сохранить собственную компоновку продукта.</dd></div>
+    <div class="pkg-field"><dt>когда не брать</dt><dd>У проекта нет пользовательского интерфейса или нужно унифицировать только данные предметной области, а не оболочку интерфейса.</dd></div>
+  </dl>
+  <footer class="pkg-foot">
+    <span class="hint">packages/labs-ui-tokens · взят из standards/tokens/tokens.json</span>
+    <span class="spacer"></span>
+    <code>v0.5.1</code><span class="sep">·</span><code>P-0006</code><span class="sep">·</span><span class="hint">0 зависимостей</span>
+  </footer>
+</article>
+<article class="pkg pkg-spec" aria-labelledby="pkg-labs-template">
+  <header class="pkg-head">
+    <code class="pkg-name" id="pkg-labs-template">labs-template</code>
+    <span class="chip warn"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="заявлен, кода нет"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /> <path d="M12 9v4" /> <path d="M12 17h.01" /></svg>заявлен</span>
+    <span class="spacer"></span>
+    <span class="hint">просят: 3</span>
+  </header>
+  <dl class="pkg-fields">
+    <div class="pkg-field"><dt>проблема</dt><dd>Каждая лаборатория решает одну и ту же задачу по-своему: где разместить</dd></div>
+    <div class="pkg-field"><dt>что делает</dt><dd>Это **один из вариантов компоновки**, а не общий каркас для всех лабораторий.</dd></div>
+    <div class="pkg-field"><dt>когда брать</dt><dd>если задача совпадает с приёмом «Каркас кабинета — каталог, инспектор, чек-лист»</dd></div>
+    <div class="pkg-field"><dt>когда не брать</dt><dd>Если продукт не выбирает сущность (одна сцена, один документ), каталог</dd></div>
+  </dl>
+  <footer class="pkg-foot">
+    <span class="hint">кода нет</span>
+    <span class="spacer"></span>
+    <code>P-0001</code><span class="sep">·</span><span class="hint">0 зависимостей</span>
+  </footer>
+</article>
+<article class="pkg pkg-spec" aria-labelledby="pkg-labs-export">
+  <header class="pkg-head">
+    <code class="pkg-name" id="pkg-labs-export">labs-export</code>
+    <span class="chip warn"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="заявлен, кода нет"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /> <path d="M12 9v4" /> <path d="M12 17h.01" /></svg>заявлен</span>
+    <span class="spacer"></span>
+    <span class="hint">просят: 1</span>
+  </header>
+  <dl class="pkg-fields">
+    <div class="pkg-field"><dt>проблема</dt><dd>Лаборатории читают и пишут внешние форматы (STEP, glTF, PBR-материалы,</dd></div>
+    <div class="pkg-field"><dt>что делает</dt><dd>Граница формата — это ровно один модуль-адаптер с четырьмя методами:</dd></div>
+    <div class="pkg-field"><dt>когда брать</dt><dd>если задача совпадает с приёмом «Адаптер границы — изоляция внешнего формата за одним модулем»</dd></div>
+    
+  </dl>
+  <footer class="pkg-foot">
+    <span class="hint">кода нет</span>
+    <span class="spacer"></span>
+    <code>P-0002</code><span class="sep">·</span><span class="hint">0 зависимостей</span>
+  </footer>
+</article>
+<article class="pkg pkg-need" aria-labelledby="pkg-labs-visual">
+  <header class="pkg-head">
+    <code class="pkg-name" id="pkg-labs-visual">labs-visual</code>
+    <span class="chip bad"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="нужен, владельца нет"><circle cx="12" cy="12" r="10" /> <line x1="12" x2="12" y1="8" y2="12" /> <line x1="12" x2="12.01" y1="16" y2="16" /></svg>нужен</span>
+    <span class="spacer"></span>
+    <span class="hint">просят: 1</span>
+  </header>
+  <dl class="pkg-fields">
+    <div class="pkg-field"><dt>просят</dt><dd><code>mat</code> — но владельца нет</dd></div>
+    <div class="pkg-field"><dt>что делать</dt><dd>сначала решить, что это и чей это пакет</dd></div>
+  </dl>
+  <footer class="pkg-foot">
+    <span class="hint">кода нет</span>
+    <span class="spacer"></span>
+    <span class="hint">0 зависимостей</span>
+  </footer>
+</article></div>
+    </section>
+
+    <section class="section" id="patterns">
+      <div class="section-head"><span class="label">паттерны</span><span class="spacer"></span><span class="count">6</span></div>
+      <div class="body body-flush table-scroll">
+        <table>
+          <thead><tr><th>id</th><th>паттерн</th><th>статус</th><th>зрелость</th><th>adopters</th></tr></thead>
+          <tbody><tr data-pattern="P-0001" id="pattern-P-0001">
+  <td><code>P-0001</code></td>
+  <td>Каркас кабинета — каталог, инспектор, чек-лист</td>
+  <td><span class="chip ok"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="принят"><path d="M20 6 9 17l-5-5" /></svg>adopted</span></td>
+  <td>stable</td>
+  <td><code>3</code></td>
+</tr>
+<tr data-pattern="P-0002" id="pattern-P-0002">
+  <td><code>P-0002</code></td>
+  <td>Адаптер границы — изоляция внешнего формата за одним модулем</td>
+  <td><span class="chip ok"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="принят"><path d="M20 6 9 17l-5-5" /></svg>adopted</span></td>
+  <td>stable</td>
+  <td><code>5</code></td>
+</tr>
+<tr data-pattern="P-0003" id="pattern-P-0003">
+  <td><code>P-0003</code></td>
+  <td>Состояние в адресе — ссылка как источник истины</td>
+  <td><span class="chip ok"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="принят"><path d="M20 6 9 17l-5-5" /></svg>adopted</span></td>
+  <td>emerging</td>
+  <td><code>2</code></td>
+</tr>
+<tr data-pattern="P-0004" id="pattern-P-0004">
+  <td><code>P-0004</code></td>
+  <td>Детерминированный генератор — сид на входе, воспроизводимость на выходе</td>
+  <td><span class="chip ok"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="принят"><path d="M20 6 9 17l-5-5" /></svg>adopted</span></td>
+  <td>stable</td>
+  <td><code>1</code></td>
+</tr>
+<tr data-pattern="P-0005" id="pattern-P-0005">
+  <td><code>P-0005</code></td>
+  <td>Порт-и-адаптер для агентов — один инструмент, одна операция</td>
+  <td><span class="chip "><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="предложен"><circle cx="12" cy="12" r="10" /> <path d="M12 16v-4" /> <path d="M12 8h.01" /></svg>proposed</span></td>
+  <td>experiment</td>
+  <td><span class="bad-text">0</span></td>
+</tr>
+<tr data-pattern="P-0006" id="pattern-P-0006">
+  <td><code>P-0006</code></td>
+  <td>Стиль интерфейса — строгий инженерный минимализм</td>
+  <td><span class="chip "><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="предложен"><circle cx="12" cy="12" r="10" /> <path d="M12 16v-4" /> <path d="M12 8h.01" /></svg>proposed</span></td>
+  <td>emerging</td>
+  <td><span class="bad-text">0</span></td>
+</tr></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="section" id="map">
+      <div class="section-head">
+        <span class="label"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="16" y="16" width="6" height="6" rx="1" /> <rect x="2" y="16" width="6" height="6" rx="1" /> <rect x="9" y="2" width="6" height="6" rx="1" /> <path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3" /> <path d="M12 12V8" /></svg>карта заимствований</span>
+        <span class="spacer"></span>
+        <span class="count">кто у кого берёт паттерны</span>
+      </div>
+      <div class="body map-scroll">
+        <svg viewBox="0 0 980 268" role="img" aria-label="Граф: лаборатории используют паттерны" color="var(--lab-color-ink)">
+          <text x="8" y="26" font-family="var(--lab-font-mono)" font-size="9" letter-spacing="0.08em" fill="currentColor" opacity="0.55">IDEA</text>
+  <text x="128" y="26" font-family="var(--lab-font-mono)" font-size="9" fill="currentColor" opacity="0.35" text-anchor="end">0</text>
+  <line x1="8" y1="32" x2="128" y2="32" stroke="currentColor" stroke-opacity="0.18"/>
+<text x="164" y="26" font-family="var(--lab-font-mono)" font-size="9" letter-spacing="0.08em" fill="currentColor" opacity="0.55">SPIKE</text>
+  <text x="284" y="26" font-family="var(--lab-font-mono)" font-size="9" fill="currentColor" opacity="0.35" text-anchor="end">2</text>
+  <line x1="164" y1="32" x2="284" y2="32" stroke="currentColor" stroke-opacity="0.18"/>
+<text x="320" y="26" font-family="var(--lab-font-mono)" font-size="9" letter-spacing="0.08em" fill="currentColor" opacity="0.55">MVP</text>
+  <text x="440" y="26" font-family="var(--lab-font-mono)" font-size="9" fill="currentColor" opacity="0.35" text-anchor="end">1</text>
+  <line x1="320" y1="32" x2="440" y2="32" stroke="currentColor" stroke-opacity="0.18"/>
+<text x="476" y="26" font-family="var(--lab-font-mono)" font-size="9" letter-spacing="0.08em" fill="currentColor" opacity="0.55">BETA</text>
+  <text x="596" y="26" font-family="var(--lab-font-mono)" font-size="9" fill="currentColor" opacity="0.35" text-anchor="end">3</text>
+  <line x1="476" y1="32" x2="596" y2="32" stroke="currentColor" stroke-opacity="0.18"/>
+<text x="632" y="26" font-family="var(--lab-font-mono)" font-size="9" letter-spacing="0.08em" fill="currentColor" opacity="0.55">STABLE</text>
+  <text x="752" y="26" font-family="var(--lab-font-mono)" font-size="9" fill="currentColor" opacity="0.35" text-anchor="end">0</text>
+  <line x1="632" y1="32" x2="752" y2="32" stroke="currentColor" stroke-opacity="0.18"/>
+<text x="788" y="26" font-family="var(--lab-font-mono)" font-size="9" letter-spacing="0.08em" fill="currentColor" opacity="0.55">SUNSET</text>
+  <text x="908" y="26" font-family="var(--lab-font-mono)" font-size="9" fill="currentColor" opacity="0.35" text-anchor="end">0</text>
+  <line x1="788" y1="32" x2="908" y2="32" stroke="currentColor" stroke-opacity="0.18"/>
+          <path d="M284,53 C627,53 627,89 970,89" fill="none" stroke="currentColor" stroke-opacity="0.22" stroke-width="1"/>
+<path d="M284,83 C627,83 627,53 970,53" fill="none" stroke="currentColor" stroke-opacity="0.22" stroke-width="1"/>
+<path d="M284,83 C627,83 627,89 970,89" fill="none" stroke="currentColor" stroke-opacity="0.22" stroke-width="1"/>
+<path d="M284,83 C627,83 627,125 970,125" fill="none" stroke="currentColor" stroke-opacity="0.22" stroke-width="1"/>
+<path d="M596,53 C783,53 783,53 970,53" fill="none" stroke="currentColor" stroke-opacity="0.22" stroke-width="1"/>
+<path d="M596,53 C783,53 783,89 970,89" fill="none" stroke="currentColor" stroke-opacity="0.22" stroke-width="1"/>
+<path d="M596,83 C783,83 783,53 970,53" fill="none" stroke="currentColor" stroke-opacity="0.22" stroke-width="1"/>
+<path d="M596,83 C783,83 783,89 970,89" fill="none" stroke="currentColor" stroke-opacity="0.22" stroke-width="1"/>
+<path d="M596,83 C783,83 783,125 970,125" fill="none" stroke="currentColor" stroke-opacity="0.22" stroke-width="1"/>
+<path d="M440,53 C705,53 705,89 970,89" fill="none" stroke="currentColor" stroke-opacity="0.22" stroke-width="1"/>
+<path d="M440,53 C705,53 705,161 970,161" fill="none" stroke="currentColor" stroke-opacity="0.22" stroke-width="1"/>
+          <g>
+  <rect x="164" y="44" width="120" height="18" fill="none" stroke="currentColor" stroke-opacity="0.35"/>
+  <text x="169" y="56" font-family="var(--lab-font-mono)" font-size="9.5" fill="currentColor">fx</text>
+  <circle cx="276" cy="53" r="2" fill="var(--lab-color-ok)"/>
+</g>
+<g>
+  <rect x="164" y="74" width="120" height="18" fill="none" stroke="currentColor" stroke-opacity="0.35"/>
+  <text x="169" y="86" font-family="var(--lab-font-mono)" font-size="9.5" fill="currentColor">organ</text>
+  <circle cx="276" cy="83" r="2" fill="var(--lab-color-ok)"/>
+</g>
+<g>
+  <rect x="476" y="44" width="120" height="18" fill="none" stroke="currentColor" stroke-opacity="0.35"/>
+  <text x="481" y="56" font-family="var(--lab-font-mono)" font-size="9.5" fill="currentColor">mat</text>
+  <circle cx="588" cy="53" r="2" fill="var(--lab-color-ok)"/>
+</g>
+<g>
+  <rect x="476" y="74" width="120" height="18" fill="none" stroke="currentColor" stroke-opacity="0.35"/>
+  <text x="481" y="86" font-family="var(--lab-font-mono)" font-size="9.5" fill="currentColor">parts</text>
+  <circle cx="588" cy="83" r="2" fill="var(--lab-color-ok)"/>
+</g>
+<g>
+  <rect x="320" y="44" width="120" height="18" fill="none" stroke="currentColor" stroke-opacity="0.35"/>
+  <text x="325" y="56" font-family="var(--lab-font-mono)" font-size="9.5" fill="currentColor">archon</text>
+  <circle cx="432" cy="53" r="2" fill="var(--lab-color-ok)"/>
+</g>
+<g>
+  <rect x="476" y="104" width="120" height="18" fill="none" stroke="currentColor" stroke-opacity="0.35"/>
+  <text x="481" y="116" font-family="var(--lab-font-mono)" font-size="9.5" fill="currentColor">cinematic</text>
+  <circle cx="588" cy="113" r="2" fill="var(--lab-color-ok)"/>
+</g>
+          <g>
+  <rect x="976" y="44" width="300" height="18" fill="none" stroke="currentColor" stroke-opacity="0.22"/>
+  <rect x="976" y="44" width="2" height="18" fill="var(--lab-color-ok)"/>
+  <text x="984" y="56" font-family="var(--lab-font-mono)" font-size="9.5" fill="currentColor">P-0001</text>
+  <text x="1038" y="56" font-family="var(--lab-font-sans)" font-size="9.5" fill="currentColor" opacity="0.75">Каркас кабинета — каталог, …</text>
+  <text x="1238" y="56" font-family="var(--lab-font-mono)" font-size="9.5" fill="currentColor" text-anchor="end">×3</text>
+</g>
+<g>
+  <rect x="976" y="80" width="300" height="18" fill="none" stroke="currentColor" stroke-opacity="0.22"/>
+  <rect x="976" y="80" width="2" height="18" fill="var(--lab-color-ok)"/>
+  <text x="984" y="92" font-family="var(--lab-font-mono)" font-size="9.5" fill="currentColor">P-0002</text>
+  <text x="1038" y="92" font-family="var(--lab-font-sans)" font-size="9.5" fill="currentColor" opacity="0.75">Адаптер границы — изоляция …</text>
+  <text x="1238" y="92" font-family="var(--lab-font-mono)" font-size="9.5" fill="currentColor" text-anchor="end">×5</text>
+</g>
+<g>
+  <rect x="976" y="116" width="300" height="18" fill="none" stroke="currentColor" stroke-opacity="0.22"/>
+  <rect x="976" y="116" width="2" height="18" fill="var(--lab-color-ok)"/>
+  <text x="984" y="128" font-family="var(--lab-font-mono)" font-size="9.5" fill="currentColor">P-0003</text>
+  <text x="1038" y="128" font-family="var(--lab-font-sans)" font-size="9.5" fill="currentColor" opacity="0.75">Состояние в адресе — ссылка…</text>
+  <text x="1238" y="128" font-family="var(--lab-font-mono)" font-size="9.5" fill="currentColor" text-anchor="end">×2</text>
+</g>
+<g>
+  <rect x="976" y="152" width="300" height="18" fill="none" stroke="currentColor" stroke-opacity="0.22"/>
+  <rect x="976" y="152" width="2" height="18" fill="var(--lab-color-ok)"/>
+  <text x="984" y="164" font-family="var(--lab-font-mono)" font-size="9.5" fill="currentColor">P-0004</text>
+  <text x="1038" y="164" font-family="var(--lab-font-sans)" font-size="9.5" fill="currentColor" opacity="0.75">Детерминированный генератор…</text>
+  <text x="1238" y="164" font-family="var(--lab-font-mono)" font-size="9.5" fill="currentColor" text-anchor="end">×1</text>
+</g>
+<g>
+  <rect x="976" y="188" width="300" height="18" fill="none" stroke="currentColor" stroke-opacity="0.22"/>
+  <rect x="976" y="188" width="2" height="18" fill="var(--lab-color-ink-faint)"/>
+  <text x="984" y="200" font-family="var(--lab-font-mono)" font-size="9.5" fill="currentColor">P-0005</text>
+  <text x="1038" y="200" font-family="var(--lab-font-sans)" font-size="9.5" fill="currentColor" opacity="0.75">Порт-и-адаптер для агентов …</text>
+  <text x="1238" y="200" font-family="var(--lab-font-mono)" font-size="9.5" fill="var(--lab-color-danger)" text-anchor="end">0</text>
+</g>
+<g>
+  <rect x="976" y="224" width="300" height="18" fill="none" stroke="currentColor" stroke-opacity="0.22"/>
+  <rect x="976" y="224" width="2" height="18" fill="var(--lab-color-ink-faint)"/>
+  <text x="984" y="236" font-family="var(--lab-font-mono)" font-size="9.5" fill="currentColor">P-0006</text>
+  <text x="1038" y="236" font-family="var(--lab-font-sans)" font-size="9.5" fill="currentColor" opacity="0.75">Стиль интерфейса — строгий …</text>
+  <text x="1238" y="236" font-family="var(--lab-font-mono)" font-size="9.5" fill="var(--lab-color-danger)" text-anchor="end">0</text>
+</g>
+        </svg>
+      </div>
+    </section>
+
+    <section class="section" id="orchestrator">
+  <div class="section-head"><span class="label"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="16" y="16" width="6" height="6" rx="1" /> <rect x="2" y="16" width="6" height="6" rx="1" /> <rect x="9" y="2" width="6" height="6" rx="1" /> <path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3" /> <path d="M12 12V8" /></svg>оркестратор</span><span class="spacer"></span><span class="count">план от 2026-12-06 12:37</span></div>
+  <div class="body">
+    <table class="meters"><tbody><tr><td>доступность</td><td><span class="meter m-100"><i class="ok"></i></span></td><td class="num">4/4</td></tr><tr><td>стандарт</td><td><span class="meter m-17"><i class="warn"></i></span></td><td class="num">1/4</td></tr><tr><td>тесты</td><td><span class="meter m-100"><i class="ok"></i></span></td><td class="num">4/4</td></tr><tr><td>CI</td><td><span class="meter m-100"><i class="ok"></i></span></td><td class="num">4/4</td></tr><tr><td>переиспользование пакетов</td><td><span class="meter m-0"><i class="bad"></i></span></td><td class="num">0/12</td></tr></tbody></table>
+    <ol class="plan"><li class="action">
+  <details>
+    <summary class="action-sum">
+      <span class="chip warn"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /> <path d="M12 9v4" /> <path d="M12 17h.01" /></svg>P1</span>
+      <span class="action-title">перевести стили на токены LABS (UI-01)</span>
+      <span class="action-scope">4 лабораторий</span>
+    </summary>
+    <div class="action-body">
+      <p class="action-why">UI есть (7 файл(ов)), но токены LABS не используются — единый язык нарушен (UI-01)</p>
+      <div class="action-meta">
+        <code class="action-id">A-001</code>
+        
+        <span class="effort">M</span>
+      </div>
+    </div>
+  </details>
+</li><li class="action">
+  <details>
+    <summary class="action-sum">
+      <span class="chip warn"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /> <path d="M12 9v4" /> <path d="M12 17h.01" /></svg>P1</span>
+      <span class="action-title">вливать рабочую ветку в main</span>
+      <span class="action-scope">4 лабораторий</span>
+    </summary>
+    <div class="action-body">
+      <p class="action-why">работа на arena/8e5a3058-organ-lab-proto-2 (192 файлов), main — 27: достижения не влиты и не видны потребителям</p>
+      <div class="action-meta">
+        <code class="action-id">A-002</code>
+        
+        <span class="effort">S</span>
+      </div>
+    </div>
+  </details>
+</li><li class="action">
+  <details>
+    <summary class="action-sum">
+      <span class="chip warn"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /> <path d="M12 9v4" /> <path d="M12 17h.01" /></svg>P1</span>
+      <span class="action-title">внести в реестр 3 идей или явно исключить</span>
+      <span class="action-scope">Ulyanique</span>
+    </summary>
+    <div class="action-body">
+      <p class="action-why">в организации 44: собственных 22, форков 22; реестр знает 6. Не зарегистрированы: labs.hub (1 версий), circle.animaation (2 версий), PythonManager</p>
+      <div class="action-meta">
+        <code class="action-id">A-003</code>
+        <span class="chip">решение владельца</span>
+        <span class="effort">M</span>
+      </div>
+    </div>
+  </details>
+</li><li class="action">
+  <details>
+    <summary class="action-sum">
+      <span class="chip warn"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /> <path d="M12 9v4" /> <path d="M12 17h.01" /></svg>P1</span>
+      <span class="action-title">скопировать standards/ в лаборатории (PR-14)</span>
+      <span class="action-scope">3 лабораторий</span>
+    </summary>
+    <div class="action-body">
+      <p class="action-why">стандарт заявляет одинаковую папку во всех репозиториях — сейчас это неправда</p>
+      <div class="action-meta">
+        <code class="action-id">A-004</code>
+        
+        <span class="effort">M</span>
+      </div>
+    </div>
+  </details>
+</li><li class="action">
+  <details>
+    <summary class="action-sum">
+      <span class="chip "><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /> <path d="M12 16v-4" /> <path d="M12 8h.01" /></svg>P2</span>
+      <span class="action-title">подключить заявленные пакеты или снять заявку</span>
+      <span class="action-scope">4 лабораторий</span>
+    </summary>
+    <div class="action-body">
+      <p class="action-why">заявлено использование пакетов без подключения: labs-rng, labs-ui-tokens, labs-visual, labs-export, labs-template — в package.json их нет</p>
+      <div class="action-meta">
+        <code class="action-id">A-005</code>
+        
+        <span class="effort">S</span>
+      </div>
+    </div>
+  </details>
+</li><li class="action">
+  <details>
+    <summary class="action-sum">
+      <span class="chip "><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /> <path d="M12 16v-4" /> <path d="M12 8h.01" /></svg>P2</span>
+      <span class="action-title">предложить seeded-генератор (P-0004)</span>
+      <span class="action-scope">2 лабораторий</span>
+    </summary>
+    <div class="action-body">
+      <p class="action-why">Math.random() — 2 вызовов в 2 файлах: воспроизводимость недостижима (P-0004 не заявлен)</p>
+      <div class="action-meta">
+        <code class="action-id">A-006</code>
+        
+        <span class="effort">M</span>
+      </div>
+    </div>
+  </details>
+</li><li class="action">
+  <details>
+    <summary class="action-sum">
+      <span class="chip "><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /> <path d="M12 16v-4" /> <path d="M12 8h.01" /></svg>P2</span>
+      <span class="action-title">дать P-0004 код или понизить статус</span>
+      <span class="action-scope">2 лабораторий</span>
+    </summary>
+    <div class="action-body">
+      <p class="action-why">принятый паттерн без реализации — обещание, которое нельзя проверить</p>
+      <div class="action-meta">
+        <code class="action-id">A-007</code>
+        
+        <span class="effort">M</span>
+      </div>
+    </div>
+  </details>
+</li><li class="action">
+  <details>
+    <summary class="action-sum">
+      <span class="chip "><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /> <path d="M12 16v-4" /> <path d="M12 8h.01" /></svg>P2</span>
+      <span class="action-title">переименовать пакет: осталось имя шаблона</span>
+      <span class="action-scope">4 лабораторий</span>
+    </summary>
+    <div class="action-body">
+      <p class="action-why">имя пакета `react-vite-tailwind` не переименовано: это имя шаблона, а не проекта</p>
+      <div class="action-meta">
+        <code class="action-id">A-008</code>
+        
+        <span class="effort">S</span>
+      </div>
+    </div>
+  </details>
+</li><li class="action">
+  <details>
+    <summary class="action-sum">
+      <span class="chip "><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /> <path d="M12 16v-4" /> <path d="M12 8h.01" /></svg>P2</span>
+      <span class="action-title">заменить эмодзи на иконки lucide (ICON-01)</span>
+      <span class="action-scope">fx</span>
+    </summary>
+    <div class="action-body">
+      <p class="action-why">2 эмодзи в UI-файлах — иконки заменяются на lucide (ICON-01)</p>
+      <div class="action-meta">
+        <code class="action-id">A-009</code>
+        
+        <span class="effort">S</span>
+      </div>
+    </div>
+  </details>
+</li></ol>
+  </div>
+  <div class="section-head"><span class="label"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" /> <path d="m9 12 2 2 4-4" /></svg>целостность стандарта</span><span class="spacer"></span><span class="count">33/33 сверено с Drive</span></div>
+    <div class="body">
+      <p class="hint">Все 33 файлов стандарта совпадают с Drive по MD5. Но манифест v0.5.1 описывает <b>другие</b> байты для 5 файлов — их правили, не пересчитав хэши. Копия верна, устарел манифест.</p>
+      <table class="spaced">
+        <thead><tr><th>файл</th><th>sha в манифесте</th><th>sha фактически</th><th>drive</th></tr></thead>
+        <tbody><tr>
+  <td><code>shared/BROWSER-TESTING.md</code></td>
+  <td><code class="hint">775e7908</code></td>
+  <td><code class="hint">502d461c</code></td>
+  <td><span class="chip ok"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="верно"><path d="M20 6 9 17l-5-5" /></svg>верно</span></td>
+</tr><tr>
+  <td><code>shared/EXCHANGE.md</code></td>
+  <td><code class="hint">a54fac5e</code></td>
+  <td><code class="hint">4a889bf6</code></td>
+  <td><span class="chip ok"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="верно"><path d="M20 6 9 17l-5-5" /></svg>верно</span></td>
+</tr><tr>
+  <td><code>shared/IDEAS.md</code></td>
+  <td><code class="hint">62953717</code></td>
+  <td><code class="hint">3e691cff</code></td>
+  <td><span class="chip ok"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="верно"><path d="M20 6 9 17l-5-5" /></svg>верно</span></td>
+</tr><tr>
+  <td><code>shared/PARTICIPANTS.md</code></td>
+  <td><code class="hint">5cdf27f7</code></td>
+  <td><code class="hint">8a59a4dc</code></td>
+  <td><span class="chip ok"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="верно"><path d="M20 6 9 17l-5-5" /></svg>верно</span></td>
+</tr><tr>
+  <td><code>shared/PRACTICES.md</code></td>
+  <td><code class="hint">188f3cdc</code></td>
+  <td><code class="hint">ec5c47e8</code></td>
+  <td><span class="chip ok"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="верно"><path d="M20 6 9 17l-5-5" /></svg>верно</span></td>
+</tr></tbody>
+      </table>
+    </div>
+  <div class="section-head"><span class="label"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z" /> <path d="M12 22V12" /> <polyline points="3.29 7 12 12 20.71 7" /> <path d="m7.5 4.27 9 5.15" /></svg>полнота реестра</span><span class="spacer"></span><span class="count">6/22 собственных репозиториев</span></div>
+    <div class="body">
+      <table class="meters"><tbody>
+        <tr><td>идеи в реестре</td><td><span class="meter m-33"><i class="warn"></i></span></td><td class="num">6/22</td></tr>
+      </tbody></table>
+      <p class="hint">В организации 44 репозиториев: собственных 22, форков 22. Форки — референсы из REPOSITORIES-USED, в аудит не входят. <code>proto-N</code> — версии одной идеи, а не отдельные лаборатории.</p>
+      <div class="section-head"><span class="spacer"></span><span class="count">история · 6 идей</span></div>
+      <table class="spaced">
+        <thead><tr><th>идея</th><th>версий</th><th>версии</th></tr></thead>
+        <tbody><tr><td>organ.lab</td><td class="num">1</td><td><span class="hint">v1</span></td></tr><tr><td>fx.lab</td><td class="num">1</td><td><span class="hint">v1</span></td></tr><tr><td>mat.lab</td><td class="num">1</td><td><span class="hint">v1</span></td></tr><tr><td>parts.lab</td><td class="num">3</td><td><span class="hint">v1 → v2 → v3</span></td></tr><tr><td>archon.lab</td><td class="num">1</td><td><span class="hint">v1</span></td></tr><tr><td>cinematic.lab</td><td class="num">5</td><td><span class="hint">v1 → v2 → v3 → v4 → v5</span></td></tr></tbody>
+      </table>
+      <div class="section-head"><span class="spacer"></span><span class="count">требуют решения · 3</span></div>
+      <table class="spaced">
+        <thead><tr><th>идея</th><th>версий</th><th>статус</th></tr></thead>
+        <tbody><tr><td>labs.hub</td><td class="num">1</td><td><span class="chip warn"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /> <path d="M12 9v4" /> <path d="M12 17h.01" /></svg>решение владельца</span></td></tr><tr><td>circle.animaation</td><td class="num">2</td><td><span class="chip warn"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /> <path d="M12 9v4" /> <path d="M12 17h.01" /></svg>решение владельца</span></td></tr><tr><td>PythonManager</td><td class="num">—</td><td><span class="chip warn"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /> <path d="M12 9v4" /> <path d="M12 17h.01" /></svg>решение владельца</span></td></tr></tbody>
+      </table>
+    </div>
+</section>
+  </main>
+
+  <aside class="panel panel-end" id="panel-end" aria-label="Инспектор">
+  <div class="panel-head drawer-only"><span class="label">инспектор</span><span class="spacer"></span><button class="btn icon-only drawer-close" type="button" data-close aria-label="Закрыть инспектор"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18" /> <path d="m6 6 12 12" /></svg></button></div>
+    <div class="panel-head"><span class="label">инспектор</span></div>
+    <div class="inspector"><div class="field"><span class="label">лаборатория</span><p class="title">fx.lab</p></div>
+<div class="field"><span class="label">миссия</span><span class="v wrap">Визуальные эффекты и процедурная графика для продуктов экосистемы.</span></div>
+<div class="field"><span class="label">стадия</span><span class="v">spike</span></div>
+
+<div class="field"><span class="label">домен</span><span class="v">media</span></div>
+<div class="field"><span class="label">использует паттерны</span><div class="chips"><span class="chip">P-0002</span></div></div>
+<div class="field"><span class="label">предоставляет</span><div class="chips"><span class="hint">нет</span></div></div>
+<div class="field"><span class="label">события</span><div class="chips"><span class="hint">не публикует</span></div></div>
+<div class="field"><span class="label">агент</span><span class="v">нет</span></div>
+<div class="field"><span class="label">ревью</span><span class="v ">2027-03-01</span></div>
+<div class="field"><span class="label">репозиторий</span><span class="v wrap"><a class="plain" href="https://github.com/Ulyanique/fx.lab.proto-2">Ulyanique/fx.lab.proto-2</a></span></div></div>
+  </aside>
+</div>
+
+<footer class="statusbar">
+  <span>4/6 в составе</span>
+  <span>6 паттернов</span>
+  <span>28 связей</span>
+  <span class="spacer"></span>
+  <span class="warn-text"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /> <path d="M12 9v4" /> <path d="M12 17h.01" /></svg> без кода: 1</span>
+  <span>UI-01…UI-10 · LABS 0.5.1</span>
+</footer>
+
+<!-- Иконки для меню: те же lucide, встроенные в документ (без сети). -->
+<template id="icon-package"><svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z" /> <path d="M12 22V12" /> <polyline points="3.29 7 12 12 20.71 7" /> <path d="m7.5 4.27 9 5.15" /></svg></template>
+<template id="icon-file-text"><svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /> <path d="M14 2v5a1 1 0 0 0 1 1h5" /> <path d="M10 9H8" /> <path d="M16 13H8" /> <path d="M16 17H8" /></svg></template>
+<template id="icon-check"><svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg></template>
+<template id="icon-arrow-up-right"><svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10" /> <path d="M7 17 17 7" /></svg></template>
+<template id="icon-info"><svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /> <path d="M12 16v-4" /> <path d="M12 8h.01" /></svg></template>
+<template id="icon-terminal"><svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19h8" /> <path d="m4 17 6-6-6-6" /></svg></template>
+<template id="icon-layers"><svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z" /> <path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12" /> <path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17" /></svg></template>
+
+<div class="menu-layer" id="menu-layer" role="presentation">
+  <div class="menu" id="menu-lab" role="menu" aria-label="Действия с лабораторией" hidden></div>
+  <div class="menu" id="menu-pattern" role="menu" aria-label="Действия с паттерном" hidden></div>
+  <div class="menu" id="menu-general" role="menu" aria-label="Действия с каталогом" hidden></div>
+</div>
+
+<script>
+  /* UI-02: переключатель темы. */
+  var root = document.documentElement;
+  function applyTheme(t) {
+    if (t === 'system') root.removeAttribute('data-theme');
+    else root.setAttribute('data-theme', t);
+    try { localStorage.setItem('lab.theme', t); } catch (e) {}
+    document.querySelectorAll('[data-theme-set]').forEach(function (b) {
+      b.setAttribute('aria-pressed', b.getAttribute('data-theme-set') === t ? 'true' : 'false');
+    });
+  }
+  var saved = 'system';
+  try { saved = localStorage.getItem('lab.theme') || 'system'; } catch (e) {}
+  applyTheme(saved);
+  document.querySelectorAll('[data-theme-set]').forEach(function (b) {
+    b.addEventListener('click', function () { applyTheme(b.getAttribute('data-theme-set')); });
+  });
+
+  /* Навигация: выбор лаборатории ведёт в адрес (P-0003), а не в локальное состояние. */
+  function selectLab(id) {
+    var url = new URL(location.href);
+    url.searchParams.set('sel', id);
+    location.href = url.toString();
+  }
+  document.querySelectorAll('[data-lab]').forEach(function (el) {
+    el.addEventListener('click', function () { selectLab(el.getAttribute('data-lab')); });
+    el.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectLab(el.getAttribute('data-lab')); }
+    });
+  });
+
+  /* ---------- контекстные меню (LABS: доступны и мышью, и касанием) ----------
+     Правило: правый клик — мышь, долгое нажатие (520 мс) — касание,
+     Shift+F10 и клавиша «Меню» — клавиатура. Один и тот же набор действий,
+     ни одно из них не доступно только одним способом ввода. */
+  var layer = document.getElementById('menu-layer');
+  var openMenu = null;
+  // После touchstart браузер шлёт синтетический click. Без этой отметки он
+  // закрывал бы меню в том же кадре — на касании меню мигало и исчезало.
+  var openedAt = 0;
+
+  function menuItems(kind, id) {
+    var sel = new URL(location.href).searchParams.get('sel');
+    var href = new URL(location.href);
+    href.searchParams.delete('sel');
+    href.hash = '';
+    var link = href.toString();
+    if (kind === 'general') {
+      // Меню пустого места: то, что не привязано к строке.
+      return [
+        { label: 'Тёмная тема', icon: 'info', act: function () { applyTheme('dark'); } },
+        { label: 'Светлая тема', icon: 'info', act: function () { applyTheme('light'); } },
+        { label: 'Системная тема', icon: 'info', act: function () { applyTheme('system'); } },
+        { label: 'Перезагрузить', icon: 'terminal', act: function () { location.reload(); } }
+      ];
+    }
+    if (kind === 'pattern') {
+      // Паттерн — не лаборатория: «выбрать» к нему неприменимо.
+      return [
+        { label: 'Скопировать ссылку на паттерн', icon: 'arrow-up-right', act: function () {
+            var u = new URL(link); u.hash = '#pattern-' + id; copy(u.toString());
+          } },
+        { label: 'Показать в реестре', icon: 'file-text', act: function () {
+            var u = new URL(link); u.hash = '#patterns'; location.href = u.toString();
+          } },
+        { label: 'Кто использует', icon: 'layers', act: function () {
+            var u = new URL(link); u.hash = '#patterns'; location.href = u.toString();
+          } }
+      ];
+    }
+    return [
+      { label: 'Выбрать', icon: 'check', disabled: sel === id, act: function () { selectLab(id); } },
+      { label: 'Открыть в каталоге', icon: 'package', act: function () { selectLab(id); } },
+      { label: 'Скопировать ссылку', icon: 'arrow-up-right', act: function () {
+          var u = new URL(link); u.searchParams.set('sel', id); copy(u.toString());
+        } },
+      { label: 'Показать в реестре', icon: 'file-text', act: function () {
+          var u = new URL(link); u.searchParams.set('sel', id); u.hash = '#labs'; location.href = u.toString();
+        } }
+    ];
+  }
+
+  function copy(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).catch(function () {});
+    }
+  }
+
+  function closeMenu() {
+    if (!openMenu) return;
+    openMenu.hidden = true;
+    openMenu = null;
+    layer.classList.remove('open');
+    document.querySelectorAll('[aria-haspopup="menu"][aria-expanded="true"]').forEach(function (el) {
+      el.setAttribute('aria-expanded', 'false');
+    });
+  }
+
+  function positionMenu(menu, x, y) {
+    menu.hidden = false;
+    menu.style.setProperty('--menu-x', x + 'px');
+    menu.style.setProperty('--menu-y', y + 'px');
+    var r = menu.getBoundingClientRect();
+    var vw = window.innerWidth, vh = window.innerHeight;
+    // Не выходить за экран: при нехватке места меню разворачивается внутрь.
+    if (r.right > vw) menu.style.setProperty('--menu-x', Math.max(4, x - r.width) + 'px');
+    if (r.bottom > vh) menu.style.setProperty('--menu-y', Math.max(4, y - r.height) + 'px');
+  }
+
+  function showMenu(kind, id, x, y, anchor) {
+    closeMenu();
+    var menu = document.getElementById(kind === 'pattern' ? 'menu-pattern' : kind === 'general' ? 'menu-general' : 'menu-lab');
+    var items = menuItems(kind, id);
+    menu.innerHTML = items.map(function (it, i) {
+      return '<button class="menu-item" role="menuitem" tabindex="-1" data-i="' + i + '"' + (it.disabled ? ' aria-disabled="true"' : '') + '>' +
+        (it.icon ? iconInline(it.icon) : '') + '<span>' + it.label + '</span></button>';
+    }).join('');
+    menu.querySelectorAll('.menu-item').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var it = items[Number(b.getAttribute('data-i'))];
+        closeMenu();
+        if (it && !it.disabled) it.act();
+      });
+    });
+    layer.classList.add('open');
+    openMenu = menu;
+    openedAt = Date.now();
+    if (anchor) anchor.setAttribute('aria-expanded', 'true');
+    positionMenu(menu, x, y);
+    var first = menu.querySelector('.menu-item:not([aria-disabled="true"])');
+    if (first) first.focus({ preventScroll: true });
+  }
+
+  function iconInline(name) {
+    var el = document.querySelector('template#icon-' + name);
+    return el ? el.innerHTML : '';
+  }
+
+  function bindContext(el, kind, id) {
+    el.addEventListener('contextmenu', function (e) {
+      e.preventDefault();
+      showMenu(kind, id, e.clientX, e.clientY, el);
+    });
+    el.addEventListener('keydown', function (e) {
+      if ((e.key === 'F10' && e.shiftKey) || e.key === 'ContextMenu') {
+        e.preventDefault();
+        var r = el.getBoundingClientRect();
+        showMenu(kind, id, r.left + 12, r.top + r.height, el);
+      }
+    });
+    // Долгое нажатие: касание без отдельной кнопки «меню».
+    var timer = null;
+    var start = null;
+    el.addEventListener('touchstart', function (e) {
+      var t = e.touches[0];
+      start = { x: t.clientX, y: t.clientY };
+      timer = setTimeout(function () {
+        timer = null;
+        showMenu(kind, id, t.clientX, t.clientY, el);
+        if (navigator.vibrate) navigator.vibrate(8);
+      }, 520);
+    }, { passive: true });
+    // Заметный сдвиг пальца — это прокрутка списка, а не удержание.
+    el.addEventListener('touchmove', function (e) {
+      if (!start) return;
+      var t = e.touches[0];
+      // Порог дрожания пальца: половина минимальной сенсорной цели из стандарта.
+      var tol = 22;
+      if (Math.abs(t.clientX - start.x) > tol || Math.abs(t.clientY - start.y) > tol) {
+        if (timer) { clearTimeout(timer); timer = null; }
+      }
+    }, { passive: true });
+    var cancel = function () { if (timer) { clearTimeout(timer); timer = null; } };
+    el.addEventListener('touchend', cancel);
+    el.addEventListener('touchmove', cancel);
+    el.addEventListener('touchcancel', cancel);
+  }
+
+  // Меню доступно на всех строках — и в каталоге, и в таблицах реестра.
+  document.querySelectorAll('[data-lab]').forEach(function (el) {
+    el.setAttribute('aria-haspopup', 'menu');
+    el.setAttribute('aria-expanded', 'false');
+    bindContext(el, 'lab', el.getAttribute('data-lab'));
+  });
+  document.querySelectorAll('[data-pattern]').forEach(function (el) { bindContext(el, 'pattern', el.getAttribute('data-pattern')); });
+
+  // Пустое место каталога: общее меню (тема, обновление).
+  document.addEventListener('contextmenu', function (e) {
+    if (e.target.closest('[data-lab],[data-pattern],.menu')) return;
+    e.preventDefault();
+    showMenu('general', null, e.clientX, e.clientY, null);
+  });
+
+  // Переход по #pattern-… выделяет строку: ссылка должна приводить к цели.
+  function highlightHash() {
+    var id = location.hash.replace('#', '');
+    if (!id || id.indexOf('pattern-') !== 0) return;
+    var row = document.getElementById(id);
+    if (!row) return;
+    row.classList.add('target');
+    row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }
+  window.addEventListener('hashchange', highlightHash);
+  highlightHash();
+
+  document.addEventListener('click', function (e) {
+    // Эхо-клик сразу после открытия касанием — не считаем его «кликом мимо».
+    if (Date.now() - openedAt < 350) return;
+    if (!e.target.closest('.menu')) closeMenu();
+  });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { closeMenu(); closeDrawers(); } });
+  window.addEventListener('resize', closeMenu);
+  window.addEventListener('scroll', closeMenu, true);
+
+  /* ---------- drawer: панели на узких экранах ----------
+     Не прячем содержимое, а показываем его поверх — с фокусом-ловушкой
+     и закрытием по Esc, клику вне и свайпу. */
+  function closeDrawers() {
+    document.querySelectorAll('.drawer-open').forEach(function (el) {
+      el.classList.remove('drawer-open');
+      var panel = document.getElementById(el.id);
+      if (panel) panel.setAttribute('aria-modal', 'false');
+    });
+    document.body.classList.remove('has-drawer');
+    document.querySelectorAll('[data-open]').forEach(function (b) { b.setAttribute('aria-expanded', 'false'); });
+  }
+
+  document.querySelectorAll('[data-open]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var panel = document.getElementById(btn.getAttribute('data-open'));
+      if (!panel) return;
+      var isOpen = panel.classList.contains('drawer-open');
+      closeDrawers();
+      if (!isOpen) {
+        panel.classList.add('drawer-open');
+        panel.setAttribute('aria-modal', 'true');
+        document.body.classList.add('has-drawer');
+        btn.setAttribute('aria-expanded', 'true');
+        var f = panel.querySelector('button, [tabindex], a');
+        if (f) f.focus({ preventScroll: true });
+      }
+    });
+  });
+
+  document.querySelectorAll('[data-close]').forEach(function (b) {
+    b.addEventListener('click', closeDrawers);
+  });
+
+  // Ловушка фокуса: пока drawer открыт, Tab не должен уводить в затемнённую страницу.
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Tab') return;
+    var open = document.querySelector('.drawer-open');
+    if (!open) return;
+    // Не только кнопки: в инспекторе есть ссылка на репозиторий,
+    // и Tab должен доходить до неё так же, как до кнопок.
+    var focusables = open.querySelectorAll('a[href], button:not([disabled]), input, select, textarea, [tabindex]:not([tabindex="-1"])');
+    if (!focusables.length) return;
+    var first = focusables[0], last = focusables[focusables.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  });
+
+  // Клик по затемнению закрывает drawer.
+  document.addEventListener('click', function (e) {
+    if (!document.body.classList.contains('has-drawer')) return;
+    if (e.target.closest('.panel')) return;
+    if (e.target.closest('[data-open]')) return;
+    closeDrawers();
+  });
+</script>
+</body>
+</html>

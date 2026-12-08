@@ -1,0 +1,448 @@
+{
+  "format": "labs.for-agents/1",
+  "purposes": [
+    "взять готовый паттерн, а не изобретать",
+    "найти, кто уже решил задачу в этом домене",
+    "увидеть, какие соглашения приняты и где они нарушены"
+  ],
+  "how_to_use": [
+    "шаг 1: посмотри packages — там у каждого пакета problem (что болит), does (что он делает) и take_when (когда брать)",
+    "шаг 1б: найди паттерн по tags или title в разделе take",
+    "шаг 2: возьми take_from[].repo и проверь, что ref существует в репозитории",
+    "шаг 3: если verified=false — считай это заявкой, а не фактом",
+    "шаг 4: чтобы предложить своё решение, добавь provides в registry/labs/<id>.yaml"
+  ],
+  "stats": {
+    "labs": 4,
+    "patterns": 6,
+    "edges": 28,
+    "patterns_with_code": 2,
+    "packages_claimed": 4,
+    "packages_verified": 1,
+    "manifests_with_template_name": 2,
+    "packages_described": 4
+  },
+  "caveat": "пакетов 4, найдено в репозиториях 1: остальное — заявки, проверяй перед использованием",
+  "take": [
+    {
+      "id": "P-0001",
+      "title": "Каркас кабинета — каталог, инспектор, чек-лист",
+      "status": "adopted",
+      "maturity": "stable",
+      "tags": [
+        "ui",
+        "layout",
+        "shell"
+      ],
+      "package": "labs-template",
+      "has_code": false,
+      "take_from": [
+        {
+          "lab": "parts",
+          "repo": "https://github.com/Ulyanique/parts.lab.proto-4",
+          "package": "labs-template",
+          "verified": false,
+          "path": null,
+          "note": "заявлено, но в репозитории нет"
+        }
+      ],
+      "adopted_by": [
+        "mat",
+        "organ",
+        "parts"
+      ],
+      "proof": "применим в нескольких проектах"
+    },
+    {
+      "id": "P-0002",
+      "title": "Адаптер границы — изоляция внешнего формата за одним модулем",
+      "status": "adopted",
+      "maturity": "stable",
+      "tags": [
+        "architecture",
+        "boundaries",
+        "interop"
+      ],
+      "package": "labs-export",
+      "has_code": false,
+      "take_from": [
+        {
+          "lab": "mat",
+          "repo": "https://github.com/Ulyanique/mat.lab.proto-2",
+          "package": "labs-export",
+          "verified": false,
+          "path": null,
+          "note": "заявлено, но в репозитории нет"
+        }
+      ],
+      "adopted_by": [
+        "archon",
+        "fx",
+        "mat",
+        "organ",
+        "parts"
+      ],
+      "proof": "применим в нескольких проектах"
+    },
+    {
+      "id": "P-0003",
+      "title": "Состояние в адресе — ссылка как источник истины",
+      "status": "adopted",
+      "maturity": "emerging",
+      "tags": [
+        "state",
+        "url",
+        "sharing"
+      ],
+      "package": null,
+      "has_code": false,
+      "take_from": [
+        {
+          "lab": "organ",
+          "repo": "https://github.com/Ulyanique/organ.lab.proto-2",
+          "package": null,
+          "verified": false,
+          "path": null,
+          "note": "паттерн без пакета: копируется из описания"
+        }
+      ],
+      "adopted_by": [
+        "organ",
+        "parts"
+      ],
+      "proof": "применим в нескольких проектах"
+    },
+    {
+      "id": "P-0004",
+      "title": "Детерминированный генератор — сид на входе, воспроизводимость на выходе",
+      "status": "adopted",
+      "maturity": "stable",
+      "tags": [
+        "determinism",
+        "testing",
+        "generation"
+      ],
+      "package": "labs-rng",
+      "has_code": true,
+      "take_from": [
+        {
+          "lab": "hub",
+          "repo": null,
+          "package": "labs-rng",
+          "verified": true,
+          "path": "packages/labs-rng",
+          "note": "пакет хаба packages/labs-rng · v0.2.0"
+        }
+      ],
+      "adopted_by": [
+        "archon"
+      ],
+      "proof": "один проект"
+    },
+    {
+      "id": "P-0005",
+      "title": "Порт-и-адаптер для агентов — один инструмент, одна операция",
+      "status": "proposed",
+      "maturity": "experiment",
+      "tags": [
+        "ai",
+        "mcp",
+        "automation"
+      ],
+      "package": null,
+      "has_code": false,
+      "take_from": [],
+      "adopted_by": [],
+      "proof": "один проект"
+    },
+    {
+      "id": "P-0006",
+      "title": "Стиль интерфейса — строгий инженерный минимализм",
+      "status": "proposed",
+      "maturity": "emerging",
+      "tags": [
+        "ui",
+        "style",
+        "tokens",
+        "design-system"
+      ],
+      "package": "labs-ui-tokens",
+      "has_code": true,
+      "take_from": [
+        {
+          "lab": "hub",
+          "repo": null,
+          "package": "labs-ui-tokens",
+          "verified": true,
+          "path": "packages/labs-ui-tokens",
+          "note": "пакет хаба packages/labs-ui-tokens · v0.5.1"
+        }
+      ],
+      "adopted_by": [],
+      "proof": "один проект"
+    }
+  ],
+  "packages": [
+    {
+      "name": "labs-rng",
+      "state": "ready",
+      "version": "0.2.0",
+      "path": "packages/labs-rng",
+      "origin": "archon.game.proto-3/src/game/noise.ts (Mulberry32/hash/noise); organ.lab.proto-2@a1fd9abc914e6551ac51ec09d94203bda1558ebf/src/core/random.ts (createRng API)",
+      "pattern": "P-0004",
+      "title": "Детерминированный генератор — сид на входе, воспроизводимость на выходе",
+      "deps": [],
+      "problem": "Процедурный мир без фиксированного сида не воспроизводится: каждый запуск даёт другой мир, поэтому его нельзя ни протестировать, ни показать в баг-репорте, ни сравнить две версии алгоритма.",
+      "does": "Детерминированный генератор с общим API: один Mulberry32 stream, функции next/range/int/pick/weighted, шум по координатам и fBm — на любой машине и в любой версии JS.",
+      "take_when": "Нужен воспроизводимый мир, рельеф, расстановка объектов или любой процедурный контент, который обязан совпадать между запусками.",
+      "dont_take_when": "Нужна криптостойкость или статистическая равномерность — mulberry32 для этого не годится: он быстрый, а не стойкий.",
+      "need": [
+        "fx",
+        "mat",
+        "parts"
+      ],
+      "provider": "hub",
+      "described": true,
+      "missing": []
+    },
+    {
+      "name": "labs-ui-tokens",
+      "state": "ready",
+      "version": "0.5.1",
+      "path": "packages/labs-ui-tokens",
+      "origin": "standards/tokens/tokens.json",
+      "pattern": "P-0006",
+      "title": "Стиль интерфейса — строгий инженерный минимализм",
+      "deps": [],
+      "problem": "При переходе между лабораториями пользователь встречает разные цвета, типографику и состояния. Без общего визуального словаря нельзя переиспользовать оформление, а общие решения приходится изобретать заново.",
+      "does": "Даёт один CSS-словарь ролей цвета, двух тем, шрифтов, кеглей, форм и интерактивных состояний. Не задаёт каркас, колонки, левую панель, брейкпоинты продукта или порядок элементов.",
+      "take_when": "Нужно оформить интерфейс LABS в строгом минималистичном стиле и сохранить собственную компоновку продукта.",
+      "dont_take_when": "У проекта нет пользовательского интерфейса или нужно унифицировать только данные предметной области, а не оболочку интерфейса.",
+      "need": [
+        "fx",
+        "mat",
+        "organ",
+        "parts"
+      ],
+      "provider": "hub",
+      "described": true,
+      "missing": []
+    },
+    {
+      "name": "labs-template",
+      "state": "spec",
+      "version": null,
+      "path": null,
+      "origin": null,
+      "pattern": "P-0001",
+      "title": "Каркас кабинета — каталог, инспектор, чек-лист",
+      "deps": [],
+      "problem": "Каждая лаборатория решает одну и ту же задачу по-своему: где разместить",
+      "does": "Это **один из вариантов компоновки**, а не общий каркас для всех лабораторий.",
+      "take_when": "если задача совпадает с приёмом «Каркас кабинета — каталог, инспектор, чек-лист»",
+      "dont_take_when": "Если продукт не выбирает сущность (одна сцена, один документ), каталог",
+      "need": [
+        "mat",
+        "organ",
+        "parts"
+      ],
+      "provider": "parts",
+      "described": true,
+      "missing": []
+    },
+    {
+      "name": "labs-export",
+      "state": "spec",
+      "version": null,
+      "path": null,
+      "origin": null,
+      "pattern": "P-0002",
+      "title": "Адаптер границы — изоляция внешнего формата за одним модулем",
+      "deps": [],
+      "problem": "Лаборатории читают и пишут внешние форматы (STEP, glTF, PBR-материалы,",
+      "does": "Граница формата — это ровно один модуль-адаптер с четырьмя методами:",
+      "take_when": "если задача совпадает с приёмом «Адаптер границы — изоляция внешнего формата за одним модулем»",
+      "dont_take_when": null,
+      "need": [
+        "mat"
+      ],
+      "provider": "mat",
+      "described": true,
+      "missing": []
+    },
+    {
+      "name": "labs-visual",
+      "state": "need",
+      "version": null,
+      "path": null,
+      "origin": null,
+      "pattern": null,
+      "title": null,
+      "deps": [],
+      "problem": null,
+      "does": null,
+      "take_when": null,
+      "dont_take_when": null,
+      "need": [
+        "mat"
+      ],
+      "provider": null,
+      "described": false,
+      "missing": [
+        "problem",
+        "does",
+        "take_when"
+      ]
+    }
+  ],
+  "offers": [
+    {
+      "lab": "fx",
+      "name": "fx.lab",
+      "repo": "https://github.com/Ulyanique/fx.lab.proto-2",
+      "domain": "media",
+      "stage": "spike",
+      "manifest": null,
+      "patterns": [],
+      "packages": [],
+      "borrows": [
+        "P-0002"
+      ]
+    },
+    {
+      "lab": "mat",
+      "name": "mat.lab",
+      "repo": "https://github.com/Ulyanique/mat.lab.proto-2",
+      "domain": "media",
+      "stage": "beta",
+      "manifest": {
+        "name": "react-vite-tailwind",
+        "workspaces": [],
+        "deps": [
+          "clsx",
+          "jszip",
+          "react",
+          "react-dom",
+          "tailwind-merge",
+          "three",
+          "zustand",
+          "@tailwindcss/vite",
+          "@types/node",
+          "@types/react",
+          "@types/react-dom",
+          "@types/three",
+          "@vitejs/plugin-react",
+          "tailwindcss",
+          "typescript",
+          "vite",
+          "vite-plugin-singlefile"
+        ]
+      },
+      "patterns": [
+        {
+          "id": "P-0002",
+          "description": "Адаптер границы — изоляция внешнего формата за одним модулем"
+        }
+      ],
+      "packages": [
+        {
+          "name": "labs-rng",
+          "verified": true,
+          "path": "packages/labs-rng",
+          "note": "подтверждено: пакет хаба packages/"
+        },
+        {
+          "name": "labs-visual",
+          "verified": false,
+          "path": null,
+          "note": "заявлено, но в репозитории нет"
+        },
+        {
+          "name": "labs-export",
+          "verified": false,
+          "path": null,
+          "note": "заявлено, но в репозитории нет"
+        }
+      ],
+      "borrows": [
+        "P-0001",
+        "P-0002"
+      ]
+    },
+    {
+      "lab": "organ",
+      "name": "organ.lab",
+      "repo": "https://github.com/Ulyanique/organ.lab.proto-2",
+      "domain": "devtools",
+      "stage": "spike",
+      "manifest": null,
+      "patterns": [
+        {
+          "id": "P-0003",
+          "description": "Состояние в адресе — ссылка как источник истины"
+        }
+      ],
+      "packages": [],
+      "borrows": [
+        "P-0001",
+        "P-0002",
+        "P-0003"
+      ]
+    },
+    {
+      "lab": "parts",
+      "name": "parts.lab",
+      "repo": "https://github.com/Ulyanique/parts.lab.proto-4",
+      "domain": "devtools",
+      "stage": "beta",
+      "manifest": {
+        "name": "react-vite-tailwind",
+        "workspaces": [],
+        "deps": [
+          "clsx",
+          "react",
+          "react-dom",
+          "tailwind-merge",
+          "three",
+          "three-bvh-csg",
+          "three-mesh-bvh",
+          "@tailwindcss/vite",
+          "@types/node",
+          "@types/react",
+          "@types/react-dom",
+          "@types/three",
+          "@vitejs/plugin-react",
+          "tailwindcss",
+          "typescript",
+          "vite",
+          "vite-plugin-singlefile"
+        ]
+      },
+      "patterns": [
+        {
+          "id": "P-0001",
+          "description": "Каркас кабинета — каталог, инспектор, чек-лист"
+        }
+      ],
+      "packages": [
+        {
+          "name": "labs-export",
+          "verified": false,
+          "path": null,
+          "note": "заявлено, но в репозитории нет"
+        }
+      ],
+      "borrows": [
+        "P-0001",
+        "P-0002",
+        "P-0003"
+      ]
+    }
+  ],
+  "glossary": {
+    "pattern": "приём с описанием и владельцем; можно скопировать или подключить пакетом",
+    "provides": "лаборатория заявляет, что даёт это другим",
+    "uses": "лаборатория заявляет, что берёт это у других",
+    "adopted_by": "кто реально использует — доказательство применимости"
+  }
+}

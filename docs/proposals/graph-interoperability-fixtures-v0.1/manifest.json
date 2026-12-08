@@ -1,0 +1,91 @@
+{
+  "status": "draft-only",
+  "normative": false,
+  "purpose": "Local inventory of candidate graph-interchange fixtures; not a wire format, schema, or accepted contract.",
+  "pinnedCandidates": {
+    "proto1": {
+      "repository": "Ulyanique/organ.lab.proto-1",
+      "ref": "da7cb7eea1de2ef4aff2bea60dbd52f484c26421"
+    },
+    "proto2": {
+      "repository": "Ulyanique/organ.lab.proto-2",
+      "ref": "a1fd9abc914e6551ac51ec09d94203bda1558ebf"
+    }
+  },
+  "cases": [
+    {
+      "id": "audio-effect-path",
+      "status": "candidate-topology-only",
+      "fixtures": {
+        "proto1": "fixtures/audio-effect-path.proto1.graph.json",
+        "proto2": "fixtures/audio-effect-path.proto2.graph.json"
+      },
+      "compare": ["nodes.id", "nodes.type", "edges.from", "edges.to"],
+      "exclude": ["nodes.params", "nodes.x", "nodes.y", "edges.id", "runtime audio behavior"],
+      "expected": "Four nodes and three directed edges survive. Proto-2 port 0 maps to the proto-1 unnumbered edge only for these pinned node types."
+    },
+    {
+      "id": "audio-multi-source-output",
+      "status": "candidate-multi-input-topology",
+      "fixtures": {
+        "proto1": "fixtures/audio-multi-source-output.proto1.graph.json",
+        "proto2": "fixtures/audio-multi-source-output.proto2.graph.json"
+      },
+      "compare": ["edges.from", "edges.to", "proto2 edges.toPort equals 0"],
+      "exclude": ["audio summing/mixing semantics", "node parameters"],
+      "expected": "Both distinct source edges remain connected to output; proto-2 represents both on input port 0 with multi=true."
+    },
+    {
+      "id": "edge-sanitization",
+      "status": "observed-divergence",
+      "fixtures": {
+        "proto1": "fixtures/edge-sanitization.proto1.graph.json",
+        "proto2": "fixtures/edge-sanitization.proto2.graph.json"
+      },
+      "observedPinnedResults": {
+        "proto1SurvivingEdgeIds": ["delay-to-reverb", "reverb-to-delay"],
+        "proto2SurvivingEdgeIds": ["delay-to-reverb"]
+      },
+      "expected": "Record the import-time difference; do not use this case as a shared pass/fail rule until owners choose cycle and sanitization semantics."
+    },
+    {
+      "id": "unknown-node-and-param",
+      "status": "candidate-sanitizer-convergence",
+      "fixtures": {
+        "proto1": "fixtures/unknown-node-and-param.proto1.graph.json",
+        "proto2": "fixtures/unknown-node-and-param.proto2.graph.json"
+      },
+      "compare": ["retained node ids", "retained known edge", "delay.params.mix"],
+      "expected": "Drop the unknown node and futureKnob, retain delay/out, the delay-to-out edge, and mix=0.25. Confirm by running both pinned parsers before treating as conformance."
+    },
+    {
+      "id": "proto2-generator-input-ports",
+      "status": "unsupported-in-proto1-without-mapping",
+      "fixtures": {
+        "proto2": "fixtures/proto2-generator-input-ports.graph.json"
+      },
+      "compare": ["clock-to-melody input 0", "key-to-melody input 1", "melody-to-organ", "organ-to-output"],
+      "expected": "An adapter to proto-1 must report unsupported or an explicitly reviewed transformation; never equate ctx with scale implicitly."
+    },
+    {
+      "id": "parallel-port-edges",
+      "status": "shape-only-not-an-application-fixture",
+      "fixtures": {
+        "synthetic": "fixtures/parallel-port-edges.shape-only.json"
+      },
+      "expected": "A projection to from/to alone cannot distinguish these two edges. The synthetic node types are not in either pinned catalogue; do not feed this file to an application parser."
+    },
+    {
+      "id": "envelope-version-boundaries",
+      "status": "transport-layer-only",
+      "fixtures": {
+        "proto1StorageV3": "fixtures/proto1-storage-v3.json",
+        "proto1LegacyBareGraph": "fixtures/proto1-legacy-bare-graph.json",
+        "proto2StorageV2": "fixtures/proto2-storage-v2.json",
+        "proto2ExchangeV1": "fixtures/proto2-exchange-v1.json"
+      },
+      "compare": ["inner graph after the format-specific parser"],
+      "expected": "Keep proto-1 storage v3, proto-1 bare legacy graph, proto-2 storage v2, and labs.patch/1 envelope v1 as separate inputs. No shared envelope is proposed here."
+    }
+  ]
+}

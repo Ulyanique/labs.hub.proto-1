@@ -1,0 +1,13 @@
+{
+  "version": 3,
+  "savedAt": "2026-12-05T10:00:00.000Z",
+  "graph": {
+    "nodes": [
+      { "id": "delay", "type": "delay", "x": 0, "y": 0, "params": {} },
+      { "id": "out", "type": "output", "x": 180, "y": 0, "params": {} }
+    ],
+    "edges": [
+      { "id": "delay>out", "from": "delay", "to": "out" }
+    ]
+  }
+}

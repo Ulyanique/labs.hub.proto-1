@@ -1,0 +1,27 @@
+apiVersion: labs/v1
+kind: Lab
+metadata:
+  id: organ
+  name: organ.lab
+  mission: Организация и визуальный порядок — раскладки, каталоги, навигация для разнородных продуктов.
+  domain: devtools
+  stage: spike
+  active: true
+  created: 2026-12-05
+  review_by: 2027-04-01
+  owners: [Ulyanique]
+  tags: [ux, layout, taxonomy]
+  links:
+    repo: https://github.com/Ulyanique/organ.lab.proto-2
+spec:
+  stack: { language: TypeScript, ui: React, build: Vite }
+  uses:
+    patterns: [P-0001, P-0002, P-0003]
+    packages: [labs-ui-tokens, labs-template]
+  provides:
+    patterns: [P-0003]
+  data:
+    classification: public
+    pii: false
+  ai:
+    agent_ready: false

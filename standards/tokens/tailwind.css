@@ -1,0 +1,51 @@
+/* Сгенерировано standards/tools/build.mjs из tokens.json (LABS 0.5.1). Не править вручную. */
+/* Подключать после @import "tailwindcss" и tokens.css. */
+
+@theme inline {
+  --color-bg: var(--lab-color-bg);
+  --color-panel: var(--lab-color-panel);
+  --color-raise: var(--lab-color-raise);
+  --color-line: var(--lab-color-line);
+  --color-line-strong: var(--lab-color-line-strong);
+  --color-control: var(--lab-color-control);
+  --color-ink: var(--lab-color-ink);
+  --color-ink-strong: var(--lab-color-ink-strong);
+  --color-ink-muted: var(--lab-color-ink-muted);
+  --color-ink-faint: var(--lab-color-ink-faint);
+  --color-accent: var(--lab-color-accent);
+  --color-focus: var(--lab-color-focus);
+  --color-accent-ink: var(--lab-color-accent-ink);
+  --color-warn: var(--lab-color-warn);
+  --color-danger: var(--lab-color-danger);
+  --color-ok: var(--lab-color-ok);
+  --color-scrim: var(--lab-color-scrim);
+  --color-selection: var(--lab-color-selection);
+  --color-viewport-center: var(--lab-color-viewport-center);
+  --color-viewport-mid: var(--lab-color-viewport-mid);
+  --color-viewport-edge: var(--lab-color-viewport-edge);
+  --font-sans: var(--lab-font-sans);
+  --font-mono: var(--lab-font-mono);
+  --text-label: var(--lab-text-label);
+  --text-small: var(--lab-text-small);
+  --text-body: var(--lab-text-body);
+  --text-value: var(--lab-text-value);
+  --text-touch-input: var(--lab-text-touch-input);
+  --tracking-label: var(--lab-tracking-label);
+  --tracking-brand: var(--lab-tracking-brand);
+  --radius-control: var(--lab-radius-control);
+  --spacing-header: var(--lab-size-header);
+  --spacing-control: var(--lab-size-control);
+  --spacing-field: var(--lab-size-field);
+  --spacing-touch: var(--lab-size-touch);
+  --spacing-panel-start: var(--lab-size-panel-start);
+  --spacing-panel-start-lg: var(--lab-size-panel-start-lg);
+  --spacing-panel-end: var(--lab-size-panel-end);
+  --spacing-panel-end-lg: var(--lab-size-panel-end-lg);
+  --spacing-drawer-max: var(--lab-size-drawer-max);
+  --spacing-viewport-min: var(--lab-size-viewport-min);
+  --ease-standard: var(--lab-easing-standard);
+  --breakpoint-md: 768px;
+  --breakpoint-lg: 1024px;
+  --breakpoint-xl: 1280px;
+  --breakpoint-2xl: 1536px;
+}
