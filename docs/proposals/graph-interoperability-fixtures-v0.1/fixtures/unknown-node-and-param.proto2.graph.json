@@ -1,0 +1,11 @@
+{
+  "nodes": [
+    { "id": "delay", "type": "delay", "x": 0, "y": 0, "params": { "mix": 0.25, "futureKnob": 17 } },
+    { "id": "future", "type": "futureNode", "x": 180, "y": 0, "params": { "value": 1 } },
+    { "id": "out", "type": "output", "x": 360, "y": 0, "params": {} }
+  ],
+  "edges": [
+    { "id": "future-to-delay", "from": "future", "fromPort": 0, "to": "delay", "toPort": 0 },
+    { "id": "delay-to-out", "from": "delay", "fromPort": 0, "to": "out", "toPort": 0 }
+  ]
+}

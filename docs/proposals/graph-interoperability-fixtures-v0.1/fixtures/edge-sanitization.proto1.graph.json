@@ -1,0 +1,14 @@
+{
+  "nodes": [
+    { "id": "delay", "type": "delay", "x": 0, "y": 0, "params": {} },
+    { "id": "reverb", "type": "reverb", "x": 180, "y": 0, "params": {} },
+    { "id": "out", "type": "output", "x": 360, "y": 0, "params": {} }
+  ],
+  "edges": [
+    { "id": "delay-to-reverb", "from": "delay", "to": "reverb" },
+    { "id": "duplicate-delay-to-reverb", "from": "delay", "to": "reverb" },
+    { "id": "dangling-to-output", "from": "missing", "to": "out" },
+    { "id": "self-loop", "from": "delay", "to": "delay" },
+    { "id": "reverb-to-delay", "from": "reverb", "to": "delay" }
+  ]
+}

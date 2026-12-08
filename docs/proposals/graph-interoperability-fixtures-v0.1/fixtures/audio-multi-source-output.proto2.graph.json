@@ -1,0 +1,11 @@
+{
+  "nodes": [
+    { "id": "organ-a", "type": "organ", "x": 0, "y": 0, "params": {} },
+    { "id": "organ-b", "type": "organ", "x": 0, "y": 180, "params": {} },
+    { "id": "out", "type": "output", "x": 300, "y": 90, "params": {} }
+  ],
+  "edges": [
+    { "id": "organ-a-out-0", "from": "organ-a", "fromPort": 0, "to": "out", "toPort": 0 },
+    { "id": "organ-b-out-0", "from": "organ-b", "fromPort": 0, "to": "out", "toPort": 0 }
+  ]
+}

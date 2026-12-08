@@ -1,0 +1,28 @@
+{
+  "fixtureKind": "shape-only-not-an-application-payload",
+  "reason": "Synthetic ports isolate structural information loss. Neither pinned application catalogue defines these test-only node types; do not submit this object to either parser.",
+  "syntheticNodePorts": {
+    "fixture.two-output": {
+      "outputs": [
+        { "name": "out-0", "type": "fixture" },
+        { "name": "out-1", "type": "fixture" }
+      ]
+    },
+    "fixture.two-input": {
+      "inputs": [
+        { "name": "in-0", "type": "fixture" },
+        { "name": "in-1", "type": "fixture" }
+      ]
+    }
+  },
+  "graph": {
+    "nodes": [
+      { "id": "src", "type": "fixture.two-output", "x": 0, "y": 0, "params": {} },
+      { "id": "dst", "type": "fixture.two-input", "x": 200, "y": 0, "params": {} }
+    ],
+    "edges": [
+      { "id": "src-0-to-dst-0", "from": "src", "fromPort": 0, "to": "dst", "toPort": 0 },
+      { "id": "src-1-to-dst-1", "from": "src", "fromPort": 1, "to": "dst", "toPort": 1 }
+    ]
+  }
+}

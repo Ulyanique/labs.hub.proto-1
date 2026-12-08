@@ -40,10 +40,14 @@ or its parameters the same way.
 
 The proto-1 in-memory node definitions use a single input/output per node, not
 port arrays. Proto-2's explicit ports are a capability, not a cosmetic field.
-A proto-2 graph with two edges between the same node pair but different ports
-can collapse to one edge in proto-1's sanitizer. Conversely, proto-1 edges have
-no port indices; proto-2's parser requires valid port indices and will discard
-such edges.
+Projecting two edges between the same node pair but different ports to proto-1's
+`from/to` shape would erase the distinction and its sanitizer would deduplicate
+the pair. However, a review of the pinned proto-2 catalogue found no known
+catalog-valid example: its nodes expose at most one output, and its multi-input
+generators have inputs of different types. The parallel-port case is therefore
+kept as a synthetic shape-only probe, not a passing application fixture.
+Conversely, proto-1 edges have no port indices; proto-2's parser requires valid
+port indices and will discard such edges.
 
 Parameter names and meanings also differ even where `type` strings match. For
 example, choice controls are persisted as strings in proto-1 and as numbers in
@@ -83,18 +87,22 @@ renaming fields.
 
 If owners want to test interoperability, create fixtures and adapter checks for:
 
-1. a common single-input/single-output audio chain, with explicit port mapping;
-2. two edges between the same node pair on different proto-2 ports — proto-1
-   must report unsupported/loss rather than silently collapse them;
+1. a common single-input/single-output audio path, with explicit port mapping;
+2. a multi-input generator graph, recording which proto-1 ports/types cannot be
+   represented; keep same-node-pair/different-port topology as shape-only until
+   a catalog-valid case exists;
 3. unknown node types and parameters, with a declared preserve/reject/drop rule;
-4. duplicate, dangling, self-loop and cyclic edges, with identical expected
-   import outcomes;
+4. duplicate, dangling, self-loop and cyclic edges, with import outcomes stated
+   separately from editor-time connection rules;
 5. each storage/exchange version and every supported migration path.
 
-The adapter result should report retained, transformed, unsupported and dropped
-fields. A successful parse is not proof of lossless round-trip. Only after both
-owners agree on the fixture semantics and tests run against pinned candidates
-should the hub consider a versioned contract or package.
+A local, non-normative first pass at the data is in
+[`graph-interoperability-fixtures-v0.1`](proposals/graph-interoperability-fixtures-v0.1/README.md).
+Its hub test checks JSON/reference integrity only, not cross-repository
+conformance. The adapter result should report retained, transformed, unsupported
+and dropped fields. A successful parse is not proof of lossless round-trip. Only
+after both owners agree on fixture semantics and tests run against pinned
+candidates should the hub consider a versioned contract or package.
 
 ## Decision boundary
 

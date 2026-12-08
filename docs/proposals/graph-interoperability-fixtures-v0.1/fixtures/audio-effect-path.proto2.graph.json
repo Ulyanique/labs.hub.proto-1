@@ -1,0 +1,13 @@
+{
+  "nodes": [
+    { "id": "organ-a", "type": "organ", "x": 0, "y": 0, "params": {} },
+    { "id": "delay-a", "type": "delay", "x": 180, "y": 0, "params": {} },
+    { "id": "reverb-a", "type": "reverb", "x": 360, "y": 0, "params": {} },
+    { "id": "out", "type": "output", "x": 540, "y": 0, "params": {} }
+  ],
+  "edges": [
+    { "id": "organ-a-delay-a-0", "from": "organ-a", "fromPort": 0, "to": "delay-a", "toPort": 0 },
+    { "id": "delay-a-reverb-a-0", "from": "delay-a", "fromPort": 0, "to": "reverb-a", "toPort": 0 },
+    { "id": "reverb-a-out-0", "from": "reverb-a", "fromPort": 0, "to": "out", "toPort": 0 }
+  ]
+}
